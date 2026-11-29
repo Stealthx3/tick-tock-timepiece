@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Tick-Tock contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+if(@TICKTOCK_BUILD_HOST@)
+    find_dependency(LayerShellQt)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/TickTockTimepieceTargets.cmake")
+
+# The renderer installs as a QML module; import it by this URI.
+set(TickTockTimepiece_QML_URI "org.ticktock.timepiece")
+set(TickTockTimepiece_HAS_RENDERER @TICKTOCK_BUILD_RENDERER@)
+set(TickTockTimepiece_HAS_HOST @TICKTOCK_BUILD_HOST@)
+
+check_required_components(TickTockTimepiece)
