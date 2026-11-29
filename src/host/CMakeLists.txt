@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 # Host layer: Plasma-facing code, versioned with Plasma (KDE foundations p. 10).
-# Milestone M0 placeholder that only proves the Plasma dependency resolves.
+
+# The exported host library: still the M0 placeholder (it reports the host's
+# dependencies); The Timepiece's host is the program below.
 add_library(tick_tock_timepiece_host STATIC hostinfo.cpp)
 add_library(TickTock::TimepieceHost ALIAS tick_tock_timepiece_host)
 set_target_properties(tick_tock_timepiece_host PROPERTIES EXPORT_NAME TimepieceHost POSITION_INDEPENDENT_CODE ON)
@@ -13,3 +15,30 @@ target_include_directories(tick_tock_timepiece_host PUBLIC
 target_link_libraries(tick_tock_timepiece_host PUBLIC TickTock::TimepieceCore PRIVATE LayerShellQt::Interface)
 install(TARGETS tick_tock_timepiece_host EXPORT TickTockTimepieceTargets ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 install(FILES ticktock_timepiece_host.h DESTINATION "${KDE_INSTALL_INCLUDEDIR}/TickTock/Timepiece")
+
+# tick-tock-timepiece: The Timepiece on a layer-shell surface (main.cpp). It
+# loads the QML modules org.ticktock.timepiece and org.ticktock.pieengine at
+# run time.
+add_executable(tick-tock-timepiece
+    main.cpp
+    mediawatcher.cpp mediawatcher.h
+    windowwatcher.cpp windowwatcher.h
+)
+qt_add_resources(tick-tock-timepiece timepiecehost_qml
+    PREFIX "/qt/qml/org/ticktock/timepiecehost"
+    FILES TimepieceSurface.qml)
+target_link_libraries(tick-tock-timepiece PRIVATE
+    Qt6::Gui Qt6::Quick Qt6::Qml Qt6::DBus
+    PW::LibTaskManager LayerShellQt::Interface Wayland::Client)
+if(TARGET Qt6::GuiPrivate)
+    target_link_libraries(tick-tock-timepiece PRIVATE Qt6::GuiPrivate)
+    target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE=1)
+    set(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE ON PARENT_SCOPE)
+else()
+    message(STATUS "tick-tock-timepiece: no Qt private Gui headers; the test-only state commit is left out")
+    set(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE OFF PARENT_SCOPE)
+endif()
+install(TARGETS tick-tock-timepiece ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+# KWin hands privileged Wayland interfaces only to programs whose desktop file
+# lists them (here, the window-management protocol libtaskmanager uses).
+install(FILES org.ticktock.Timepiece.desktop DESTINATION ${KDE_INSTALL_APPDIR})

@@ -1,0 +1,280 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "outofway.h"
+
+#include <algorithm>
+
+namespace ticktock::timepiece
+{
+
+std::string_view nameOf(Presence p)
+{
+    switch (p) {
+    case Presence::Placed:
+        return "placed";
+    case Presence::Bead:
+        return "bead";
+    case Presence::OpenBead:
+        return "open-bead";
+    case Presence::Sliver:
+        return "sliver";
+    case Presence::Behind:
+        return "behind";
+    }
+    return {};
+}
+
+OutOfWay::OutOfWay()
+    : OutOfWay(Config{})
+{
+}
+
+OutOfWay::OutOfWay(Config config)
+    : m_config(config)
+    , m_current(config.defaultPlacement)
+{
+    m_state.placement = m_current;
+    evaluate();
+}
+
+void OutOfWay::setScreen(const Rect &screen)
+{
+    m_screen = screen;
+    evaluate();
+}
+
+void OutOfWay::setExtent(const Extent &extent, double clockLength)
+{
+    m_extent = extent;
+    m_clockLength = clockLength;
+    evaluate();
+}
+
+void OutOfWay::setDefaultPlacement(Placement p)
+{
+    m_config.defaultPlacement = p;
+    m_current = p;
+    m_beadOpened = false;
+    m_rebeadAt.reset();
+    evaluate();
+}
+
+void OutOfWay::setWindows(std::vector<WindowInfo> windows)
+{
+    m_windows = std::move(windows);
+    evaluate();
+}
+
+void OutOfWay::setHeld(bool held)
+{
+    m_held = held;
+    evaluate();
+}
+
+void OutOfWay::openBead(double nowMs)
+{
+    if (m_state.presence != Presence::Bead && m_state.presence != Presence::OpenBead) {
+        return;
+    }
+    m_beadOpened = true;
+    m_rebeadAt = nowMs + m_config.rebeadDelayMs;
+    evaluate();
+}
+
+void OutOfWay::activity(double nowMs)
+{
+    if (m_beadOpened) {
+        m_rebeadAt = nowMs + m_config.rebeadDelayMs;
+    }
+}
+
+void OutOfWay::setSliverRevealed(bool revealed)
+{
+    m_revealed = revealed;
+    evaluate();
+}
+
+void OutOfWay::advance(double nowMs)
+{
+    if (m_beadOpened && m_rebeadAt && nowMs >= *m_rebeadAt && !m_held) {
+        m_beadOpened = false;
+        m_rebeadAt.reset();
+        evaluate();
+    }
+}
+
+std::vector<const WindowInfo *> OutOfWay::visibleWindows() const
+{
+    std::vector<const WindowInfo *> out;
+    for (const WindowInfo &w : m_windows) {
+        if (!w.minimized && w.geometry.intersects(m_screen)) {
+            out.push_back(&w);
+        }
+    }
+    return out;
+}
+
+Rect OutOfWay::footprintAt(Placement p) const
+{
+    return footprint(p, m_extent, m_screen, m_config.margin);
+}
+
+Point OutOfWay::clockAt(Placement p) const
+{
+    return clockCenter(p, m_extent, m_clockLength, m_screen, m_config.margin);
+}
+
+bool OutOfWay::isFree(Placement p) const
+{
+    const Rect f = footprintAt(p);
+    for (const WindowInfo *w : visibleWindows()) {
+        if (w->geometry.intersects(f)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void OutOfWay::place(Presence presence, Placement p, std::string reason)
+{
+    OutOfWayState s;
+    s.presence = presence;
+    s.placement = p;
+    s.reason = std::move(reason);
+    s.dodged = presence == Presence::Placed && p != m_config.defaultPlacement;
+    s.centeredLayout = isCentered(p);
+    const Edge edge = edgeOf(p);
+    const Rect full = footprintAt(p);
+    switch (presence) {
+    case Presence::Placed:
+        s.footprint = full;
+        s.clock = clockAt(p);
+        break;
+    case Presence::Bead: {
+        s.clock = clockAt(p);
+        const double side = std::min(m_clockLength, isVertical(p) ? full.width : full.height);
+        s.footprint = {s.clock.x - side / 2, s.clock.y - side / 2, side, side};
+        break;
+    }
+    case Presence::OpenBead: {
+        // The default (centered) layout right where the bead sits, running
+        // along the side edge if the bead is on one (rule 4.18); it moves in
+        // from the edge as far as it must to fit (motion studies, beadopen).
+        const Point bead = clockAt(p);
+        const double off = m_extent.centeredClockOffset();
+        Rect f = full;
+        if (isVertical(p)) {
+            f.y = std::clamp(bead.y - off, m_screen.y + m_config.margin, m_screen.bottom() - m_config.margin - f.height);
+            s.clock = {f.x + f.width / 2, f.y + off};
+        } else {
+            f.x = std::clamp(bead.x - off, m_screen.x + m_config.margin, m_screen.right() - m_config.margin - f.width);
+            s.clock = {f.x + off, f.y + f.height / 2};
+        }
+        s.footprint = f;
+        s.centeredLayout = true;
+        break;
+    }
+    case Presence::Sliver:
+        s.revealed = m_revealed;
+        s.clock = clockAt(p);
+        if (m_revealed) {
+            s.footprint = full;
+        } else {
+            // A thin line on its edge, where The Timepiece runs (rule 4.19).
+            const double t = m_config.sliverThickness;
+            switch (edge) {
+            case Edge::Bottom:
+                s.footprint = {full.x, m_screen.bottom() - t, full.width, t};
+                break;
+            case Edge::Top:
+                s.footprint = {full.x, m_screen.y, full.width, t};
+                break;
+            case Edge::Left:
+                s.footprint = {m_screen.x, full.y, t, full.height};
+                break;
+            case Edge::Right:
+                s.footprint = {m_screen.right() - t, full.y, t, full.height};
+                break;
+            }
+        }
+        break;
+    case Presence::Behind:
+        s.clock = clockAt(p);
+        break;
+    }
+    if (s != m_state) {
+        m_state = s;
+        if (changed) {
+            changed();
+        }
+    }
+}
+
+void OutOfWay::evaluate()
+{
+    if (m_held) {
+        return;
+    }
+    const std::vector<const WindowInfo *> visible = visibleWindows();
+
+    // Behind (rule 4.20): a fullscreen app, or a borderless fullscreen one (a
+    // window that is not maximized yet covers the whole screen), has that
+    // mode respected; nothing of The Timepiece shows, not even the clock.
+    for (const WindowInfo *w : visible) {
+        if (w->fullscreen) {
+            place(Presence::Behind, m_current, "fullscreen");
+            return;
+        }
+        if (!w->maximized && w->geometry.contains(m_screen)) {
+            place(Presence::Behind, m_current, "borderless fullscreen");
+            return;
+        }
+    }
+
+    // Sliver (rule 4.19): the window on top is fully maximized (not
+    // fullscreen) and plays media. PLACEHOLDER reading of "a single window":
+    // the topmost window on the screen; open point.
+    const auto top = std::max_element(visible.begin(), visible.end(), [](const WindowInfo *a, const WindowInfo *b) {
+        return a->stacking < b->stacking;
+    });
+    if (top != visible.end() && (*top)->maximized && (*top)->playingMedia) {
+        place(Presence::Sliver, m_current, "maximized media");
+        return;
+    }
+    m_revealed = false;
+
+    // Home (rule 4.18): whenever the default placement is free, back there.
+    if (isFree(m_config.defaultPlacement)) {
+        m_current = m_config.defaultPlacement;
+        m_beadOpened = false;
+        m_rebeadAt.reset();
+        place(Presence::Placed, m_current, "default free");
+        return;
+    }
+    // Dodge (rule 4.17): stay where it went while that stays free, otherwise
+    // the nearest free placement along the edges.
+    if (isFree(m_current)) {
+        m_beadOpened = false;
+        m_rebeadAt.reset();
+        place(Presence::Placed, m_current, "dodged");
+        return;
+    }
+    for (Placement p : searchOrder(m_current, m_extent, m_screen, m_config.tieBreak, m_config.margin, m_clockLength)) {
+        if (isFree(p)) {
+            m_current = p;
+            m_beadOpened = false;
+            m_rebeadAt.reset();
+            place(Presence::Placed, p, "dodged");
+            return;
+        }
+    }
+    // No room anywhere: the bead (rule 4.18), opened while it was clicked.
+    if (m_beadOpened) {
+        place(Presence::OpenBead, m_current, "bead opened");
+        return;
+    }
+    place(Presence::Bead, m_current, "no room");
+}
+
+} // namespace ticktock::timepiece

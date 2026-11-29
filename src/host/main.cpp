@@ -1,0 +1,337 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// tick-tock-timepiece: The Timepiece on a layer-shell surface (milestone M4).
+// The surface covers The Timepiece's screen on the top layer, with no
+// exclusive zone (there is no panel to make room for), and takes pointer input
+// only where The Timepiece is: its input region follows Timepiece.qml's
+// inputRegion, and grows to the whole screen while one of its pies is open.
+// Behind a fullscreen app the surface is unmapped altogether (rule 4.20).
+//
+// A D-Bus object (org.ticktock.Timepiece at /Timepiece) reports the state, for
+// the end-to-end tests and for other components.
+//
+// PLACEHOLDERS: it shows on the primary screen only (one Timepiece per
+// session; which screen it follows is an open point); the chosen slices are
+// logged, not run (the home pie belongs to tick-tock-home-search, the status
+// controls to tick-tock-controls).
+
+#include "mediawatcher.h"
+#include "windowwatcher.h"
+
+#include <QCommandLineParser>
+#include <QDBusConnection>
+#include <QDBusError>
+#include <QGuiApplication>
+#include <QLoggingCategory>
+#include <QQmlApplicationEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QRegion>
+#include <QScreen>
+#include <QTimer>
+
+#include <LayerShellQt/Window>
+#ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
+#include <qpa/qplatformnativeinterface.h>
+#include <wayland-client-protocol.h>
+#endif
+
+using namespace Qt::StringLiterals;
+
+Q_LOGGING_CATEGORY(lcTimepiece, "org.ticktock.timepiece.host", QtInfoMsg)
+
+namespace
+{
+QString rectString(const QRectF &r)
+{
+    return u"%1,%2,%3,%4"_s.arg(qRound(r.x())).arg(qRound(r.y())).arg(qRound(r.width())).arg(qRound(r.height()));
+}
+} // namespace
+
+class TimepieceHost : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ticktock.Timepiece")
+    Q_PROPERTY(QString Presence READ presence)
+    Q_PROPERTY(QString Placement READ placement)
+    Q_PROPERTY(QString Reason READ reason)
+    Q_PROPERTY(bool Revealed READ revealed)
+    Q_PROPERTY(QString Footprint READ footprint)
+    Q_PROPERTY(QString ClockRect READ clockRect)
+    Q_PROPERTY(QString StatusBandRect READ statusBandRect)
+    Q_PROPERTY(QString InputRegion READ inputRegion)
+    Q_PROPERTY(bool Mapped READ mapped)
+    Q_PROPERTY(bool PieOpen READ pieOpen)
+    Q_PROPERTY(QString OpenPie READ openPie)
+    Q_PROPERTY(QString PieShape READ pieShape)
+    Q_PROPERTY(QString Slices READ slices)
+    Q_PROPERTY(QString LastActivated READ lastActivated)
+    Q_PROPERTY(QString Windows READ windowsText)
+    Q_PROPERTY(QString Players READ playersText)
+
+public:
+    TimepieceHost(QQuickWindow *window, MediaWatcher *media, WindowWatcher *watcher)
+        : m_window(window)
+        , m_root(window->property("timepiece").value<QQuickItem *>())
+        , m_controller(window->property("controller").value<QObject *>())
+        , m_pie(m_root->property("pie").value<QObject *>())
+        , m_media(media)
+        , m_watcher(watcher)
+    {
+        connect(m_root, SIGNAL(inputRegionChanged()), this, SLOT(applyInputRegion()));
+        connect(m_controller, SIGNAL(changed()), this, SLOT(applyPresence()));
+        connect(m_root, SIGNAL(pieOpenChanged()), this, SLOT(applyKeyboard()));
+        connect(m_root, SIGNAL(activated(QString, QVariant, QString, QVariant)), this, SLOT(onActivated(QString, QVariant, QString, QVariant)));
+        connect(m_watcher, &WindowWatcher::changed, this, &TimepieceHost::pushWindows);
+        pushWindows();
+        applyInputRegion();
+    }
+
+    QString presence() const
+    {
+        return m_controller->property("presence").toString();
+    }
+    QString placement() const
+    {
+        return m_controller->property("placement").toString();
+    }
+    QString reason() const
+    {
+        return m_controller->property("reason").toString();
+    }
+    bool revealed() const
+    {
+        return m_controller->property("revealed").toBool();
+    }
+    QString footprint() const
+    {
+        return rectString(m_controller->property("footprint").toRectF());
+    }
+    QString clockRect() const
+    {
+        return rectString(m_root->property("clockRect").toRectF());
+    }
+    QString statusBandRect() const
+    {
+        return rectString(m_root->property("statusBandRect").toRectF());
+    }
+    QString inputRegion() const
+    {
+        return rectString(m_root->property("inputRegion").toRectF());
+    }
+    bool mapped() const
+    {
+        return m_window->isVisible();
+    }
+    bool pieOpen() const
+    {
+        return m_pie->property("open").toBool();
+    }
+    QString openPie() const
+    {
+        return m_root->property("openPie").toString();
+    }
+    /// "form spanStart apexX,apexY hubless" of the newest level.
+    QString pieShape() const
+    {
+        const QVariantList levels = m_pie->property("levels").toList();
+        if (levels.isEmpty()) {
+            return {};
+        }
+        const QVariantMap l = levels.last().toMap();
+        static const char *forms[] = {"full", "edge-fan", "corner-fan", "list"};
+        const int form = l.value(u"form"_s).toInt();
+        return u"%1 %2 %3,%4 %5"_s.arg(QString::fromLatin1(forms[qBound(0, form, 3)]))
+            .arg(l.value(u"spanStart"_s).toDouble())
+            .arg(qRound(l.value(u"x"_s).toDouble()))
+            .arg(qRound(l.value(u"y"_s).toDouble()))
+            .arg(l.value(u"hubless"_s).toBool() ? u"hubless"_s : u"hub"_s);
+    }
+    QString slices() const
+    {
+        const QVariantList levels = m_pie->property("levels").toList();
+        QStringList labels;
+        if (!levels.isEmpty()) {
+            for (const QVariant &s : levels.last().toMap().value(u"slices"_s).toList()) {
+                labels << s.toMap().value(u"label"_s).toString();
+            }
+        }
+        return labels.join(u'|');
+    }
+    QString lastActivated() const
+    {
+        return m_lastActivated;
+    }
+    QString windowsText() const
+    {
+        return m_watcher->describe().join(u"; "_s);
+    }
+    QString playersText() const
+    {
+        return m_media->describe().join(u"; "_s);
+    }
+
+public Q_SLOTS:
+    /// Move in the Tray pie, or a drag, would call this (rules 4.8, 4.15).
+    bool SetDefaultPlacement(const QString &name)
+    {
+        m_controller->setProperty("defaultPlacement", name);
+        return m_controller->property("defaultPlacement").toString() == name;
+    }
+    /// Saves what The Timepiece draws to a PNG file (tests, plate comparison).
+    bool Snapshot(const QString &path)
+    {
+        return m_window->isVisible() && m_window->grabWindow().save(path);
+    }
+
+private Q_SLOTS:
+    void pushWindows()
+    {
+        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, m_watcher->windows()));
+    }
+
+    void applyInputRegion()
+    {
+        const QRect r = m_root->property("inputRegion").toRectF().toAlignedRect();
+        if (r.isEmpty()) {
+            return; // behind: the surface is unmapped (applyPresence)
+        }
+        // A mask equal to the whole window means no mask: everything takes input.
+        m_window->setMask(r == QRect(QPoint(), m_window->size()) ? QRegion() : QRegion(r));
+        qCDebug(lcTimepiece) << "input region" << r << "window" << m_window->size();
+        commitStateForTests();
+    }
+
+    // TEST-ONLY WORKAROUND (TICKTOCK_TIMEPIECE_COMMIT_STATE=1, set by the
+    // end-to-end tests). The input region and keyboard interactivity are
+    // double-buffered Wayland state that Qt sends with the next frame. In the
+    // lab's nested KWin there is no render device, so KWin never composites,
+    // never sends frame callbacks, and Qt never draws a second frame: the new
+    // state would never apply. This commits the surface's pending state
+    // without a new buffer. On a real session the next frame does it; never
+    // set this there (it could commit between the render thread's attach and
+    // its own commit).
+    void commitStateForTests()
+    {
+#ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
+        if (!m_commitState || !m_window->isVisible()) {
+            return;
+        }
+        auto *native = QGuiApplication::platformNativeInterface();
+        if (auto *surface = static_cast<wl_surface *>(native ? native->nativeResourceForWindow("surface", m_window) : nullptr)) {
+            wl_surface_commit(surface);
+            if (auto *display = static_cast<wl_display *>(native->nativeResourceForIntegration("wl_display"))) {
+                wl_display_flush(display);
+            }
+        }
+#endif
+    }
+
+    void applyPresence()
+    {
+        // Behind a fullscreen app: nothing of The Timepiece shows, so the
+        // surface is not mapped at all (rule 4.20).
+        const bool behind = presence() == u"behind"_s;
+        qCDebug(lcTimepiece) << "presence" << presence() << placement() << reason() << footprint();
+        if (behind && m_window->isVisible()) {
+            m_window->hide();
+        } else if (!behind && !m_window->isVisible()) {
+            m_window->show();
+            applyInputRegion();
+        }
+    }
+
+    void applyKeyboard()
+    {
+        // Esc and keys reach an open pie (exclusive while it is open, like the pie
+        // overlay of milestone M1); otherwise The Timepiece never takes the keyboard.
+        auto *layer = LayerShellQt::Window::get(m_window);
+        qCDebug(lcTimepiece) << "pie open" << pieOpen() << openPie();
+        if (pieOpen()) {
+            layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
+            m_window->requestActivate();
+            m_root->forceActiveFocus();
+        } else {
+            layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+        }
+        applyInputRegion(); // commits the new interactivity too, in tests
+    }
+
+    void onActivated(const QString &pie, const QVariant &path, const QString &actionType, const QVariant &args)
+    {
+        // PLACEHOLDER: logged, not run.
+        m_lastActivated = u"%1:%2:%3"_s.arg(pie, path.toStringList().join(u'/'), actionType);
+        qInfo().noquote() << "tick-tock-timepiece: chosen" << m_lastActivated << args.toMap();
+    }
+
+private:
+    QQuickWindow *m_window;
+    QQuickItem *m_root;
+    QObject *m_controller;
+    QObject *m_pie;
+    MediaWatcher *m_media;
+    WindowWatcher *m_watcher;
+    QString m_lastActivated;
+    const bool m_commitState = qEnvironmentVariableIntValue("TICKTOCK_TIMEPIECE_COMMIT_STATE") == 1;
+};
+
+int main(int argc, char **argv)
+{
+    QGuiApplication app(argc, argv);
+    app.setApplicationName(u"tick-tock-timepiece"_s);
+    app.setDesktopFileName(u"org.ticktock.Timepiece"_s);
+    app.setQuitOnLastWindowClosed(false);
+
+    QCommandLineParser parser;
+    parser.addHelpOption();
+    QCommandLineOption placement(u"placement"_s, u"Default placement, for example bottom-center (rule 4.8)."_s, u"name"_s, u"bottom-center"_s);
+    QCommandLineOption rebead(u"rebead-ms"_s, u"How long an opened bead waits before folding back (tests)."_s, u"ms"_s);
+    QCommandLineOption motion(u"motion"_s, u"Effects speed: 1 is the default half-speed look, 0 no animation."_s, u"scale"_s, u"1"_s);
+    parser.addOptions({placement, rebead, motion});
+    parser.process(app);
+
+    QQmlApplicationEngine engine;
+    engine.load(QUrl(u"qrc:/qt/qml/org/ticktock/timepiecehost/TimepieceSurface.qml"_s));
+    if (engine.rootObjects().isEmpty()) {
+        qCritical("tick-tock-timepiece: could not load the surface (are org.ticktock.timepiece and org.ticktock.pieengine installed?)");
+        return 1;
+    }
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    QObject *controller = window->property("controller").value<QObject *>();
+    controller->setProperty("defaultPlacement", parser.value(placement));
+    if (parser.isSet(rebead)) {
+        controller->setProperty("rebeadDelay", parser.value(rebead).toInt());
+    }
+    window->property("timepiece").value<QQuickItem *>()->setProperty("motionScale", parser.value(motion).toDouble());
+
+    QScreen *screen = QGuiApplication::primaryScreen();
+    window->setScreen(screen);
+    window->setGeometry(screen->geometry());
+
+    auto *layer = LayerShellQt::Window::get(window);
+    layer->setLayer(LayerShellQt::Window::LayerTop);
+    layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop | LayerShellQt::Window::AnchorBottom | LayerShellQt::Window::AnchorLeft
+                                                    | LayerShellQt::Window::AnchorRight));
+    layer->setExclusiveZone(-1);
+    layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+    layer->setScope(u"tick-tock-timepiece"_s);
+
+    MediaWatcher media;
+    WindowWatcher watcher(&media);
+    watcher.setOrigin(screen->geometry().topLeft());
+    TimepieceHost host(window, &media, &watcher);
+
+    auto bus = QDBusConnection::sessionBus();
+    if (!bus.registerObject(u"/Timepiece"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties)
+        || !bus.registerService(u"org.ticktock.Timepiece"_s)) {
+        qWarning("tick-tock-timepiece: cannot register on the session bus: %s", qPrintable(bus.lastError().message()));
+    }
+
+    if (controller->property("presence").toString() != u"behind"_s) {
+        window->show();
+    }
+    return app.exec();
+}
+
+#include "main.moc"

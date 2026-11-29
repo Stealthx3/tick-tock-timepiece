@@ -1,0 +1,157 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// timepiece-test-window <title> [--player]: a plain window for the end-to-end
+// tests. With --player it is also an MPRIS media player
+// (org.mpris.MediaPlayer2.ticktocktest_<title>), owned by the window's own
+// process, whose PlaybackStatus the test sets over D-Bus:
+//   org.ticktock.TestWindow_<title> /Window org.ticktock.TestWindow.SetPlaying(bool)
+// Where the window sits and whether it is maximized or fullscreen is set by
+// the test through KWin scripting, as a person would by dragging.
+
+#include <QDBusAbstractAdaptor>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QGuiApplication>
+#include <QPainter>
+#include <QRasterWindow>
+
+class Player : public QObject
+{
+    Q_OBJECT
+public:
+    explicit Player(const QString &title)
+        : m_title(title)
+    {
+    }
+    QString status() const
+    {
+        return m_playing ? QStringLiteral("Playing") : QStringLiteral("Stopped");
+    }
+    QString title() const
+    {
+        return m_title;
+    }
+
+public Q_SLOTS:
+    void SetPlaying(bool playing)
+    {
+        m_playing = playing;
+        QDBusMessage signal = QDBusMessage::createSignal(QStringLiteral("/org/mpris/MediaPlayer2"),
+                                                         QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                         QStringLiteral("PropertiesChanged"));
+        signal << QStringLiteral("org.mpris.MediaPlayer2.Player") << QVariantMap{{QStringLiteral("PlaybackStatus"), status()}} << QStringList();
+        QDBusConnection::sessionBus().send(signal);
+    }
+
+private:
+    QString m_title;
+    bool m_playing = false;
+};
+
+class MprisRoot : public QDBusAbstractAdaptor
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.mpris.MediaPlayer2")
+    Q_PROPERTY(QString Identity READ identity)
+    Q_PROPERTY(QString DesktopEntry READ desktopEntry)
+public:
+    explicit MprisRoot(Player *p)
+        : QDBusAbstractAdaptor(p)
+        , m_p(p)
+    {
+    }
+    QString identity() const
+    {
+        return m_p->title();
+    }
+    QString desktopEntry() const
+    {
+        return QStringLiteral("timepiece-test-window");
+    }
+
+private:
+    Player *m_p;
+};
+
+class MprisPlayer : public QDBusAbstractAdaptor
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.mpris.MediaPlayer2.Player")
+    Q_PROPERTY(QString PlaybackStatus READ playbackStatus)
+public:
+    explicit MprisPlayer(Player *p)
+        : QDBusAbstractAdaptor(p)
+        , m_p(p)
+    {
+    }
+    QString playbackStatus() const
+    {
+        return m_p->status();
+    }
+
+private:
+    Player *m_p;
+};
+
+class Control : public QDBusAbstractAdaptor
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ticktock.TestWindow")
+public:
+    explicit Control(Player *p)
+        : QDBusAbstractAdaptor(p)
+        , m_p(p)
+    {
+    }
+public Q_SLOTS:
+    void SetPlaying(bool playing)
+    {
+        m_p->SetPlaying(playing);
+    }
+
+private:
+    Player *m_p;
+};
+
+class TestWindow : public QRasterWindow
+{
+public:
+    explicit TestWindow(const QString &title)
+    {
+        setTitle(title);
+        resize(400, 300);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter(this).fillRect(QRect(QPoint(), size()), QColor(0x6a, 0x7f, 0x8c));
+    }
+};
+
+int main(int argc, char **argv)
+{
+    QGuiApplication app(argc, argv);
+    if (argc < 2) {
+        return 2;
+    }
+    const QString title = QString::fromLocal8Bit(argv[1]);
+    app.setDesktopFileName(QStringLiteral("timepiece-test-window"));
+    TestWindow w(title);
+    Player player(title);
+    if (argc > 2 && qstrcmp(argv[2], "--player") == 0) {
+        new MprisRoot(&player);
+        new MprisPlayer(&player);
+        new Control(&player);
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        bus.registerObject(QStringLiteral("/org/mpris/MediaPlayer2"), &player);
+        bus.registerObject(QStringLiteral("/Window"), &player);
+        bus.registerService(QStringLiteral("org.ticktock.TestWindow_") + title);
+        bus.registerService(QStringLiteral("org.mpris.MediaPlayer2.ticktocktest_") + title);
+    }
+    w.show();
+    return app.exec();
+}
+
+#include "testwindow.moc"

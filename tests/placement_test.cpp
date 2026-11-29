@@ -1,0 +1,122 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The ten placements (rule 4.8), the dodge search order (rule 4.17, plate
+// p. 94) and how the fans face (rules 4.2, 4.13, plate p. 90).
+
+#include "placement.h"
+
+#include <QTest>
+
+using namespace ticktock::timepiece;
+
+namespace
+{
+const Rect screen{0, 0, 1920, 1080};
+const Extent extent{300, 44};
+} // namespace
+
+class PlacementTest : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void tenPlacementsWithNames()
+    {
+        QCOMPARE(allPlacements.size(), 10u);
+        for (Placement p : allPlacements) {
+            QCOMPARE(placementNamed(nameOf(p)).value(), p);
+        }
+        QVERIFY(!placementNamed("left-center")); // no centered side placement
+        int centered = 0, vertical = 0;
+        for (Placement p : allPlacements) {
+            centered += isCentered(p);
+            vertical += isVertical(p);
+        }
+        QCOMPARE(centered, 2);
+        QCOMPARE(vertical, 4);
+    }
+
+    void footprintsSitOnTheirEdge()
+    {
+        const Rect bc = footprint(Placement::BottomCenter, extent, screen, 6);
+        QCOMPARE(bc, (Rect{810, 1030, 300, 44}));
+        QCOMPARE(footprint(Placement::TopLeft, extent, screen, 6), (Rect{6, 6, 300, 44}));
+        QCOMPARE(footprint(Placement::BottomRight, extent, screen, 6), (Rect{1614, 1030, 300, 44}));
+        // On a side edge it runs vertically (rule 4.8).
+        QCOMPARE(footprint(Placement::LeftBottom, extent, screen, 6), (Rect{6, 774, 44, 300}));
+        QCOMPARE(footprint(Placement::RightTop, extent, screen, 6), (Rect{1870, 6, 44, 300}));
+        for (Placement p : allPlacements) {
+            QVERIFY(screen.contains(footprint(p, extent, screen)));
+        }
+    }
+
+    void clockSitsInTheMiddleOrAtTheCornerEnd()
+    {
+        QCOMPARE(clockCenter(Placement::BottomCenter, extent, 44, screen, 6), (Point{960, 1052}));
+        QCOMPARE(clockCenter(Placement::BottomLeft, extent, 44, screen, 6), (Point{28, 1052}));
+        QCOMPARE(clockCenter(Placement::BottomRight, extent, 44, screen, 6), (Point{1892, 1052}));
+        QCOMPARE(clockCenter(Placement::RightBottom, extent, 44, screen, 6), (Point{1892, 1052}));
+        QCOMPARE(clockCenter(Placement::LeftTop, extent, 44, screen, 6), (Point{28, 28}));
+        // The order mirrors at the right or bottom end.
+        QCOMPARE(orderDirection(Placement::BottomLeft), 1);
+        QCOMPARE(orderDirection(Placement::BottomRight), -1);
+        QCOMPARE(orderDirection(Placement::LeftBottom), -1);
+        QCOMPARE(orderDirection(Placement::BottomCenter), 1);
+    }
+
+    // Plate p. 94: from bottom center, the bottom-right corner is checked
+    // first, then the bottom left; the corner comes before the next edge.
+    void searchIsNearestFirstAlongTheEdges()
+    {
+        const auto order = searchOrder(Placement::BottomCenter, extent, screen);
+        QCOMPARE(order.size(), 9u);
+        QCOMPARE(order[0], Placement::BottomRight);
+        QCOMPARE(order[1], Placement::BottomLeft);
+        QCOMPARE(order[2], Placement::RightBottom);
+        QCOMPARE(order[3], Placement::LeftBottom);
+        QCOMPARE(order.back(), Placement::TopCenter);
+        // The motion studies' guess, clockwise first on a tie.
+        const auto cw = searchOrder(Placement::BottomCenter, extent, screen, TieBreak::ClockwiseFirst);
+        QCOMPARE(cw[0], Placement::BottomLeft);
+        QCOMPARE(cw[1], Placement::BottomRight);
+    }
+
+    void searchFromACornerStaysNearby()
+    {
+        const auto order = searchOrder(Placement::BottomRight, extent, screen);
+        // The side placement in the same corner is nearest.
+        QCOMPARE(order[0], Placement::RightBottom);
+        QCOMPARE(order[1], Placement::BottomCenter);
+    }
+
+    // Rule 4.2 and plate p. 90: a half circle facing into the screen on an
+    // edge, a quarter fan in a corner, slices clockwise.
+    void fansFaceIntoTheScreen()
+    {
+        QCOMPARE(fanFacing(Placement::BottomCenter).corner, false);
+        QCOMPARE(fanFacing(Placement::BottomCenter).spanStart, 270.0);
+        QCOMPARE(fanFacing(Placement::TopCenter).spanStart, 90.0);
+        QCOMPARE(fanFacing(Placement::BottomLeft).corner, true);
+        QCOMPARE(fanFacing(Placement::BottomLeft).spanStart, 0.0);
+        QCOMPARE(fanFacing(Placement::BottomRight).spanStart, 270.0);
+        QCOMPARE(fanFacing(Placement::TopRight).spanStart, 180.0);
+        QCOMPARE(fanFacing(Placement::LeftTop).spanStart, 90.0);
+        QCOMPARE(fanFacing(Edge::Left).spanStart, 0.0);
+        QCOMPARE(fanFacing(Edge::Right).spanStart, 180.0);
+    }
+
+    // The fan rests on the inner edge of the pills; the clock covers its base.
+    void apexOnThePillsInnerEdge()
+    {
+        const Rect f = footprint(Placement::BottomCenter, extent, screen, 6);
+        QCOMPARE(fanApex(Edge::Bottom, f, 32, 960), (Point{960, 1036}));
+        const Rect t = footprint(Placement::TopCenter, extent, screen, 6);
+        QCOMPARE(fanApex(Edge::Top, t, 32, 960), (Point{960, 44}));
+        const Rect l = footprint(Placement::LeftTop, extent, screen, 6);
+        QCOMPARE(fanApex(Edge::Left, l, 32, 100), (Point{44, 100}));
+    }
+};
+
+QTEST_GUILESS_MAIN(PlacementTest)
+#include "placement_test.moc"

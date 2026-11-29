@@ -6,3 +6,75 @@ add_executable(timepiece_core_version_test core_version_test.cpp)
 target_link_libraries(timepiece_core_version_test PRIVATE TickTock::TimepieceCore)
 target_compile_definitions(timepiece_core_version_test PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}")
 add_test(NAME tick-tock-timepiece.core.version COMMAND timepiece_core_version_test)
+
+# Core tests use Qt Test as a harness only; the core itself stays standard C++.
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test)
+include(ECMAddTests)
+foreach(_test placement outofway)
+    ecm_add_test(${_test}_test.cpp
+        TEST_NAME tick-tock-timepiece.core.${_test}
+        LINK_LIBRARIES TickTock::TimepieceCore Qt6::Test)
+endforeach()
+
+# The renderer test needs tick-tock-pie-engine's QML module: in the same build
+# (the tick-tock-shell integration build) or at TICKTOCK_PIEENGINE_QML_DIR.
+set(TICKTOCK_PIEENGINE_QML_DIR "" CACHE PATH "Folder holding the org.ticktock.pieengine QML module, for the renderer and end-to-end tests")
+set(_qml_path "${CMAKE_BINARY_DIR}/bin")
+if(TICKTOCK_PIEENGINE_QML_DIR)
+    set(_qml_path "${_qml_path}:${TICKTOCK_PIEENGINE_QML_DIR}")
+endif()
+set(_have_engine_qml OFF)
+if(TARGET TickTockPieEngineQml OR TICKTOCK_PIEENGINE_QML_DIR)
+    set(_have_engine_qml ON)
+endif()
+
+if(TICKTOCK_BUILD_RENDERER AND _have_engine_qml)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Quick)
+    ecm_add_test(renderer_test.cpp
+        TEST_NAME tick-tock-timepiece.renderer.timepiece
+        LINK_LIBRARIES Qt6::Quick Qt6::Test)
+    set_tests_properties(tick-tock-timepiece.renderer.timepiece PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path}")
+elseif(TICKTOCK_BUILD_RENDERER)
+    message(STATUS "tick-tock-timepiece: the renderer test needs the org.ticktock.pieengine QML module; skipped")
+endif()
+
+# Milestone M4's exit check, end to end, in a headless nested kwin_wayland.
+find_program(KWIN_WAYLAND_EXECUTABLE kwin_wayland)
+if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml)
+    enable_language(C)
+    find_package(Wayland REQUIRED COMPONENTS Client)
+    find_package(WaylandScanner REQUIRED)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Gui DBus)
+
+    set(_fake_sources e2e/fakeinput.c)
+    ecm_add_wayland_client_protocol(_fake_sources
+        PROTOCOL ${PLASMA_WAYLAND_PROTOCOLS_DIR}/fake-input.xml
+        BASENAME fake-input)
+    add_executable(timepiece-fake-input ${_fake_sources})
+    set_target_properties(timepiece-fake-input PROPERTIES AUTOMOC OFF LINKER_LANGUAGE C)
+    target_link_libraries(timepiece-fake-input PRIVATE Wayland::Client m)
+
+    add_executable(timepiece-test-window e2e/testwindow.cpp)
+    target_link_libraries(timepiece-test-window PRIVATE Qt6::Gui Qt6::DBus)
+
+    # show, statuspie and sliver change the surface's input region or
+    # keyboard mode after its first frame, which needs the host's test-only
+    # state commit while the lab's nested KWin cannot composite (docs/status.md).
+    set(_cases dodge bead behind)
+    if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
+        list(PREPEND _cases show statuspie sliver)
+    else()
+        message(STATUS "tick-tock-timepiece: e2e cases show, statuspie and sliver need Qt's private Gui headers here; left out")
+    endif()
+    foreach(_case ${_cases})
+        add_test(NAME tick-tock-timepiece.e2e.${_case}
+            COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run-e2e.sh" ${_case}
+                $<TARGET_FILE:tick-tock-timepiece> "${_qml_path}"
+                $<TARGET_FILE:timepiece-fake-input> $<TARGET_FILE:timepiece-test-window>
+                "${CMAKE_CURRENT_SOURCE_DIR}/e2e")
+        set_tests_properties(tick-tock-timepiece.e2e.${_case} PROPERTIES LABELS e2e TIMEOUT 180)
+    endforeach()
+else()
+    message(STATUS "tick-tock-timepiece: the end-to-end tests need the host layer, kwin_wayland and the org.ticktock.pieengine QML module; skipped")
+endif()
