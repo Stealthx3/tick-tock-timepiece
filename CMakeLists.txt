@@ -50,7 +50,18 @@ endif()
 # Host layer: needs Plasma's own libraries (layer-shell-qt and plasma-wayland-protocols (the window-management protocol) are released with Plasma).
 # Off in the Plasma-free CI job, which proves core and renderer need no Plasma.
 if(TICKTOCK_BUILD_HOST)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Gui Qml Quick DBus)
+    # Optional: the host's test-only state commit (src/host/main.cpp,
+    # commitStateForTests) reaches the wl_surface through Qt's platform
+    # native interface, a private API. Private modules are separate packages
+    # from Qt 6.9, and not every distribution installs them.
+    if(Qt6_VERSION VERSION_GREATER_EQUAL 6.9)
+        find_package(Qt6 ${QT_MIN_VERSION} QUIET COMPONENTS GuiPrivate)
+    endif()
+    find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Config) # LibTaskManager's config needs it too
+    find_package(LibTaskManager REQUIRED)
     find_package(LayerShellQt REQUIRED)
+    find_package(Wayland REQUIRED COMPONENTS Client)
     find_package(PlasmaWaylandProtocols REQUIRED)
     add_subdirectory(src/host)
 endif()

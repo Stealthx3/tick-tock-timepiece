@@ -1,0 +1,300 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Getting out of the way: dodge (rule 4.17, plate p. 94), bead (rule 4.18,
+// plate p. 95), sliver (rule 4.19, plate p. 96) and behind (rule 4.20,
+// plate p. 97), in that order of priority.
+
+#include "outofway.h"
+
+#include <QTest>
+
+using namespace ticktock::timepiece;
+
+namespace
+{
+const Rect screen{0, 0, 1920, 1080};
+
+WindowInfo window(const std::string &id, Rect r, int stacking = 1)
+{
+    WindowInfo w;
+    w.id = id;
+    w.geometry = r;
+    w.stacking = stacking;
+    return w;
+}
+
+WindowInfo maximized(const std::string &id, int stacking = 1)
+{
+    WindowInfo w = window(id, screen, stacking);
+    w.maximized = true;
+    return w;
+}
+
+OutOfWay make()
+{
+    OutOfWay o;
+    o.setScreen(screen);
+    o.setExtent({300, 44}, 44);
+    return o;
+}
+} // namespace
+
+class OutOfWayTest : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void restsAtBottomCenter()
+    {
+        OutOfWay o = make();
+        QCOMPARE(o.state().presence, Presence::Placed);
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+        QVERIFY(!o.state().dodged);
+        QVERIFY(o.state().centeredLayout);
+        // A window elsewhere changes nothing.
+        o.setWindows({window("a", {100, 100, 600, 400})});
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+    }
+
+    void dodgesToTheNearestFreePlacement()
+    {
+        OutOfWay o = make();
+        int changes = 0;
+        o.changed = [&] {
+            ++changes;
+        };
+        o.setWindows({window("editor", {600, 600, 700, 470})});
+        QCOMPARE(o.state().presence, Presence::Placed);
+        QCOMPARE(o.state().placement, Placement::BottomRight);
+        QVERIFY(o.state().dodged);
+        QCOMPARE(o.state().reason, std::string("dodged"));
+        QVERIFY(changes > 0);
+    }
+
+    // Plate p. 94: a window is dragged over The Timepiece's spot; the
+    // bottom-right corner would cover the browser, so it is skipped, and The
+    // Timepiece moves to the bottom left.
+    void theDodgePlate()
+    {
+        OutOfWay o = make();
+        const WindowInfo browser = window("browser", {1300, 500, 620, 580});
+        o.setWindows({browser});
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+        o.setWindows({browser, window("editor", {600, 600, 700, 470})});
+        QCOMPARE(o.state().placement, Placement::BottomLeft);
+        QVERIFY(!o.state().centeredLayout); // aligned: the clock at the corner end
+    }
+
+    void staysWhereItWentWhileThatStaysFree()
+    {
+        OutOfWay o = make();
+        o.setWindows({window("editor", {600, 600, 700, 470})});
+        QCOMPARE(o.state().placement, Placement::BottomRight);
+        // Another window covers bottom left: no reason to move.
+        o.setWindows({window("editor", {600, 600, 700, 470}), window("x", {0, 700, 300, 380})});
+        QCOMPARE(o.state().placement, Placement::BottomRight);
+    }
+
+    void returnsWhenTheSpaceClears()
+    {
+        OutOfWay o = make();
+        o.setWindows({window("editor", {600, 600, 700, 470})});
+        QCOMPARE(o.state().placement, Placement::BottomRight);
+        o.setWindows({window("editor", {600, 100, 700, 470})});
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+        QCOMPARE(o.state().reason, std::string("default free"));
+    }
+
+    void turnsACornerOnlyOntoAnOpenSide()
+    {
+        OutOfWay o = make();
+        // The whole bottom edge is taken (and with it the lower ends of both
+        // sides), and the left side too: up the right side.
+        o.setWindows({window("strip", {0, 900, 1920, 180}), window("left", {0, 0, 200, 1080})});
+        QCOMPARE(o.state().placement, Placement::RightTop);
+        QVERIFY(isVertical(o.state().placement));
+    }
+
+    void minimizedAndOffscreenWindowsDoNotCount()
+    {
+        OutOfWay o = make();
+        WindowInfo w = window("min", {600, 600, 700, 470});
+        w.minimized = true;
+        o.setWindows({w, window("other screen", {1920, 0, 1920, 1080})});
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+    }
+
+    // Plate p. 95: a maximized editor covers every placement: the bead.
+    void beadWhenThereIsNoRoom()
+    {
+        OutOfWay o = make();
+        o.setWindows({maximized("editor")});
+        QCOMPARE(o.state().presence, Presence::Bead);
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+        QCOMPARE(o.state().reason, std::string("no room"));
+        // The bead is the clock's spot.
+        QCOMPARE(o.state().footprint.width, 44.0);
+        QCOMPARE(o.state().footprint.center(), (Point{960, 1052}));
+        o.setWindows({});
+        QCOMPARE(o.state().presence, Presence::Placed);
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+    }
+
+    void beadFromADodgePlacementStaysThere()
+    {
+        OutOfWay o = make();
+        o.setWindows({window("editor", {600, 600, 700, 470})});
+        QCOMPARE(o.state().placement, Placement::BottomRight);
+        o.setWindows({maximized("editor")});
+        QCOMPARE(o.state().presence, Presence::Bead);
+        QCOMPARE(o.state().placement, Placement::BottomRight);
+        QCOMPARE(o.state().footprint.center(), (Point{1892, 1052}));
+    }
+
+    // Rule 4.18: a click opens the default layout where the bead sits; left
+    // alone with no placement free, it folds back after a short delay.
+    void openedBeadFoldsBackWhenLeftAlone()
+    {
+        OutOfWay o = make();
+        o.setWindows({maximized("editor")});
+        o.openBead(1000);
+        QCOMPARE(o.state().presence, Presence::OpenBead);
+        QVERIFY(o.state().centeredLayout);
+        QCOMPARE(o.state().footprint.width, 300.0);
+        QCOMPARE(o.rebeadDeadline().value(), 7000.0);
+        o.advance(6000);
+        QCOMPARE(o.state().presence, Presence::OpenBead);
+        o.activity(6500); // anything done on it starts the wait again
+        o.advance(7000);
+        QCOMPARE(o.state().presence, Presence::OpenBead);
+        o.advance(12500);
+        QCOMPARE(o.state().presence, Presence::Bead);
+        QVERIFY(!o.rebeadDeadline());
+    }
+
+    void openedBeadInACornerMovesInFromTheEdge()
+    {
+        OutOfWay o = make();
+        o.setWindows({window("editor", {600, 600, 700, 470})});
+        o.setWindows({maximized("editor")});
+        QCOMPARE(o.state().placement, Placement::BottomRight);
+        o.openBead(0);
+        QCOMPARE(o.state().presence, Presence::OpenBead);
+        QVERIFY(screen.contains(o.state().footprint));
+        QCOMPARE(o.state().footprint.right(), 1914.0);
+        QVERIFY(o.state().centeredLayout);
+    }
+
+    void openedBeadHeldOpenByAPie()
+    {
+        OutOfWay o = make();
+        o.setWindows({maximized("editor")});
+        o.openBead(0);
+        o.setHeld(true);
+        o.advance(60000);
+        QCOMPARE(o.state().presence, Presence::OpenBead);
+        o.setHeld(false);
+        o.activity(60000);
+        o.advance(60000 + 6000);
+        QCOMPARE(o.state().presence, Presence::Bead);
+    }
+
+    void returnsHomeFromTheBead()
+    {
+        OutOfWay o = make();
+        o.setWindows({maximized("editor")});
+        o.openBead(0);
+        o.setWindows({window("editor", {0, 0, 900, 600})});
+        QCOMPARE(o.state().presence, Presence::Placed);
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+        QVERIFY(!o.rebeadDeadline());
+    }
+
+    // Rule 4.19, plate p. 96.
+    void sliverOverAMaximizedWindowPlayingMedia()
+    {
+        OutOfWay o = make();
+        WindowInfo player = maximized("player");
+        player.playingMedia = true;
+        o.setWindows({player});
+        QCOMPARE(o.state().presence, Presence::Sliver);
+        QCOMPARE(o.state().footprint.height, 3.0);
+        QCOMPARE(o.state().footprint.bottom(), 1080.0);
+        QCOMPARE(o.state().footprint.width, 300.0);
+        o.setSliverRevealed(true);
+        QVERIFY(o.state().revealed);
+        QCOMPARE(o.state().footprint.height, 44.0);
+        o.setSliverRevealed(false);
+        QCOMPARE(o.state().footprint.height, 3.0);
+        // Paused: no media, so a bead.
+        player.playingMedia = false;
+        o.setWindows({player});
+        QCOMPARE(o.state().presence, Presence::Bead);
+    }
+
+    void noSliverWhenTheMediaWindowIsBelowAnother()
+    {
+        OutOfWay o = make();
+        WindowInfo player = maximized("player", 1);
+        player.playingMedia = true;
+        o.setWindows({player, maximized("editor", 2)});
+        QCOMPARE(o.state().presence, Presence::Bead);
+        WindowInfo small = window("player", {100, 100, 640, 360}, 3);
+        small.playingMedia = true;
+        o.setWindows({small});
+        QCOMPARE(o.state().presence, Presence::Placed); // not maximized: nothing to fold for
+    }
+
+    // Rule 4.20, plate p. 97: fullscreen and borderless fullscreen.
+    void behindFullscreen()
+    {
+        OutOfWay o = make();
+        WindowInfo game = window("game", screen);
+        game.fullscreen = true;
+        o.setWindows({game});
+        QCOMPARE(o.state().presence, Presence::Behind);
+        QCOMPARE(o.state().reason, std::string("fullscreen"));
+        QVERIFY(o.state().footprint.isEmpty());
+        game.playingMedia = true; // a fullscreen video player too: behind, never a sliver
+        o.setWindows({game});
+        QCOMPARE(o.state().presence, Presence::Behind);
+        o.setWindows({window("borderless", {0, 0, 1920, 1080})});
+        QCOMPARE(o.state().presence, Presence::Behind);
+        QCOMPARE(o.state().reason, std::string("borderless fullscreen"));
+        // Switched to windowed mode: back in place.
+        o.setWindows({window("borderless", {100, 100, 800, 600})});
+        QCOMPARE(o.state().presence, Presence::Placed);
+    }
+
+    void fullscreenOnAnotherScreenDoesNotHide()
+    {
+        OutOfWay o = make();
+        WindowInfo game = window("game", {1920, 0, 1920, 1080});
+        game.fullscreen = true;
+        o.setWindows({game});
+        QCOMPARE(o.state().presence, Presence::Placed);
+    }
+
+    void heldStillWhileAPieIsOpen()
+    {
+        OutOfWay o = make();
+        o.setHeld(true);
+        o.setWindows({window("editor", {600, 600, 700, 470})});
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+        o.setHeld(false);
+        QCOMPARE(o.state().placement, Placement::BottomRight);
+    }
+
+    void aNewDefaultPlacement()
+    {
+        OutOfWay o = make();
+        o.setDefaultPlacement(Placement::TopLeft);
+        QCOMPARE(o.state().placement, Placement::TopLeft);
+        QVERIFY(!o.state().dodged);
+        QVERIFY(!o.state().centeredLayout);
+    }
+};
+
+QTEST_GUILESS_MAIN(OutOfWayTest)
+#include "outofway_test.moc"

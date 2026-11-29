@@ -48,7 +48,7 @@ jobs:
     steps:
       - name: Install toolchain, Qt, KDE Frameworks and Plasma
         run: |
-          pacman -Syu --noconfirm --needed base-devel git cmake ninja extra-cmake-modules qt6-base qt6-declarative layer-shell-qt plasma-wayland-protocols
+          pacman -Syu --noconfirm --needed base-devel git cmake ninja extra-cmake-modules qt6-base qt6-declarative plasma-workspace layer-shell-qt plasma-wayland-protocols wayland
       - uses: actions/checkout@v4
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DTICKTOCK_BUILD_HOST=ON
