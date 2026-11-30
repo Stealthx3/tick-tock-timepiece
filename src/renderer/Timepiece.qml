@@ -6,11 +6,14 @@
 // the fans it opens. It fills the surface it is given; where it takes input is
 // `inputRegion`, which the host turns into the surface's input region.
 //
-// PLACEHOLDER LOOK (milestone M4). Plain shapes in the system palette, so the
-// behavior can be seen and tested. It is not the default look (dark glass,
-// hairline rims, clock ticks along the bands, amber only for live values and
-// aim, rule 4.9), which belongs to tick-tock-themes; do not design here. The
-// amber of the minute hand is rule 4.1's aim hand; its shade is a placeholder.
+// The shapes follow the artbook's plates (rules 4.6, 4.7; pp. 87, 92, 103):
+// the clock bulging past the pills; a raised core pill with pointed ends
+// holding the recall and overview buttons; dark outer bands with a tapered
+// end and the clock's ticks, running on under the core to the clock. Colours
+// are Ember's as the plates draw them. Sizes, curves and glyphs are still
+// PLACEHOLDERS (docs/status.md, open point 13): the look belongs to
+// tick-tock-themes (rule 4.9). The amber of the minute hand is rule 4.1's aim
+// hand; its shade is a placeholder.
 //
 // Timings are the motion studies' guesses doubled (the half-speed look is the
 // default, motion brief "Timing"): dodge slide 300 -> 600 ms; return to the
@@ -399,12 +402,18 @@ Item {
     signal recallClicked()
     signal recallMenuRequested()
 
-    // PLACEHOLDER sizes; no document sets them.
+    // Sizes: the clock is a PLACEHOLDER (open point 13); the pills' and the
+    // core's thickness follow it in the plates' proportions (pp. 92, 103):
+    // the core pill about 0.70 of the clock, the bands about 0.56.
     readonly property real clockSize: 44
     /// The wide digital face spells out the time, day and date in a capsule
     /// (plate p. 85), so its clock is longer along the edge.
     readonly property real clockLength: face === "wide-digital" && !vertical ? 104 : clockSize
-    readonly property real pillThickness: 32
+    /// The outer bands' thickness (plates: 0.56 of the clock).
+    readonly property real pillThickness: 24
+    /// The core pill's thickness (plates: 0.70 of the clock), raised above the bands.
+    readonly property real coreThickness: 30
+    /// Each core button's length along the edge (PLACEHOLDER).
     readonly property real buttonSize: 32
     readonly property real iconSize: 28
     readonly property real bandPadding: 6
@@ -416,7 +425,16 @@ Item {
     readonly property int sliverMs: 400 * motionScale
     readonly property int handMs: 400 * motionScale
 
-    SystemPalette { id: palette; colorGroup: SystemPalette.Active }
+    // Ember (plates pp. 92, 103), until tick-tock-themes exposes the theme.
+    QtObject {
+        id: ember
+        readonly property color band: "#0e1118" // the outer bands
+        readonly property color core: "#1f232b" // the core pill, raised above them
+        readonly property color rim: Qt.rgba(1, 1, 1, 0.14) // the pills' hairline edge
+        readonly property color tick: Qt.rgba(1, 1, 1, 0.28) // the bands' clock ticks
+        readonly property color mid: "#5a6170"
+        readonly property color windowText: "#e8eaf0"
+    }
     readonly property color amber: "#f2a516" // PLACEHOLDER shade (rule 4.1: the amber aim hand)
     /// The attention dot's amber (artbook 5.13, plate p. 103; final). The
     /// themes thread will expose it; kept here until then.
@@ -825,24 +843,131 @@ Item {
         transform: Translate { x: root.dragShiftX; y: root.dragShiftY }
         opacity: root.presence === "behind" ? 0 : 1
 
-        // The pills run unbroken behind the face (rule 4.6).
-        Rectangle {
-            readonly property rect r: root.vertical
-                ? Qt.rect(root.fp.x + (root.fp.width - root.pillThickness) / 2, root.fp.y, root.pillThickness, root.fp.height)
-                : Qt.rect(root.fp.x, root.fp.y + (root.fp.height - root.pillThickness) / 2, root.fp.width, root.pillThickness)
-            x: root.shown ? r.x : root.controller.clock.x
-            y: root.shown ? r.y : root.controller.clock.y
-            width: root.shown ? r.width : 0
-            height: root.shown ? r.height : 0
-            radius: root.pillThickness / 2
-            color: palette.window
-            border.color: palette.mid
-            opacity: root.shown ? 0.92 : 0
+        // The pills (rules 4.6, 4.7; plates pp. 87, 92, 103): two outer bands,
+        // dark, as long as what they hold, with a tapered outer end and the
+        // clock's ticks along the edge that faces the screen's edge; they run
+        // on under the core to the clock, so the pills are unbroken behind
+        // the face. Over them, the core pill: raised and lighter, with
+        // pointed ends, holding the recall and overview buttons, the clock
+        // in its middle when centered and at its end when aligned.
+        // Each is drawn along a horizontal axis and turned for a side edge.
+        function axisStart(r) { return root.vertical ? r.y : r.x }
+        function axisEnd(r) { return root.vertical ? r.y + r.height : r.x + r.width }
+        readonly property real clockAt: root.along(root.clockRect)
+        readonly property real crossAt: root.vertical ? root.fp.x + root.fp.width / 2 : root.fp.y + root.fp.height / 2
+        // Rotated a quarter turn, a side edge's outward side is local
+        // bottom on the left edge and local top on the right one.
+        readonly property bool ticksBelow: root.controller.edge === "bottom" || root.controller.edge === "left"
+        /// Where a pill from `lo` to `hi` along the axis, `thick` across, is
+        /// put: drawn horizontally, turned a quarter (local +x down) on a side edge.
+        function pillRect(lo, hi, thick) {
+            const w = Math.max(0, hi - lo)
+            return root.vertical ? Qt.rect(crossAt - w / 2, (lo + hi) / 2 - thick / 2, w, thick)
+                                 : Qt.rect(lo, crossAt - thick / 2, w, thick)
+        }
+
+        Repeater {
+            model: [{ key: "before" }, { key: "after" }]
+            delegate: Item {
+                id: bandPill
+                required property var modelData
+                readonly property rect band: modelData.key === "before" ? root.beforeBandRect : root.afterBandRect
+                readonly property bool has: band.width > 0 && band.height > 0
+                readonly property real s: body.axisStart(band)
+                readonly property real e: body.axisEnd(band)
+                /// The outer end is the one away from the clock.
+                readonly property bool outerAtStart: (s + e) / 2 < body.clockAt
+                readonly property rect r: !has ? Qt.rect(0, 0, 0, 0)
+                    : body.pillRect(outerAtStart ? s : body.clockAt, outerAtStart ? body.clockAt : e, root.pillThickness)
+                readonly property real taper: root.pillThickness * 0.9 // PLACEHOLDER curve
+                objectName: "bandPill-" + modelData.key
+                x: r.x; y: r.y; width: r.width; height: r.height
+                rotation: root.vertical ? 90 : 0
+                visible: has
+                opacity: root.shown ? 1 : 0
+                z: 0.1
+                Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
+                Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
+                Behavior on opacity { NumberAnimation { duration: root.beadMs } }
+                Item {
+                    anchors.fill: parent
+                    // Drawn with its outer end on the right; mirrored when it is on the left.
+                    transform: Scale { origin.x: bandPill.width / 2; xScale: bandPill.outerAtStart ? -1 : 1 }
+                    Shape {
+                        anchors.fill: parent
+                        preferredRendererType: Shape.CurveRenderer
+                        ShapePath {
+                            id: bandPath
+                            readonly property real w: bandPill.width
+                            readonly property real t: bandPill.height
+                            readonly property real k: Math.min(bandPill.taper, w)
+                            fillColor: ember.band
+                            strokeColor: ember.rim
+                            strokeWidth: 1
+                            startX: 0; startY: 0.5
+                            PathLine { x: bandPath.w - bandPath.k; y: 0.5 }
+                            PathCubic { x: bandPath.w - 0.5; y: bandPath.t / 2
+                                        control1X: bandPath.w - bandPath.k * 0.35; control1Y: 0.5
+                                        control2X: bandPath.w - 0.5; control2Y: bandPath.t * 0.25 }
+                            PathCubic { x: bandPath.w - bandPath.k; y: bandPath.t - 0.5
+                                        control1X: bandPath.w - 0.5; control1Y: bandPath.t * 0.75
+                                        control2X: bandPath.w - bandPath.k * 0.35; control2Y: bandPath.t - 0.5 }
+                            PathLine { x: 0; y: bandPath.t - 0.5 }
+                        }
+                    }
+                    // The clock's ticks along the outer edge, counted from the
+                    // clock outwards, a long one every fifth (PLACEHOLDER step).
+                    Repeater {
+                        model: Math.max(0, Math.floor((bandPill.width - bandPill.taper) / 6))
+                        delegate: Rectangle {
+                            required property int index
+                            readonly property bool major: index % 5 === 4
+                            width: 1
+                            height: major ? 6 : 3
+                            x: 3 + index * 6
+                            y: body.ticksBelow ? bandPill.height - height - 2 : 2
+                            color: ember.tick
+                        }
+                    }
+                }
+            }
+        }
+
+        Item {
+            id: corePill
+            objectName: "corePill"
+            readonly property real lo: Math.min(body.axisStart(root.recallRect), body.axisStart(root.overviewRect), body.clockAt)
+            readonly property real hi: Math.max(body.axisEnd(root.recallRect), body.axisEnd(root.overviewRect), body.clockAt)
+            readonly property rect r: body.pillRect(lo, hi, root.coreThickness)
+            x: r.x; y: r.y; width: r.width; height: r.height
+            rotation: root.vertical ? 90 : 0
+            visible: root.recallRect.width > 0
+            opacity: root.shown ? 1 : 0
+            z: 0.2
             Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
             Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
-            Behavior on width { NumberAnimation { duration: root.beadMs } }
-            Behavior on height { NumberAnimation { duration: root.beadMs } }
             Behavior on opacity { NumberAnimation { duration: root.beadMs } }
+            Shape {
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    id: corePath
+                    // Pointed ends, cut at about a fifth of its thickness (plates).
+                    readonly property real c: corePill.height * 0.22
+                    readonly property real w: corePill.width
+                    readonly property real t: corePill.height
+                    fillColor: ember.core
+                    strokeColor: ember.rim
+                    strokeWidth: 1
+                    startX: corePath.c; startY: 0.5
+                    PathLine { x: corePath.w - corePath.c; y: 0.5 }
+                    PathLine { x: corePath.w - 0.5; y: corePath.t / 2 }
+                    PathLine { x: corePath.w - corePath.c; y: corePath.t - 0.5 }
+                    PathLine { x: corePath.c; y: corePath.t - 0.5 }
+                    PathLine { x: 0.5; y: corePath.t / 2 }
+                    PathLine { x: corePath.c; y: 0.5 }
+                }
+            }
         }
 
         // Bands: status glyphs and tray icons (rule 4.7). PLACEHOLDER glyphs.
@@ -854,6 +979,7 @@ Item {
                 readonly property rect r: modelData.key === "before" ? root.beforeBandRect : root.afterBandRect
                 readonly property bool holdsStatus: root.hasStatus(modelData.icons)
                 objectName: "band-" + modelData.key
+                z: 0.3 // over the pills
                 visible: modelData.icons.length > 0
                 x: r.x; y: r.y; width: r.width; height: r.height
                 opacity: root.shown ? 1 : 0
@@ -922,7 +1048,7 @@ Item {
                                 anchors.centerIn: parent
                                 visible: !image.visible
                                 text: icon.modelData.glyph
-                                color: icon.modelData.live ? "#0e1118" : palette.windowText
+                                color: icon.modelData.live ? "#0e1118" : ember.windowText
                                 font.pixelSize: 14
                             }
                             // A tray app asking for attention: its icon with an amber dot (rule 4.12).
@@ -980,6 +1106,7 @@ Item {
                 readonly property bool isRecall: modelData === "recall"
                 readonly property rect r: root.segmentRect(modelData, root.buttonSize)
                 objectName: "core-" + modelData
+                z: 0.4 // on the core pill
                 x: r.x; y: r.y; width: root.buttonSize; height: root.buttonSize
                 // PLACEHOLDER dimming of an overview button with no overview.
                 opacity: !root.shown ? 0 : !isRecall && !root.overviewAvailable ? 0.4 : 1
@@ -989,7 +1116,9 @@ Item {
                 // While notifications wait, the recall button wears an amber
                 // ring and its amber count (rule 6.3).
                 Rectangle {
-                    anchors.fill: parent
+                    // Inside the core pill: about half the clock across (plates).
+                    anchors.centerIn: parent
+                    width: root.coreThickness - 6; height: width
                     radius: width / 2
                     color: "transparent"
                     border.color: root.amber
@@ -999,7 +1128,7 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     text: coreButton.isRecall ? (root.recallCount > 0 ? root.recallCount : "R") : "O"
-                    color: coreButton.isRecall && root.recallCount > 0 ? root.amber : palette.windowText
+                    color: coreButton.isRecall && root.recallCount > 0 ? root.amber : ember.windowText
                     font.pixelSize: 13
                     font.bold: coreButton.isRecall && root.recallCount > 0
                 }
@@ -1027,6 +1156,7 @@ Item {
         Item {
             id: clock
             objectName: "clock"
+            z: 0.5 // bulging past the pills (rule 4.6)
             readonly property bool aiming: root.openPie === "home" && pie.aimedIndex >= 0
             readonly property real aimAngle: {
                 if (!aiming || pie.levels.length === 0) return 0
@@ -1098,7 +1228,7 @@ Item {
             readonly property bool on: root.presence === "sliver" && !root.controller.revealed
             x: root.fp.x; y: root.fp.y; width: root.fp.width; height: root.fp.height
             visible: on
-            color: palette.mid
+            color: ember.mid
             Rectangle {
                 color: root.amber
                 readonly property real at: root.vertical ? root.controller.clock.y - root.fp.y : root.controller.clock.x - root.fp.x

@@ -496,6 +496,10 @@ private Q_SLOTS:
         QVERIFY(m_controller->property("vertical").toBool());
         QVERIFY(!pie->property("open").toBool()); // nothing was chosen
         QTRY_COMPARE(m_view->property("dragShiftX").toDouble(), 0.0);
+        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
+            QTest::qWait(50);
+            QVERIFY(w->grabWindow().save(QString::fromLocal8Bit(out) + QStringLiteral("-left-top.png")));
+        }
 
         // A quick stroke is still a stroke into the home pie, not a move.
         const QPoint c2 = m_view->property("clockRect").toRectF().center().toPoint();
@@ -1095,6 +1099,38 @@ private Q_SLOTS:
         // Back to the default removes the entry.
         QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("attention")));
         QVERIFY(!m_view->property("trayVisibility").toMap().contains(QStringLiteral("chat")));
+    }
+
+    // Rules 4.6 and 4.7 (plates pp. 87, 92, 103): the core is a pill of its
+    // own, raised over the bands and thicker than they are, holding the recall
+    // and overview buttons with the clock in its middle; the bands are
+    // separate pills that run on under it to the clock.
+    void corePillAndBands()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QVERIFY(QQuickTest::qWaitForPolish(w));
+        QQuickItem *core = findItem(w->contentItem(), QStringLiteral("corePill"));
+        QQuickItem *before = findItem(w->contentItem(), QStringLiteral("bandPill-before"));
+        QVERIFY(core && before);
+        const QRectF clock = m_view->property("clockRect").toRectF();
+        const QRectF recall = m_view->property("recallRect").toRectF();
+        const QRectF overview = m_view->property("overviewRect").toRectF();
+        const QRectF c = core->mapRectToScene(QRectF(0, 0, core->width(), core->height()));
+        const QRectF b = before->mapRectToScene(QRectF(0, 0, before->width(), before->height()));
+        qDebug() << "core" << c << "band" << b << "visible" << core->isVisible() << before->isVisible() << "clock" << clock;
+        QVERIFY(core->isVisible());
+        QVERIFY(before->isVisible());
+        // The core spans recall, clock and overview, the clock in its middle.
+        QCOMPARE(c.left(), recall.left());
+        QCOMPARE(c.right(), overview.right());
+        QCOMPARE(c.center().x(), clock.center().x());
+        // Thicker than the band, both centred on the same line.
+        QVERIFY(c.height() > b.height());
+        QCOMPARE(c.center().y(), b.center().y());
+        // The band ends at the clock, under the core: unbroken behind the face.
+        QCOMPARE(b.right(), clock.center().x());
+        QVERIFY(b.left() < recall.left());
     }
 
     // Rule 4.7: the overview button opens tick-tock-windows' overview, lit

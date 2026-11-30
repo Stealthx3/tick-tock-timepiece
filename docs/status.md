@@ -522,6 +522,19 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - Debian 13 (Qt 6.8.2), in a debian:trixie container on the Dell: renderer test 25/25, no warnings;
   - in the lab, Plasma 6.8.3 and Plasma 6.6.7 LTS: the renderer test and the tray-settings tests pass.
 
+## The core as a pill of its own: built, in review
+
+- **The maintainer's finding on the Dell (Plasma 6.7.5): "The core of the timepiece doesn't look right. It should be a second pill."** The Timepiece drew one unbroken light pill, with the recall and overview buttons as letters on it.
+- **Now, as rules 4.6 and 4.7 and plates pp. 92 and 103 draw it:**
+  - Two outer bands: dark (Ember), 24 px thick, as long as what they hold. Each has a tapered outer end, a hairline rim, and the clock's ticks along the edge that faces the screen's edge. They run on under the core to the clock, so the pills are unbroken behind the face.
+  - The core pill: raised, lighter and thicker (30 px), with pointed ends. It holds the recall and overview buttons, with the clock in its middle when centered and at its end when aligned.
+  - Side edges: the same shapes turned a quarter, with the ticks on the screen-edge side.
+  - The clock face is Ember's too: a dark face, light ticks and hands.
+  - The recall and overview rings sit inside the core pill.
+- **Tests:** renderer `corePillAndBands`: the core spans recall, clock and overview, with the clock in its middle; it is thicker than the band and on the same line; the band ends at the clock, under the core. With `TICKTOCK_TIMEPIECE_SNAPSHOT` the renderer test also saves the placement at left-top.
+- **What the plates leave out** is in open point 13.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
@@ -579,7 +592,13 @@ Questions the design documents do not answer; each has a marked placeholder in c
 10. **Fans in a corner placement:** every fan is a quarter fan, from the clock and from a band further along the edge alike. Rule 4.2 says only "in a corner it opens as a quarter fan".
 11. **Clicking the clock or band whose pie is open closes it**, like a Start button; clicking the other one switches pies. The engine's rule for a click on the home pie's own hub is to do nothing (engine open point 7).
 12. **Which status glyphs always show by default** (rule 4.12: "people choose"): none is named. The placeholder shows Volume so there is one status band.
-13. **Sizes:** clock 44, pills 32, core buttons 32, icons 28, band padding 6, edge margin 6, sliver line 3, the bead's faintness 0.4. The amber's shade is also a placeholder. No document sets them; tick-tock-themes owns the look.
+13. **Sizes and the pills' details** (PLACEHOLDERS; the plates draw the shapes but give no values):
+    - Sizes: clock 44, bands 24 and the core pill 30 thick (the plates' proportions, 0.56 and 0.70 of the clock), core buttons 32 long, icons 28, band padding 6, edge margin 6, sliver line 3, the bead's faintness 0.4. The plates are not at 1:1, so the clock's real size is not given.
+    - Not given either: how sharply the core's ends are cut (about 0.22 of its thickness, as measured), the bands' outer-end curve, the ticks' spacing and lengths (every 6 px, a long one every fifth), the gap between the bands and the core, and how a dimmed overview button looks.
+    - The recall and overview glyphs (a speech bubble and a window grid on the plates; letters here) have no icon names.
+    - Plate 3, "Clock, core and bands" (p. 87), is not among tick-tock-shell's plate images; it was matched from pp. 92 and 103.
+    - Only Ember is drawn: how the pills look in other themes belongs to tick-tock-themes.
+    - The amber's shade is also a placeholder.
 14. **Default clock face:** plan section 10 says the classic face is the one drawn; the placeholder draws two hands. The five faces are not built yet.
 15. **Which screen The Timepiece is on** with several monitors: the primary screen for now.
 16. **Toolchain and names** from M0 still stand (CMake package `TickTockTimepiece`, QML URI `org.ticktock.timepiece`). There is now also a program, `tick-tock-timepiece`, with desktop file `org.ticktock.Timepiece.desktop` and D-Bus name `org.ticktock.Timepiece`.
