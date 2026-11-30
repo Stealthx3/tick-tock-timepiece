@@ -29,8 +29,6 @@ WindowsLink::WindowsLink(QObject *parent, const QDBusConnection &bus)
     connect(w, &QDBusServiceWatcher::serviceOwnerChanged, this, &WindowsLink::check);
     m_bus.connect(windowsService, windowsPath, u"org.freedesktop.DBus.Properties"_s, u"PropertiesChanged"_s, this,
                   SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
-    m_poll.setInterval(pollMs);
-    connect(&m_poll, &QTimer::timeout, this, &WindowsLink::poll);
     check();
 }
 
@@ -44,11 +42,6 @@ void WindowsLink::setState(bool available, bool open)
         m_available = available;
         m_open = open;
         Q_EMIT changed();
-    }
-    if (m_available && !m_poll.isActive()) {
-        m_poll.start();
-    } else if (!m_available) {
-        m_poll.stop();
     }
 }
 
@@ -72,12 +65,12 @@ void WindowsLink::check()
         const bool offers = found && sig == u"s"_s && hasProperty(xml, windowsInterface, u"OverviewOpen"_s, u"b"_s);
         setState(offers, m_open);
         if (offers) {
-            poll();
+            read();
         }
     });
 }
 
-void WindowsLink::poll()
+void WindowsLink::read()
 {
     if (!m_available) {
         return;
@@ -120,8 +113,6 @@ bool WindowsLink::showOverview(const QString &source)
             if (reply.errorName() == u"org.freedesktop.DBus.Error.UnknownMethod"_s || reply.errorName() == u"org.freedesktop.DBus.Error.ServiceUnknown"_s) {
                 setState(false, false);
             }
-        } else {
-            poll(); // light the button at once
         }
     });
     qCInfo(lcWindows) << "overview from" << source;

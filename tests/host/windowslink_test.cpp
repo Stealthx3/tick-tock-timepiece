@@ -9,6 +9,7 @@
 #include "windowslink.h"
 
 #include <QDBusConnection>
+#include <QDBusMessage>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -26,6 +27,15 @@ class Windows : public QObject
 public:
     bool open = false;
     QString source;
+    QString connection;
+    /// As tick-tock-windows#4: OverviewOpen changes are announced.
+    void setOpen(bool on)
+    {
+        open = on;
+        QDBusMessage m = QDBusMessage::createSignal(u"/Windows"_s, u"org.freedesktop.DBus.Properties"_s, u"PropertiesChanged"_s);
+        m << u"org.ticktock.Windows"_s << QVariantMap{{u"OverviewOpen"_s, on}} << QStringList();
+        QDBusConnection(connection).send(m);
+    }
     bool overviewOpen() const
     {
         return open;
@@ -38,7 +48,7 @@ public Q_SLOTS:
     void ShowOverview(const QString &from)
     {
         source = from;
-        open = true;
+        setOpen(true);
     }
 };
 
@@ -92,21 +102,23 @@ private Q_SLOTS:
     void opensTheOverviewAndLights()
     {
         Windows windows;
+        windows.connection = u"windows"_s;
         serve(u"windows"_s, &windows);
         WindowsLink link(nullptr, QDBusConnection::sessionBus());
         QTRY_VERIFY(link.available());
         QVERIFY(!link.overviewOpen());
         QVERIFY(link.showOverview(u"timepiece"_s));
         QTRY_COMPARE(windows.source, u"timepiece"_s);
-        // OverviewOpen has no change signal: it is read again.
+        // OverviewOpen is followed through PropertiesChanged.
         QTRY_VERIFY(link.overviewOpen());
-        windows.open = false;
-        QTRY_VERIFY_WITH_TIMEOUT(!link.overviewOpen(), 2 * WindowsLink::pollMs + 1000);
+        windows.setOpen(false);
+        QTRY_VERIFY(!link.overviewOpen());
         // tick-tock-windows goes away: dimmed again.
         stop(u"windows"_s);
         QTRY_VERIFY(!link.available());
         QVERIFY(!link.showOverview(u"timepiece"_s));
         // And comes back.
+        windows.connection = u"windows2"_s;
         serve(u"windows2"_s, &windows);
         QTRY_VERIFY(link.available());
         stop(u"windows2"_s);
