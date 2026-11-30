@@ -331,7 +331,7 @@ Maintainer decision 39, the exception to rule 4.20.
     - the overlay surface maps with only that icon, at the spot it had in the band;
     - a click activates the app, whose attention then ends, and the peek goes.
 
-## The home pie from tick-tock-home's menu, drawn here: built, in review (tick-tock-timepiece#15)
+## The home pie from tick-tock-home's menu, drawn here: merged (tick-tock-timepiece#15)
 
 Integration decision 42, with tick-tock-home-search#6 merged.
 
