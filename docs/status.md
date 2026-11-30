@@ -479,7 +479,8 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - **When `TickTock::ContextPiesHost` is in the build**, a tray app's pie (rule 4.14) is read and translated by tick-tock-context-pies (its `menureaders.h`, `fetchDBusMenu`, `dbusMenuSource`, and its core's `translate`). The integration build has the target.
   - Slices get stable ids from their labels (`action:open`).
   - The fan puts the default first and destructive items at the far end, pulled past the rim (rules 2.29, 2.37: `Shape::Fan`).
-  - Slot memory keeps positions per app across restarts (rule 2.30). It is keyed by the item's own Id with target kind "tray", in tick-tock-context-pies' file (`$XDG_STATE_HOME/tick-tock/context-pie-slots`, PLACEHOLDER location). It shares the key with its `ShowTrayMenu`, and the file is read afresh before each opening, since both programs write it.
+  - Slot memory keeps positions per app across restarts (rule 2.30). It is keyed by the item's own Id with target kind "tray", in tick-tock-context-pies' file (`$XDG_STATE_HOME/tick-tock/context-pie-slots`, PLACEHOLDER location). It shares the key with its `ShowTrayMenu`.
+  - Both programs write that file, so each opening reads, updates and saves it through tick-tock-context-pies' locked `updateSlotMemory` (tick-tock-context-pies#7: a lock file, then an atomic save). If the lock is not had within 2 s, the pie opens without memory.
   - The hub keeps the app's title and status line.
   - Every leaf stays `tray.menu` (the item, and the DBusMenu id as `ref`), so choosing still goes through `TrayHost::menuEvent`.
 - **Without the target**, the tray pie keeps this project's own DBusMenu reader (`src/host/dbusmenu.*`).
@@ -512,7 +513,6 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 
 ## Next
 
-- tick-tock-context-pies' locked `updateSlotMemory(path, fn)` for the tray pie's slot memory, when it lands.
 - Drop the `OverviewOpen` poll once tick-tock-windows emits `PropertiesChanged` for it.
 - Open point 45 (the pie's moment under a Meta-drag).
 
