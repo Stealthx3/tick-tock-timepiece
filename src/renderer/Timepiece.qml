@@ -230,7 +230,7 @@ Item {
     readonly property bool pieOpen: pie.open
     /// Where The Timepiece takes pointer input: everything while one of its
     /// pies is open (targets reach the screen edge, rule 1.12).
-    readonly property rect inputRegion: pie.open ? Qt.rect(0, 0, width, height) : controller.inputRegion
+    readonly property rect inputRegion: pie.open || dragging !== "" ? Qt.rect(0, 0, width, height) : controller.inputRegion
 
     signal activated(string pieName, var path, string actionType, var args)
     /// A tray app was activated with a click (rule 4.14).
@@ -420,6 +420,97 @@ Item {
     }
     function closePie() { if (pie.open) pie.dismiss() }
 
+    // ---- Dragging (rules 4.15, 4.18) -----------------------------------------
+    // The Timepiece: press and hold still on the clock or a band, then drag;
+    // the clock follows the pointer, and on release it goes to the nearest
+    // placement, which becomes the default (rule 4.15, like Move).
+    // PLACEHOLDER (open point): the documents do not say how a drag starts
+    // when a press on the clock already opens the home pie (rule 4.2); the
+    // hold is the motion studies' Home hold, 600 ms (a guess), and the pie
+    // that opened on the press closes when the move starts.
+    // The bead: click, hold and drag (rule 4.18): pressed and moved past the
+    // drag distance it follows the pointer, and on release it settles onto
+    // the nearest edge there. A click without a drag still opens it.
+    /// "", "timepiece" or "bead": what is being dragged.
+    property string dragging: ""
+    property int holdMs: 600
+    property bool pressing: false
+    property string pressKind: ""
+    property point pressAt
+    property point dragAt
+    /// Where the clock's center would be let go.
+    readonly property point dropClock: Qt.point(controller.clock.x + dragAt.x - pressAt.x, controller.clock.y + dragAt.y - pressAt.y)
+    /// While dragging The Timepiece: the placement it would land at.
+    readonly property string dropPlacement: dragging === "timepiece" ? controller.placementNear(dropClock.x, dropClock.y) : ""
+    /// The body's shift under the pointer; after a drop it glides back to
+    /// zero as the body moves to where it landed, so it never jumps.
+    /// With the same easing and time as the body's move, the two add up to a
+    /// glide from where it was let go to where it lands.
+    property real dragShiftX: dragging !== "" ? dragAt.x - pressAt.x : 0
+    property real dragShiftY: dragging !== "" ? dragAt.y - pressAt.y : 0
+    property bool carrying: false
+    Behavior on dragShiftX { enabled: !root.carrying; NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
+    Behavior on dragShiftY { enabled: !root.carrying; NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
+    /// Moved: the new default placement (dragged), or "bead" with its spot.
+    signal dragged(string what, string placement)
+
+    Timer {
+        id: holdTimer
+        interval: root.holdMs
+        onTriggered: root.startMove()
+    }
+    function pressOn(kind, p) {
+        pressing = true
+        pressKind = kind
+        pressAt = p
+        dragAt = p
+        if (kind === "timepiece") holdTimer.restart()
+    }
+    /// The pointer moved while pressed; true while something is dragged.
+    function pressMoved(p) {
+        if (!pressing) return false
+        dragAt = p
+        if (dragging === "" && Math.hypot(p.x - pressAt.x, p.y - pressAt.y) > Qt.styleHints.startDragDistance) {
+            holdTimer.stop() // moved before the hold: a stroke into the pie
+            if (pressKind === "bead") {
+                carrying = true
+                dragging = "bead"
+            }
+        }
+        return dragging !== ""
+    }
+    function startMove() {
+        if (!pressing || dragging !== "") return
+        closePie()
+        controller.held = true // hold still while it is carried
+        pressAt = dragAt
+        carrying = true
+        dragging = "timepiece"
+    }
+    /// The press ended; true when it ended a drag.
+    function pressReleased(p) {
+        holdTimer.stop()
+        if (!pressing) return false
+        pressing = false
+        dragAt = p
+        const what = dragging
+        if (what === "timepiece") {
+            const target = dropPlacement
+            carrying = false // the shift now glides back to zero
+            dragging = ""
+            controller.defaultPlacement = target
+            controller.held = false
+            dragged("timepiece", target)
+        } else if (what === "bead") {
+            const drop = dropClock
+            carrying = false
+            dragging = ""
+            controller.moveBead(drop.x, drop.y)
+            dragged("bead", controller.placement)
+        }
+        return what !== ""
+    }
+
     // What The Timepiece runs itself; everything is also reported (activated).
     function runAction(pieName, path, actionType, args, checked) {
         if (actionType === "timepiece.move") {
@@ -469,6 +560,7 @@ Item {
         id: body
         anchors.fill: parent
         z: 1
+        transform: Translate { x: root.dragShiftX; y: root.dragShiftY }
         opacity: root.presence === "behind" ? 0 : 1
 
         // The pills run unbroken behind the face (rule 4.6).
@@ -516,6 +608,7 @@ Item {
                     onPressed: (mouse) => {
                         root.controller.noteActivity()
                         const r = mapToItem(root, 0, 0, width, height)
+                        if (mouse.button === Qt.LeftButton) root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y))
                         if (band.holdsStatus) {
                             root.openFan("status", mouse.button === Qt.LeftButton, r)
                         } else if (mouse.button === Qt.RightButton) {
@@ -524,8 +617,16 @@ Item {
                             mouse.accepted = false
                         }
                     }
-                    onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerMoved(p.x, p.y) } }
-                    onReleased: (mouse) => { if (pie.open && mouse.button === Qt.LeftButton) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerReleased(p.x, p.y) } }
+                    onPositionChanged: (mouse) => {
+                        const p = mapToItem(root, mouse.x, mouse.y)
+                        if (!root.pressMoved(p) && pie.open) controls.pointerMoved(p.x, p.y)
+                    }
+                    onReleased: (mouse) => {
+                        const p = mapToItem(root, mouse.x, mouse.y)
+                        if (mouse.button === Qt.LeftButton && root.pressReleased(p)) return
+                        if (pie.open && mouse.button === Qt.LeftButton) controls.pointerReleased(p.x, p.y)
+                    }
+                    onCanceled: root.pressReleased(root.dragAt)
                 }
                 Grid {
                     anchors.centerIn: parent
@@ -685,18 +786,31 @@ Item {
                 enabled: root.presence !== "behind" && !(root.presence === "sliver" && !root.controller.revealed)
                 onPressed: (mouse) => {
                     root.controller.noteActivity()
+                    const at = mapToItem(root, mouse.x, mouse.y)
                     if (root.presence === "bead") {
-                        root.controller.openBead() // rule 4.18
+                        // Click opens it, click, hold and drag moves it (rule 4.18).
+                        if (mouse.button === Qt.LeftButton) root.pressOn("bead", at)
                         return
                     }
                     if (mouse.button === Qt.LeftButton) {
+                        root.pressOn("timepiece", at)
                         root.openFan("home", true) // rule 4.2: press, drag and release chooses
                     } else {
                         root.openFan("tray", false) // rule 4.15: right-click the clock
                     }
                 }
-                onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerMoved(p.x, p.y) } }
-                onReleased: (mouse) => { if (pie.open && mouse.button === Qt.LeftButton) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerReleased(p.x, p.y) } }
+                onPositionChanged: (mouse) => {
+                    const p = mapToItem(root, mouse.x, mouse.y)
+                    if (!root.pressMoved(p) && pie.open) controls.pointerMoved(p.x, p.y)
+                }
+                onReleased: (mouse) => {
+                    const p = mapToItem(root, mouse.x, mouse.y)
+                    const wasBead = root.pressing && root.pressKind === "bead"
+                    if (mouse.button === Qt.LeftButton && root.pressReleased(p)) return
+                    if (wasBead) { root.controller.openBead(); return } // a click: rule 4.18
+                    if (pie.open && mouse.button === Qt.LeftButton) controls.pointerReleased(p.x, p.y)
+                }
+                onCanceled: root.pressReleased(root.dragAt)
             }
         }
 
@@ -734,6 +848,19 @@ Item {
                     root.controller.setSliverRevealed(false)
             }
         }
+    }
+
+    // While The Timepiece is carried: where it will land (PLACEHOLDER look).
+    Rectangle {
+        objectName: "dropTarget"
+        readonly property rect r: root.dropPlacement !== "" ? root.controller.footprintAt(root.dropPlacement) : Qt.rect(0, 0, 0, 0)
+        visible: root.dragging === "timepiece"
+        x: r.x; y: r.y; width: r.width; height: r.height
+        radius: Math.min(width, height) / 2
+        color: "transparent"
+        border.color: palette.highlight
+        border.width: 2
+        z: 0.5
     }
 
     // The control open in the pie's place (the dial), over The Timepiece:

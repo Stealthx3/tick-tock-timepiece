@@ -287,6 +287,77 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(m_controller->property("presence").toString(), QStringLiteral("bead"), 2000);
     }
 
+    // Rule 4.15: press and hold the clock, then drag: The Timepiece follows,
+    // and lands at the nearest placement, which becomes the default.
+    void dragTheTimepiece()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        m_view->setProperty("holdMs", 150);
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const QPoint c = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mousePress(w, Qt::LeftButton, {}, c);
+        QVERIFY(pie->property("open").toBool()); // the press opens the home pie (rule 4.2)
+        QTRY_COMPARE(m_view->property("dragging").toString(), QStringLiteral("timepiece"));
+        QVERIFY(!pie->property("open").toBool()); // and the move closes it
+        QCOMPARE(m_view->property("inputRegion").toRectF(), QRectF(0, 0, 1280, 800));
+        // Carried to the upper left: the clock follows the pointer.
+        QPoint p = c;
+        for (int i = 1; i <= 10; ++i) {
+            p = c + (QPoint(60, 200) - c) * i / 10;
+            QTest::mouseMove(w, p);
+        }
+        QCOMPARE(m_view->property("dropPlacement").toString(), QStringLiteral("left-top"));
+        QCOMPARE(m_view->property("dragShiftX").toDouble(), double(p.x() - c.x()));
+        QQuickItem *target = m_view->findChild<QQuickItem *>(QStringLiteral("dropTarget"));
+        QVERIFY(target && target->isVisible());
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        QCOMPARE(m_view->property("dragging").toString(), QString());
+        QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("left-top"));
+        QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("left-top"));
+        QVERIFY(m_controller->property("vertical").toBool());
+        QVERIFY(!pie->property("open").toBool()); // nothing was chosen
+        QTRY_COMPARE(m_view->property("dragShiftX").toDouble(), 0.0);
+
+        // A quick stroke is still a stroke into the home pie, not a move.
+        const QPoint c2 = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mousePress(w, Qt::LeftButton, {}, c2);
+        QTest::mouseMove(w, c2 + QPoint(60, 0));
+        QTest::qWait(300);
+        QCOMPARE(m_view->property("dragging").toString(), QString());
+        QTest::mouseRelease(w, Qt::LeftButton, {}, c2 + QPoint(60, 0));
+        QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("left-top"));
+    }
+
+    // Rule 4.18: click, hold and drag moves the bead to any edge; a click
+    // still opens it.
+    void dragTheBead()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QMetaObject::invokeMethod(m_controller, "setWindows",
+                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+        const QPoint c = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mousePress(w, Qt::LeftButton, {}, c);
+        QPoint p = c;
+        for (int i = 1; i <= 10; ++i) {
+            p = c + (QPoint(1270, 300) - c) * i / 10;
+            QTest::mouseMove(w, p);
+        }
+        QCOMPARE(m_view->property("dragging").toString(), QStringLiteral("bead"));
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+        QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("right-top"));
+        QCOMPARE(m_controller->property("clock").toPointF(), QPointF(1252, 300));
+        QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("bottom-center")); // the bead is not the default
+        // A click opens it there, running along the right edge.
+        QTRY_COMPARE(m_view->property("clockRect").toRectF().center(), QPointF(1252, 300));
+        QTest::mouseClick(w, Qt::LeftButton, {}, QPoint(1252, 300));
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("open-bead"));
+        QVERIFY(m_controller->property("vertical").toBool());
+    }
+
     // Rules 4.12 and 4.14: a tray app asking for attention shows with its
     // icon; a click activates it; a right-click opens its own menu as a fan
 

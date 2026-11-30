@@ -152,6 +152,40 @@ private Q_SLOTS:
         QCOMPARE(o.state().footprint.center(), (Point{1892, 1052}));
     }
 
+    // Rule 4.18: click, hold and drag moves the bead to any edge, where it
+    // stays until the default placement is free again.
+    void beadMovesToAnyEdge()
+    {
+        OutOfWay o = make();
+        o.setWindows({maximized("editor")});
+        QCOMPARE(o.state().presence, Presence::Bead);
+        o.moveBead({30, 400}); // let go near the left edge
+        QCOMPARE(o.state().presence, Presence::Bead);
+        QCOMPARE(o.state().placement, Placement::LeftTop);
+        QCOMPARE(o.state().footprint.center(), (Point{28, 400}));
+        // Opened, it runs along the left edge right where it sits.
+        o.openBead(0);
+        QCOMPARE(o.state().presence, Presence::OpenBead);
+        QCOMPARE(o.state().clock, (Point{28, 400}));
+        QCOMPARE(o.state().footprint.height, 300.0);
+        o.advance(7000);
+        QCOMPARE(o.state().footprint.center(), (Point{28, 400}));
+        // Kept whole on screen, on the nearest edge.
+        o.moveBead({1919, 5});
+        QCOMPARE(o.state().placement, Placement::RightTop);
+        QCOMPARE(o.state().footprint.center(), (Point{1892, 28}));
+        // The default spot frees up: home, and the dragged spot is forgotten.
+        o.setWindows({});
+        QCOMPARE(o.state().presence, Presence::Placed);
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+        o.setWindows({maximized("editor")});
+        QCOMPARE(o.state().footprint.center(), (Point{960, 1052}));
+        // Only the bead moves this way.
+        o.setWindows({});
+        o.moveBead({30, 400});
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+    }
+
     // Rule 4.18: a click opens the default layout where the bead sits; left
     // alone with no placement free, it folds back after a short delay.
     void openedBeadFoldsBackWhenLeftAlone()

@@ -164,7 +164,7 @@ Rule 4.13's status pie now shows live values and works, through tick-tock-contro
   - No Plasma installed: 4/4.
   - tick-tock-controls' host layer does not configure on the Ubuntu image (`qt_add_resources` is unknown in `src/host/demo`), so it was built there without it. With no volume binding there, `statuspie` checks Volume as a placeholder slice.
 
-## Status sources and the last three live values: built, in review
+## Status sources and the last three live values: merged (tick-tock-timepiece#6)
 
 Every status pie slice now shows its live value (rule 4.13), and the status glyphs show when something is off or in use (rule 4.12).
 
@@ -191,12 +191,36 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
   - e2e `statuspie`: with no NetworkManager, BlueZ or UPower in the nested session, only the always-shown glyph shows.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 15/15; Plasma 6.6.7 LTS: 14/14; no Plasma installed: 4/4.
 
+## Dragging The Timepiece and the bead: built, in review
+
+- **The Timepiece (rule 4.15, "moves by dragging it to any spot"):**
+  - Press and hold the clock or a band without moving (600 ms), then drag.
+  - The press opens its pie as before (rule 4.2); the pie closes when the move starts, and nothing is chosen.
+  - The Timepiece follows the pointer, and an outline shows where it will land.
+  - On release it glides to the nearest of the ten placements, which becomes the default placement. That is the same as Move in the Tray pie, and it is saved.
+  - A quick stroke from the clock is still a stroke into the home pie.
+  - Core: `nearestPlacement` (by the clock's spot; in a corner, the edge nearest the drop decides between its two placements) and `nearestEdge`.
+- **The bead (rule 4.18, "click, hold and drag moves the bead to any edge"):**
+  - Press the bead and move past the drag distance; it follows the pointer.
+  - On release it settles onto the nearest edge at that point, kept whole on screen. It stays there until the default placement is free.
+  - Opened there, it runs along that edge from where it sits.
+  - A click without a drag still opens it, now on release rather than on press.
+  - The default placement does not change.
+  - Core: `OutOfWay::moveBead`.
+- **While carried,** the input region covers the screen and out-of-the-way decisions wait (held).
+- **Tests:**
+  - core `placement` (`dropsAtTheNearestPlacement`) and `outofway` (`beadMovesToAnyEdge`);
+  - renderer `dragTheTimepiece` (including a quick stroke that does not move it) and `dragTheBead`;
+  - e2e `drag`, with real pointer input in the nested KWin:
+    - hold the clock and drag it to the upper left: it lands at Left top, is saved, and nothing is chosen;
+    - then, as a bead, drag it to the right edge: it stays a bead at that spot, and the default is unchanged.
+- **Results in the lab (2026-11-30, on main with #6):** Plasma 6.8.3: 16/16; Plasma 6.6.7 LTS: 15/15; no Plasma installed: 4/4.
+
 ## Next
 
-- The design answers for open points 31 and 32, then build them.
-- Drag to move The Timepiece, and drag the bead to an edge (rules 4.15, 4.18).
+- The design answers for open points 31, 32 and 35, then build them.
 - The tray settings window (Configure…: per-app visibility per screen, schedule and full screen), and the in-full-screen exception to rule 4.20.
-- Wire the recall button (tick-tock-notifications, which will propose it as a pull request) and the overview button (tick-tock-windows).
+- Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
 - The home pie's menu from tick-tock-home-search.
 - Route an open pie's input through tick-tock-input's `PieInputArea`.
 - Use libclock's `AlignedTimer` for the time.
@@ -243,6 +267,10 @@ Questions the design documents do not answer; each has a marked placeholder in c
 32. **Which status glyphs exist, and their order** (rule 4.12 names muted, offline, low battery, microphone and VPN). Built: Volume, Network, VPN, Battery, in that order. **The microphone in use** is not built. It needs PipeWire's capture streams; WirePlumber, or tick-tock-controls' PipeWire code, would be the place. Not covered: whether Bluetooth off or Wi-Fi off while on Ethernet should count as "off" (taken as no), and a slice-level glyph per connection type.
 33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
 34. **Wording** of the live values (PLACEHOLDER, English): "Not connected", "Off", "On", "N connected", "N apps", "None".
+35. **How a drag of The Timepiece starts.** A press on the clock opens the home pie at once (rule 4.2), and a press on the status band opens the status pie. So a move starts after holding still for 600 ms (the motion studies' Home hold, a guess); the pie closes then. Not covered: touch and pen (the same hold is assumed), dragging from a tray icon or the core buttons, and a keyboard move.
+36. **"Any spot" is read as the nearest of the ten placements** (rule 4.8), not a free position.
+37. **The drag's look** (PLACEHOLDER): the whole Timepiece follows the pointer without turning; an outline of the target placement. On release it glides there in the move time (600 ms; returning home 1280 ms), and the bead takes the same time to settle (the motion studies guess 160 ms, doubled to 320). Turning to a side edge is a jump.
+38. **Where a dropped bead opens:** at its spot, along its edge, laid out as for the placement on that edge nearest to it.
 
 ## Interface needs
 

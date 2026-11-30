@@ -331,6 +331,46 @@ traypie)
     checkmatch saved "*Placement=top-center*" "$(cat "$XDG_CONFIG_HOME/ticktock-timepiecerc" 2>/dev/null | tr '\n' ' ')"
     checkmatch saved-face "*Face=digital*" "$(cat "$XDG_CONFIG_HOME/ticktock-timepiecerc" 2>/dev/null | tr '\n' ' ')"
     ;;
+drag)
+    start_app
+    clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+    # Rule 4.15: press and hold the clock (the home pie opens, then closes as
+    # the move starts), drag to the upper left, let go: it lands at the
+    # nearest placement, which becomes the default and is saved.
+    steps=""
+    i=1
+    while [ "$i" -le 12 ]; do
+        steps="$steps move $((x + (60 - x) * i / 12)) $((y + (200 - y) * i / 12)) sleep 30"
+        i=$((i + 1))
+    done
+    "$TT_FAKE" move "$x" "$y" sleep 150 down left sleep 1000 $steps sleep 200 up left sleep 600
+    check dropped-default left-top "$(prop DefaultPlacement)"
+    waitprop Placement left-top
+    check moved left-top "$(prop Placement)"
+    check no-pie "boolean false" "$(prop PieOpen)"
+    check nothing-chosen "" "$(prop LastActivated)"
+    checkmatch saved "*Placement=left-top*" "$(cat "$XDG_CONFIG_HOME/ticktock-timepiecerc" 2>/dev/null | tr '\n' ' ')"
+    call Snapshot "string:$h/dragged.png"
+    # Rule 4.18: with no room the bead; click, hold and drag moves it to any
+    # edge, where it stays.
+    window Alpha
+    win Alpha "w.setMaximize(true, true);"
+    waitprop Presence bead
+    check bead bead "$(prop Presence)"
+    clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+    steps=""
+    i=1
+    while [ "$i" -le 12 ]; do
+        steps="$steps move $((x + (1270 - x) * i / 12)) $((y + (300 - y) * i / 12)) sleep 30"
+        i=$((i + 1))
+    done
+    "$TT_FAKE" move "$x" "$y" sleep 150 down left sleep 100 $steps sleep 200 up left sleep 600
+    check still-a-bead bead "$(prop Presence)"
+    check bead-on-the-right right-top "$(prop Placement)"
+    check bead-where-dropped "1252,300" "$(cx "$(prop ClockRect)"),$(cy "$(prop ClockRect)")"
+    check default-unchanged left-top "$(prop DefaultPlacement)"
+    call Snapshot "string:$h/bead-dragged.png"
+    ;;
 *)
     echo "check case FAIL unknown case $TT_CASE" >>"$r"
     ;;
