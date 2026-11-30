@@ -24,6 +24,7 @@
 // created here when it is installed) and statusbindings.h's Do not disturb
 // and Night light, plus PowerStatus for Battery's power profiles.
 
+#include "homelink.h"
 #include "mediawatcher.h"
 #include "statusbindings.h"
 #include "statussources.h"
@@ -148,6 +149,8 @@ class TimepieceHost : public QObject
     /// "bindingId=value[ toggled]" per status binding, "; "-separated.
     Q_PROPERTY(QString StatusValues READ statusValues)
     Q_PROPERTY(QString PowerProfile READ powerProfile)
+    /// The last home pie was opened by tick-tock-home (rule 4.2), not here.
+    Q_PROPERTY(bool HomeExternal READ homeExternal)
     /// The time the clock shows, "HH:mm" (tests).
     Q_PROPERTY(QString ClockTime READ clockTime)
     /// The tray settings window is showing (Configure…, rule 4.15).
@@ -278,6 +281,10 @@ public:
     {
         const auto *reel = m_controls ? m_controls->property("reel").value<QObject *>() : nullptr;
         return reel ? reel->property("markerLabel").toString() : QString();
+    }
+    bool homeExternal() const
+    {
+        return m_root->property("homeExternal").toBool();
     }
     QString clockTime() const
     {
@@ -662,6 +669,10 @@ int main(int argc, char **argv)
     watcher.setOrigin(screen->geometry().topLeft());
     TrayHost tray;
     timepiece->setProperty("tray", QVariant::fromValue<QObject *>(&tray));
+    // The clock's home pie from tick-tock-home, when it offers it (rule 4.2).
+    HomeLink home;
+    home.setScreen(screen->geometry().topLeft(), screen->name());
+    timepiece->setProperty("home", QVariant::fromValue<QObject *>(&home));
 
     // The status pie's bindings (rule 4.13).
     QList<QObject *> bindings;

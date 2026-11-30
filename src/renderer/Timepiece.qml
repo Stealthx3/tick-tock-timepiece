@@ -95,6 +95,22 @@ Item {
     /// BlueZ, from the host: `available`, `powered`, `connected` (device
     /// names). Null: Bluetooth shows "…".
     property var bluetooth: null
+    /// tick-tock-home, from the host: `available` and `summon(x, y, anchor)`
+    /// (the fan's apex in this item's coordinates, and the edge or corner it
+    /// rests on), with a `summonFailed()` signal. While available, the clock
+    /// asks it for the home pie, which it opens and runs itself (rule 4.2);
+    /// otherwise, or when asking fails, the placeholder home menu opens here.
+    property var home: null
+    /// The home pie was last opened by tick-tock-home (for tests and the host).
+    property bool homeExternal: false
+    Connections {
+        target: root.home
+        ignoreUnknownSignals: true
+        function onSummonFailed() {
+            root.homeExternal = false
+            root.openFan("home", false, undefined, true)
+        }
+    }
 
     /// The clock face (rule 4.3): minimal, classic, detailed, digital or
     /// wide-digital. PLACEHOLDER default: classic, the one the plates draw.
@@ -389,10 +405,24 @@ Item {
     // ---- Opening fans (rules 4.2, 4.13 to 4.15) -----------------------------
     // kind: "home" (from the clock), "status" (from a status band), "tray"
     // (the Tray pie, from the clock or a tray band) or "app:<id>" (a tray
-    // app's own menu, from its icon). `from` is the rectangle it radiates from.
-    function openFan(kind, held, from) {
+    // app's own menu, from its icon). `from` is the rectangle it radiates from;
+    // `here` opens the home pie here even when tick-tock-home offers it.
+    function openFan(kind, held, from, here) {
         const r = from || (kind === "status" ? statusBandRect : clockRect)
         const fromClock = r === clockRect || (r.x === clockRect.x && r.y === clockRect.y && r.width === clockRect.width)
+        if (kind === "home" && !here && home && home.available) {
+            // tick-tock-home opens the anchored, hubless fan at the clock and
+            // runs what is chosen. The anchor: the edge, or in a corner the
+            // corner (PLACEHOLDER names until the interface is merged).
+            const h = controller.fanAt(along(r))
+            const anchor = h.corner ? (h.y > height / 2 ? "bottom" : "top") + "-" + (h.x > width / 2 ? "right" : "left")
+                                    : controller.edge
+            if (home.summon(h.x, h.y, anchor)) {
+                homeExternal = true
+                return true
+            }
+        }
+        if (kind === "home") homeExternal = false
         const isApp = kind.startsWith("app:")
         const json = kind === "home" ? homeMenu
                    : kind === "status" ? statusMenuJson()

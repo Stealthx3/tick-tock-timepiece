@@ -304,6 +304,50 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(m_controller->property("presence").toString(), QStringLiteral("bead"), 2000);
     }
 
+    // Rule 4.2 with tick-tock-home: when it offers the anchored summon, the
+    // clock asks it for the home pie instead of opening the placeholder one;
+    // when asking fails, the placeholder opens here.
+    void homePieFromTickTockHome()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQml
+            QtObject {
+                property bool available: true
+                property string last
+                signal summonFailed()
+                function summon(x, y, anchor) { last = Math.round(x) + "," + Math.round(y) + " " + anchor; return true }
+            }
+        )", QUrl(QStringLiteral("file:///fakehome.qml")));
+        std::unique_ptr<QObject> home(c.create());
+        QVERIFY2(home, qPrintable(c.errorString()));
+        m_view->setProperty("home", QVariant::fromValue(home.get()));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+
+        const QPointF clock = m_view->property("clockRect").toRectF().center();
+        QTest::mouseClick(w, Qt::LeftButton, {}, clock.toPoint());
+        QVERIFY(!pie->property("open").toBool());
+        QVERIFY(m_view->property("homeExternal").toBool());
+        QCOMPARE(home->property("last").toString().section(u' ', 1), QStringLiteral("bottom"));
+        QCOMPARE(home->property("last").toString().section(u',', 0, 0), QString::number(qRound(clock.x())));
+
+        // Asking failed: the placeholder home pie opens here instead.
+        QMetaObject::invokeMethod(home.get(), "summonFailed");
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
+        QVERIFY(!m_view->property("homeExternal").toBool());
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+
+        // Not offered: the placeholder, as before.
+        home->setProperty("available", false);
+        QTest::mouseClick(w, Qt::LeftButton, {}, clock.toPoint());
+        QVERIFY(pie->property("open").toBool());
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        m_view->setProperty("home", QVariant());
+    }
+
     // Rule 4.15: press and hold the clock, then drag: The Timepiece follows,
     // and lands at the nearest placement, which becomes the default.
     void dragTheTimepiece()

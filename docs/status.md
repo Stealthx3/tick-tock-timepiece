@@ -245,12 +245,28 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
 - **Tests:** e2e `show` checks that the clock shows the session's time, to the minute.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 16/16; Plasma 6.6.7 LTS: 15/15; no Plasma installed: 4/4.
 
+## The home pie from tick-tock-home, behind a feature check: built, in review
+
+- **HomeLink (host, `homelink.h`):** asks tick-tock-home for the clock's home pie through `org.ticktock.Home` `/Home` `SummonAnchored(x, y, anchor, screen)`, the call proposed to tick-tock-home-search. tick-tock-home then opens its own home pie as the anchored, hubless fan at the clock and runs what is chosen.
+  - x and y are the fan's apex in global coordinates.
+  - The anchor is the edge ("bottom", "top", "left", "right"), or in a corner the corner ("bottom-left", …).
+  - The screen is the screen's name.
+  - These meanings are PLACEHOLDERS until the interface merges there.
+- **Feature check:** the method is looked up by introspection, again whenever the service's owner changes. Only that name, with in-arguments `iiss`, counts; another signature logs a warning and counts as missing.
+- **Fallback:** without it, or when a call fails (UnknownMethod and ServiceUnknown also mark it missing), the placeholder home menu opens in The Timepiece as before. The placeholder goes away once tick-tock-home's method is merged and the pins move.
+- **D-Bus (tests):** `HomeExternal`.
+- **Tests:**
+  - host `home-link`, against stand-in `org.ticktock.Home` services: none; the expected method, called with global coordinates; a failing call; the service leaving and coming back; another signature;
+  - renderer `homePieFromTickTockHome`: the clock asks instead of opening its own pie, falls back when asking fails, and opens its own pie when the method is not offered;
+  - e2e `show`: with no tick-tock-home, the placeholder opens here.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 17/17; Plasma 6.6.7 LTS: 16/16; no Plasma installed: 4/4.
+
 ## Next
 
 - The design answers for open points 31, 32 and 35, then build them.
 - The in-full-screen exception to rule 4.20: a tray app set to show in full screen peeks over full-screen apps while the rest of The Timepiece stays behind (open point 39).
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
-- The home pie's menu from tick-tock-home-search.
+- When tick-tock-home-search merges `SummonAnchored`: check the call against it end to end, and remove the placeholder home menu.
 - Route an open pie's input through tick-tock-input's `PieInputArea`.
 
 ## Open points
@@ -302,11 +318,12 @@ Questions the design documents do not answer; each has a marked placeholder in c
 39. **How a tray app peeks over a full-screen app** (rule 4.20's exception): which part shows (the icon alone, or a band with it), where (its spot in the band, or a corner), and on which layer. A layer-shell surface on the top layer sits under full-screen windows in KWin, so this needs the overlay layer, or a second surface for the peeking icon.
 40. **"Per screen" and "on a schedule"** in the tray settings: The Timepiece is on one screen (open point 15), and no schedule format is designed. Shown dimmed.
 41. **Tray settings wording and window** (PLACEHOLDER): "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "(not running)". Kept apps that are not running are listed by key, since their title is not known.
+42. **A press-drag-release stroke from the clock into tick-tock-home's pie** (rule 4.2: "press, drag and release chooses"). On Wayland the pressed pointer stays with The Timepiece's surface until release, so the stroke cannot continue into a pie that another program's surface draws. A click that opens the pie and a second click work. Fixing it needs tick-tock-home to take the stroke over (for example, The Timepiece forwarding pointer motion and release), or the home pie to be drawn by The Timepiece from a menu tick-tock-home provides. For tick-tock-home-search and the integration session.
 
 ## Interface needs
 
 - **tick-tock-pie-engine:** the anchored, hubless fan. Proposed in [tick-tock-pie-engine#3](https://github.com/Stealthx3/tick-tock-pie-engine/pull/3). It adds no menu-format change.
-- **tick-tock-home-search:** the home pie's menu (a menu document, or a way to open the home pie anchored at the clock), and running what is chosen in it. Until then a placeholder menu with the shell settings list's eight default slices is used, and choices are only logged. `org.ticktock.Home` now has `HomeMenu()` (a test hook) but no way for another component to run a chosen item. Wanted: a supported `Menu()` and `Activate(path, type, args)`, or `SummonAnchored(x, y, form, spanStart, deadRadius, held)` so tick-tock-home opens the home pie as the clock's fan itself.
+- **tick-tock-home-search:** the home pie's menu (a menu document, or a way to open the home pie anchored at the clock), and running what is chosen in it. Until then a placeholder menu with the shell settings list's eight default slices is used, and choices are only logged. Agreed (through the integration session): `org.ticktock.Home` `SummonAnchored(x, y, anchor, screen)`, so tick-tock-home opens the home pie as the clock's fan itself. The Timepiece already calls it when offered (HomeLink). Also open point 42: a held stroke from the clock cannot continue into tick-tock-home's surface.
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged. The microphone-in-use glyph (open point 32) could use its PipeWire code, or a binding of its own.
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
