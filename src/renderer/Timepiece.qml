@@ -387,6 +387,15 @@ Item {
     /// many notifications wait, rule 6.3) and passes the clicks on: a click
     /// brings the recall list (rule 6.6), a right-click the history pie (6.7).
     property int recallCount: 0
+    /// tick-tock-windows, from the host (windowslink.h): `available`,
+    /// `overviewOpen` and `showOverview(source)`. The overview button opens
+    /// the window overview (rule 4.7; rule 5.15: every way in opens the same
+    /// one), lit while it is open; dimmed while tick-tock-windows is missing.
+    property var windows: null
+    readonly property bool overviewAvailable: !!windows && windows.available
+    readonly property bool overviewLit: overviewAvailable && windows.overviewOpen
+    /// A click on the overview button when tick-tock-windows is missing.
+    signal overviewUnavailable()
     signal recallClicked()
     signal recallMenuRequested()
 
@@ -495,6 +504,8 @@ Item {
     readonly property rect afterBandRect: segmentLength("after") > 0 && shown ? segmentRect("after", pillThickness) : Qt.rect(0, 0, 0, 0)
     /// The recall button, where notifications dock (for the host and tick-tock-notifications).
     readonly property rect recallRect: shown ? segmentRect("recall", buttonSize) : Qt.rect(0, 0, 0, 0)
+    /// The overview button (for the host and tests).
+    readonly property rect overviewRect: shown ? segmentRect("overview", buttonSize) : Qt.rect(0, 0, 0, 0)
     /// Rule 4.12: a status glyph shows while something is off (muted,
     /// offline, low battery) or in use (a VPN, the microphone).
     function statusOff(id) {
@@ -958,7 +969,8 @@ Item {
         }
 
         // The core: notification recall and window overview (rule 4.7).
-        // PLACEHOLDER look; the overview button belongs to tick-tock-windows.
+        // PLACEHOLDER look. The overview button opens tick-tock-windows'
+        // overview; lit (amber ring) while it is open, dimmed without it.
         Repeater {
             model: ["recall", "overview"]
             delegate: Item {
@@ -968,7 +980,8 @@ Item {
                 readonly property rect r: root.segmentRect(modelData, root.buttonSize)
                 objectName: "core-" + modelData
                 x: r.x; y: r.y; width: root.buttonSize; height: root.buttonSize
-                opacity: root.shown ? 1 : 0
+                // PLACEHOLDER dimming of an overview button with no overview.
+                opacity: !root.shown ? 0 : !isRecall && !root.overviewAvailable ? 0.4 : 1
                 Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
                 Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
                 Behavior on opacity { NumberAnimation { duration: root.beadMs } }
@@ -980,7 +993,7 @@ Item {
                     color: "transparent"
                     border.color: root.amber
                     border.width: 2
-                    visible: coreButton.isRecall && root.recallCount > 0
+                    visible: coreButton.isRecall ? root.recallCount > 0 : root.overviewLit
                 }
                 Text {
                     anchors.centerIn: parent
@@ -991,14 +1004,18 @@ Item {
                 }
                 MouseArea {
                     anchors.fill: parent
-                    enabled: coreButton.isRecall && root.shown
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    enabled: root.shown
+                    acceptedButtons: coreButton.isRecall ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
                     onClicked: (mouse) => {
                         root.controller.noteActivity()
-                        if (mouse.button === Qt.RightButton)
+                        if (!coreButton.isRecall) {
+                            if (!root.overviewAvailable || !root.windows.showOverview("timepiece"))
+                                root.overviewUnavailable()
+                        } else if (mouse.button === Qt.RightButton) {
                             root.recallMenuRequested()
-                        else
+                        } else {
                             root.recallClicked()
+                        }
                     }
                 }
             }

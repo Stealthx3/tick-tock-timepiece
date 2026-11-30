@@ -69,6 +69,11 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_homelink_test PRIVATE Qt6::DBus Qt6::Test)
     add_test(NAME tick-tock-timepiece.host.home-link
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_homelink_test>)
+    add_executable(timepiece_windowslink_test host/windowslink_test.cpp ${PROJECT_SOURCE_DIR}/src/host/windowslink.cpp)
+    target_include_directories(timepiece_windowslink_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_windowslink_test PRIVATE Qt6::DBus Qt6::Test)
+    add_test(NAME tick-tock-timepiece.host.windows-link
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_windowslink_test>)
     if(TICKTOCK_TIMEPIECE_HAVE_MICROPHONE)
         # A real PipeWire and WirePlumber of its own; skips without them.
         add_executable(timepiece_microphonestatus_test host/microphonestatus_test.cpp ${PROJECT_SOURCE_DIR}/src/host/microphonestatus.cpp)

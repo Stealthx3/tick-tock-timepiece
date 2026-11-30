@@ -1095,6 +1095,47 @@ private Q_SLOTS:
         QVERIFY(!m_view->property("trayVisibility").toMap().contains(QStringLiteral("chat")));
     }
 
+    // Rule 4.7: the overview button opens tick-tock-windows' overview, lit
+    // while it is open; dimmed, and asking for nothing, without it.
+    void overviewButton()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQuickItem *button = findItem(w->contentItem(), QStringLiteral("core-overview"));
+        QVERIFY(button);
+        const QPoint at = m_view->property("overviewRect").toRectF().center().toPoint();
+        QSignalSpy missing(m_view, SIGNAL(overviewUnavailable()));
+        QVERIFY(!m_view->property("overviewAvailable").toBool());
+        QCOMPARE(button->opacity(), 0.4);
+        QTest::mouseClick(w, Qt::LeftButton, {}, at);
+        QCOMPARE(missing.size(), 1);
+
+        // tick-tock-windows as the host provides it (windowslink.h).
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQml
+            QtObject {
+                property bool available: true
+                property bool overviewOpen: false
+                property string asked
+                function showOverview(source) { asked = source; overviewOpen = true; return true }
+            }
+        )", QUrl(QStringLiteral("file:///windows.qml")));
+        std::unique_ptr<QObject> windows(c.create());
+        QVERIFY2(windows, qPrintable(c.errorString()));
+        m_view->setProperty("windows", QVariant::fromValue(windows.get()));
+        QCOMPARE(button->opacity(), 1.0);
+        QVERIFY(!m_view->property("overviewLit").toBool());
+        QTest::mouseClick(w, Qt::LeftButton, {}, at);
+        QCOMPARE(windows->property("asked").toString(), QStringLiteral("timepiece"));
+        QVERIFY(m_view->property("overviewLit").toBool());
+        QCOMPARE(missing.size(), 1);
+        QVERIFY(!m_view->property("pie").value<QObject *>()->property("open").toBool()); // no pie opened
+        windows->setProperty("overviewOpen", false);
+        QVERIFY(!m_view->property("overviewLit").toBool());
+        m_view->setProperty("windows", QVariant());
+    }
+
     // Maintainer decision 40: On a schedule (the chosen visibility applies
     // inside the ranges, the default outside) and Per screen (the screens its
     // icon may show on), and the settings window's controls for both.

@@ -29,6 +29,7 @@ add_executable(tick-tock-timepiece
     statusbindings.cpp statusbindings.h
     statussources.cpp statussources.h
     homelink.cpp homelink.h
+    windowslink.cpp windowslink.h dbusintrospection.h
 )
 qt_add_resources(tick-tock-timepiece timepiecehost_qml
     PREFIX "/qt/qml/org/ticktock/timepiecehost"
