@@ -63,6 +63,24 @@ if(TICKTOCK_BUILD_HOST)
     find_package(LayerShellQt REQUIRED)
     find_package(Wayland REQUIRED COMPONENTS Client)
     find_package(PlasmaWaylandProtocols REQUIRED)
+    # The tray app pie reads and translates menus with tick-tock-context-pies'
+    # readers (TickTock::ContextPiesHost; rule 2.30's stable ids and slot
+    # memory) when that target is in the build: in tick-tock-shell's
+    # integration build it is. For a build of this project alone (the lab),
+    # TICKTOCK_CONTEXTPIES_SOURCE_DIR names a tick-tock-context-pies
+    # checkout to build its core and readers from, as the integration build
+    # does. Without either, the tray pie uses this project's own DBusMenu
+    # reader (src/host/dbusmenu.*).
+    set(TICKTOCK_CONTEXTPIES_SOURCE_DIR "" CACHE PATH "A tick-tock-context-pies checkout, for its menu readers (builds of this project alone)")
+    if(TICKTOCK_CONTEXTPIES_SOURCE_DIR AND NOT TARGET TickTock::ContextPiesHost)
+        set(_testing ${BUILD_TESTING})
+        set(_renderer ${TICKTOCK_BUILD_RENDERER})
+        set(BUILD_TESTING OFF)
+        set(TICKTOCK_BUILD_RENDERER OFF)
+        add_subdirectory(${TICKTOCK_CONTEXTPIES_SOURCE_DIR} tick-tock-context-pies EXCLUDE_FROM_ALL)
+        set(BUILD_TESTING ${_testing})
+        set(TICKTOCK_BUILD_RENDERER ${_renderer})
+    endif()
     add_subdirectory(src/host)
 endif()
 

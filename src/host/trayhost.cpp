@@ -4,6 +4,17 @@
 #include "trayhost.h"
 #include "dbusmenu.h"
 
+#ifdef TICKTOCK_TIMEPIECE_HAVE_CONTEXTPIES
+#include <contextmenu.h>
+#include <menureaders.h>
+#include <slotmemory.h>
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QStandardPaths>
+#endif
+
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -269,7 +280,45 @@ QString TrayHost::menuJson(const QString &id)
     }
     // PLACEHOLDER status line under the app's name in the hub (rule 4.14).
     const QString status = i->status == u"NeedsAttention"_s ? u"Needs attention"_s : i->status == u"Active"_s ? u"Active"_s : QString();
+#ifdef TICKTOCK_TIMEPIECE_HAVE_CONTEXTPIES
+    // tick-tock-context-pies' reader and translator (rules 2.29, 2.30, 2.37):
+    // stable slice ids from the labels, the default first and destructive
+    // items at the fan's far end, and slot memory by the item's own Id, shared
+    // with tick-tock-context-pies' ShowTrayMenu (same file, same key). Every
+    // leaf stays "tray.menu", with the DBusMenu id as its ref.
+    namespace cp = ticktock::contextpies;
+    const auto node = cp::fetchDBusMenu(i->service, i->menuPath);
+    if (!node) {
+        return {};
+    }
+    cp::SourceMenu menu = cp::dbusMenuSource(*node, i->service, i->menuPath);
+    if (menu.items.empty()) {
+        return {};
+    }
+    menu.title = (i->title.isEmpty() ? i->appId : i->title).toStdString();
+    menu.description = status.toStdString();
+    menu.actionType = "tray.menu";
+    menu.actionArgs = {{"item", i->id.toStdString()}};
+    // PLACEHOLDER location, tick-tock-context-pies' own (its docs/dbus-api.md).
+    const QString memoryPath = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + u"/tick-tock/context-pie-slots"_s;
+    cp::SlotMemory memory;
+    if (QFile f(memoryPath); f.open(QIODevice::ReadOnly)) {
+        memory.load(f.readAll().toStdString()); // read afresh: tick-tock-context-pies writes it too
+    }
+    cp::TranslateOptions options;
+    options.app = (i->appId.isEmpty() ? i->id : i->appId).toStdString();
+    options.targetKind = "tray";
+    options.shape = cp::Shape::Fan;
+    options.memory = &memory;
+    const std::string document = cp::toMenuDocument(cp::translate(menu, options));
+    QDir().mkpath(QFileInfo(memoryPath).absolutePath());
+    if (QFile f(memoryPath); f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        f.write(QByteArray::fromStdString(memory.save()));
+    }
+    return QString::fromStdString(document);
+#else
     return fetchDBusMenuDocument(i->service, i->menuPath, i->id, i->title, status);
+#endif
 }
 
 void TrayHost::activate(const QString &id, int x, int y)

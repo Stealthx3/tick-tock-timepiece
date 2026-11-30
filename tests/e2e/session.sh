@@ -339,6 +339,13 @@ tray)
     "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 800
     checkmatch chose-open "app:$id:*:tray.menu" "$(prop LastActivated)"
     checkmatch app-got-open "*open*" "$(cat "$h/trayapp.log" 2>/dev/null | tr '\n' ' ')"
+    # With tick-tock-context-pies' readers in the build, its translator gives
+    # the slices stable ids and remembers them per app (rule 2.30).
+    if [ "$(prop TrayMenuReader)" = tick-tock-context-pies ]; then
+        checkmatch slots-remembered "*|tray|]*" "$(cat "$XDG_STATE_HOME/tick-tock/context-pie-slots" 2>/dev/null | tr '\n\t' '  ')"
+    else
+        info "tray menus read by this project's own reader"
+    fi
     # A click activates the app. KStatusNotifierItem then turns NeedsAttention
     # into Active, and by default a tray app shows only while it needs
     # attention (rule 4.12; shell settings list), so its icon leaves the band.
