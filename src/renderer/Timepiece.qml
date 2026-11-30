@@ -19,6 +19,7 @@
 // hand swinging back 200 -> 400 ms.
 
 import QtQuick
+import QtQuick.Shapes
 import org.ticktock.pieengine
 import org.ticktock.controls
 import org.ticktock.input
@@ -556,7 +557,12 @@ Item {
             .map(t => ({ id: t.id, icon: t.icon || "", glyph: (t.title || t.id || "?").charAt(0), rect: usualIconRect(t.id) }))
 
     // Move durations: back home is slower than a dodge (motion studies).
-    readonly property int moveMs: controller.reason === "default free" ? returnMs : slideMs
+    readonly property int moveMs: gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
+    /// Rule 4.15 (artbook 5.13, plate p. 92): let go, it glides into the lit
+    /// placement in 280 ms.
+    readonly property int glideMs: 280 * motionScale
+    property bool gliding: false
+    Timer { id: glideEnd; interval: Math.max(1, root.glideMs); onTriggered: root.gliding = false }
 
     // ---- Opening fans (rules 4.2, 4.13 to 4.15) -----------------------------
     // kind: "home" (from the clock), "status" (from a status band), "tray"
@@ -633,7 +639,10 @@ Item {
     // home pie (rule 4.2), so a move starts after holding still for 600 ms,
     // the same for touch and pen; the pie that opened on the press closes
     // when the move starts. (Way 2, a modifier and press-drag, is next.)
-    // The look and timings stay placeholders (decision 37).
+    // The look and timings are plate p. 92's (artbook 5.13): the clock's ring
+    // fills during the 600 ms hold; while carried the ten placements show as
+    // faint dashed outlines (400 × 80 px), the nearest lit amber; let go, it
+    // glides there in 280 ms.
     // The bead: click, hold and drag (rule 4.18): pressed and moved past the
     // drag distance it follows the pointer, and on release it settles onto
     // the nearest edge there. A click without a drag still opens it.
@@ -671,6 +680,13 @@ Item {
         pressAt = p
         dragAt = p
         if (kind === "timepiece") holdTimer.restart()
+    }
+    /// The hold ring (plate p. 92): 0 to 1 over the hold, while it runs.
+    property real holdProgress: 0
+    NumberAnimation on holdProgress {
+        running: holdTimer.running
+        from: 0; to: 1
+        duration: root.holdMs
     }
     /// Maintainer decision 35, way 2: this modifier with a press-drag moves
     /// The Timepiece at once, while a plain press still opens the pie. Meta,
@@ -712,6 +728,8 @@ Item {
         const what = dragging
         if (what === "timepiece") {
             const target = dropPlacement
+            gliding = true
+            glideEnd.restart()
             carrying = false // the shift now glides back to zero
             dragging = ""
             controller.defaultPlacement = target
@@ -1092,17 +1110,75 @@ Item {
         }
     }
 
-    // While The Timepiece is carried: where it will land (PLACEHOLDER look).
-    Rectangle {
-        objectName: "dropTarget"
-        readonly property rect r: root.dropPlacement !== "" ? root.controller.footprintAt(root.dropPlacement) : Qt.rect(0, 0, 0, 0)
-        visible: root.dragging === "timepiece"
-        x: r.x; y: r.y; width: r.width; height: r.height
-        radius: Math.min(width, height) / 2
-        color: "transparent"
-        border.color: palette.highlight
-        border.width: 2
-        z: 0.5
+    /// Plate p. 92's outline of a placement: 400 × 80 px (80 × 400 on a side
+    /// edge), at the placement's end of its edge, across its middle line.
+    readonly property size outlineSize: Qt.size(400, 80)
+    /// PLACEHOLDER: how far inside the screen's edges the outlines stay (the
+    /// plate draws them close to the edges; no value is given).
+    readonly property real outlineInset: 8
+    function placementOutline(name) {
+        const f = controller.footprintAt(name)
+        const side = name.startsWith("left") || name.startsWith("right")
+        const w = side ? outlineSize.height : outlineSize.width
+        const h = side ? outlineSize.width : outlineSize.height
+        const cx = f.x + f.width / 2, cy = f.y + f.height / 2
+        const x = side ? cx - w / 2 : name.endsWith("left") ? f.x : name.endsWith("right") ? f.x + f.width - w : cx - w / 2
+        const y = !side ? cy - h / 2 : name.endsWith("top") ? f.y : f.y + f.height - h
+        // Kept on screen, just inside its edges, as the plate draws them.
+        const m = outlineInset
+        return Qt.rect(Math.max(m, Math.min(x, width - w - m)), Math.max(m, Math.min(y, height - h - m)), w, h)
+    }
+    // While The Timepiece is carried: the ten placements as faint dashed
+    // outlines, the one it would land at lit amber (rule 4.15, plate p. 92).
+    Repeater {
+        model: root.dragging === "timepiece" ? root.controller.placements() : []
+        delegate: Shape {
+            id: outline
+            required property string modelData
+            readonly property bool lit: modelData === root.dropPlacement
+            readonly property rect r: root.placementOutline(modelData)
+            objectName: lit ? "dropTarget" : "outline-" + modelData
+            x: r.x; y: r.y; width: r.width; height: r.height
+            z: 0.5
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: outline.lit ? root.attentionAmber : Qt.rgba(1, 1, 1, 0.28)
+                strokeWidth: outline.lit ? 2.5 : 1.5
+                strokeStyle: outline.lit ? ShapePath.SolidLine : ShapePath.DashLine
+                dashPattern: [4, 4]
+                fillColor: outline.lit ? Qt.rgba(1, 0.698, 0.247, 0.14) : "transparent"
+                PathRectangle {
+                    x: 1; y: 1
+                    width: outline.width - 2; height: outline.height - 2
+                    radius: Math.min(width, height) / 2
+                }
+            }
+        }
+    }
+    // The hold ring: the clock's ring fills in amber during the 600 ms hold
+    // (plate p. 92).
+    Shape {
+        id: holdRing
+        objectName: "holdRing"
+        visible: holdTimer.running && root.holdProgress > 0
+        readonly property real rad: root.clockSize / 2 + 3
+        x: root.clockRect.x + root.clockRect.width / 2 - rad - 2
+        y: root.clockRect.y + root.clockRect.height / 2 - rad - 2
+        width: 2 * rad + 4; height: width
+        z: 1.4
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+            strokeColor: root.attentionAmber
+            strokeWidth: 3
+            fillColor: "transparent"
+            capStyle: ShapePath.RoundCap
+            PathAngleArc {
+                centerX: holdRing.width / 2; centerY: holdRing.height / 2
+                radiusX: holdRing.rad; radiusY: holdRing.rad
+                startAngle: -90
+                sweepAngle: 360 * root.holdProgress
+            }
+        }
     }
 
     // The control open in the pie's place (the dial), over The Timepiece:

@@ -27,7 +27,7 @@
 # state is read from its D-Bus object (org.ticktock.Timepiece).
 #
 # Usage: run-e2e.sh <case> <tick-tock-timepiece> <qml import path>
-#                   <timepiece-fake-input> <timepiece-test-window> <e2e folder>
+#                   <ticktock-fake-input (tick-tock-input)> <timepiece-test-window> <e2e folder>
 #                   [<timepiece-test-trayapp>]
 # TICKTOCK_TEST_KEEP=<dir> keeps the logs and snapshots there;
 # TICKTOCK_WAYLAND_DEBUG=1 traces the app's Wayland requests into app.log;
