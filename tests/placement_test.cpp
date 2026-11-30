@@ -65,6 +65,30 @@ private Q_SLOTS:
         QCOMPARE(orderDirection(Placement::BottomCenter), 1);
     }
 
+    // Rule 4.15: dragged, The Timepiece lands at the placement whose clock
+    // spot is nearest to where its clock was let go; in a corner, the edge
+    // nearest to the drop decides between the two placements there.
+    void dropsAtTheNearestPlacement()
+    {
+        for (Placement p : allPlacements) {
+            const Point c = clockCenter(p, extent, 44, screen, 6);
+            // A little into the screen from its own edge.
+            const Edge e = edgeOf(p);
+            const Point in{c.x + (e == Edge::Left ? 20 : e == Edge::Right ? -20 : 0), c.y + (e == Edge::Top ? 20 : e == Edge::Bottom ? -20 : 0)};
+            if (!isInCorner(p)) {
+                QCOMPARE(std::string(nameOf(nearestPlacement(in, extent, 44, screen, 6))), std::string(nameOf(p)));
+            }
+        }
+        QCOMPARE(nearestPlacement({700, 900}, extent, 44, screen, 6), Placement::BottomCenter);
+        QCOMPARE(nearestPlacement({300, 1050}, extent, 44, screen, 6), Placement::BottomLeft);
+        QCOMPARE(nearestPlacement({40, 980}, extent, 44, screen, 6), Placement::LeftBottom);
+        QCOMPARE(nearestPlacement({60, 1060}, extent, 44, screen, 6), Placement::BottomLeft);
+        QCOMPARE(nearestPlacement({1880, 60}, extent, 44, screen, 6), Placement::RightTop);
+        QCOMPARE(nearestPlacement({1700, 15}, extent, 44, screen, 6), Placement::TopRight);
+        QCOMPARE(nearestEdge({5, 540}, screen), Edge::Left);
+        QCOMPARE(nearestEdge({960, 1070}, screen), Edge::Bottom);
+    }
+
     // Plate p. 94: from bottom center, the bottom-right corner is checked
     // first, then the bottom left; the corner comes before the next edge.
     void searchIsNearestFirstAlongTheEdges()

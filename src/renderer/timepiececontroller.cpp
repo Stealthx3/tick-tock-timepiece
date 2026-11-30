@@ -105,6 +105,16 @@ void TimepieceController::openBead()
     scheduleRebead();
 }
 
+void TimepieceController::moveBead(qreal x, qreal y)
+{
+    m_core->moveBead({x, y});
+}
+
+QString TimepieceController::placementNear(qreal x, qreal y) const
+{
+    return q(nameOf(ticktock::timepiece::nearestPlacement({x, y}, {m_length, m_thickness, m_clockOffset}, m_clockLength, fromQt(m_screen), m_config.margin)));
+}
+
 void TimepieceController::noteActivity()
 {
     m_core->activity(now());

@@ -72,6 +72,12 @@ public:
     Q_INVOKABLE void setWindows(const QVariantList &windows);
     /// A click on the bead (rule 4.18).
     Q_INVOKABLE void openBead();
+    /// The bead dragged and let go with its center at (x, y) (rule 4.18): it
+    /// settles onto the nearest edge there.
+    Q_INVOKABLE void moveBead(qreal x, qreal y);
+    /// Where The Timepiece dragged with its clock at (x, y) would land (rule
+    /// 4.15): the nearest placement's name.
+    Q_INVOKABLE QString placementNear(qreal x, qreal y) const;
     /// Anything done on The Timepiece: an opened bead waits again.
     Q_INVOKABLE void noteActivity();
     /// A push into the edge brings the sliver back; false when the pointer goes.

@@ -106,6 +106,12 @@ public:
 
     /// A click on the bead: open the default layout where the bead sits.
     void openBead(double nowMs);
+    /// The bead dragged and dropped at `to` (rule 4.18: "click, hold and drag
+    /// moves the bead to any edge"): it settles onto the nearest edge at that
+    /// point along it, and stays there until the default placement is free.
+    /// Opened, it runs along that edge (from the placement on that edge
+    /// nearest to it). Does nothing unless it is the bead.
+    void moveBead(Point to);
     /// Anything done on an opened bead starts the wait again (motion studies, beadopen).
     void activity(double nowMs);
     /// A push into the edge (or a swipe in from it) brings a sliver back;
@@ -149,6 +155,7 @@ private:
     bool m_revealed = false;
     bool m_beadOpened = false;
     std::optional<double> m_rebeadAt;
+    std::optional<Point> m_beadSpot; ///< Where a dragged bead was left.
     Placement m_current = Placement::BottomCenter;
     OutOfWayState m_state;
 };

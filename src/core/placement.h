@@ -132,6 +132,15 @@ Point clockCenter(Placement p, const Extent &e, double clockLength, const Rect &
 /// order mirrors (aligned to the right or bottom end).
 int orderDirection(Placement p);
 
+/// Where a dragged Timepiece lands (rule 4.15, "by dragging it to any
+/// spot"): the placement whose clock spot is nearest to where the clock was
+/// dropped. PLACEHOLDER reading of "any spot" (open point): one of the ten
+/// placements of rule 4.8, not a free position.
+Placement nearestPlacement(Point droppedClock, const Extent &e, double clockLength, const Rect &screen, double margin = defaultMargin);
+
+/// The screen edge nearest to a point.
+Edge nearestEdge(Point p, const Rect &screen);
+
 /// Ties in the dodge search: placements equally near on either side.
 enum class TieBreak {
     /// Counterclockwise round the screen first. From bottom center that is the

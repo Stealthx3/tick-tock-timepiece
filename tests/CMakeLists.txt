@@ -102,7 +102,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml)
         message(STATUS "tick-tock-timepiece: the e2e case tray needs KF6StatusNotifierItem and Qt Widgets; left out")
     endif()
     if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
-        list(APPEND _cases traypie)
+        list(APPEND _cases traypie drag)
     endif()
     foreach(_case ${_cases})
         add_test(NAME tick-tock-timepiece.e2e.${_case}

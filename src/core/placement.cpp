@@ -170,6 +170,32 @@ int orderDirection(Placement p)
     return endOf(p) > 0 ? -1 : 1;
 }
 
+Placement nearestPlacement(Point dropped, const Extent &e, double clockLength, const Rect &screen, double margin)
+{
+    // In a corner two placements share the clock's spot (bottom left and
+    // left bottom): the edge nearest to where it was dropped decides.
+    const Edge edge = nearestEdge(dropped, screen);
+    Placement best = allPlacements.front();
+    double bestDistance = -1;
+    for (Placement p : allPlacements) {
+        const Point c = clockCenter(p, e, clockLength, screen, margin);
+        const double d = std::hypot(c.x - dropped.x, c.y - dropped.y);
+        const bool tie = bestDistance >= 0 && std::abs(d - bestDistance) < 0.5;
+        if (bestDistance < 0 || (d < bestDistance && !tie) || (tie && edgeOf(p) == edge && edgeOf(best) != edge)) {
+            best = p;
+            bestDistance = std::min(d, bestDistance < 0 ? d : bestDistance);
+        }
+    }
+    return best;
+}
+
+Edge nearestEdge(Point p, const Rect &s)
+{
+    const double top = p.y - s.y, bottom = s.bottom() - p.y, left = p.x - s.x, right = s.right() - p.x;
+    const double m = std::min({top, bottom, left, right});
+    return m == bottom ? Edge::Bottom : m == top ? Edge::Top : m == left ? Edge::Left : Edge::Right;
+}
+
 std::vector<Placement> searchOrder(Placement from, const Extent &e, const Rect &s, TieBreak tie, double margin, double clockLength)
 {
     const double clock = clockLength < 0 ? e.thickness : clockLength;

@@ -72,6 +72,38 @@ void OutOfWay::setHeld(bool held)
     evaluate();
 }
 
+void OutOfWay::moveBead(Point to)
+{
+    if (m_state.presence != Presence::Bead) {
+        return;
+    }
+    const Edge edge = nearestEdge(to, m_screen);
+    Placement nearest = m_current;
+    double best = -1;
+    for (Placement p : allPlacements) {
+        if (edgeOf(p) != edge) {
+            continue;
+        }
+        const Point c = clockAt(p);
+        const double d = (c.x - to.x) * (c.x - to.x) + (c.y - to.y) * (c.y - to.y);
+        if (best < 0 || d < best) {
+            nearest = p;
+            best = d;
+        }
+    }
+    m_current = nearest;
+    // Across the edge, where a clock sits on it; along it, where it was let
+    // go, kept whole on screen.
+    const Point at = clockAt(nearest);
+    const double half = m_clockLength / 2 + m_config.margin;
+    if (isVertical(nearest)) {
+        m_beadSpot = Point{at.x, std::clamp(to.y, m_screen.y + half, m_screen.bottom() - half)};
+    } else {
+        m_beadSpot = Point{std::clamp(to.x, m_screen.x + half, m_screen.right() - half), at.y};
+    }
+    evaluate();
+}
+
 void OutOfWay::openBead(double nowMs)
 {
     if (m_state.presence != Presence::Bead && m_state.presence != Presence::OpenBead) {
@@ -152,7 +184,7 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
         s.clock = clockAt(p);
         break;
     case Presence::Bead: {
-        s.clock = clockAt(p);
+        s.clock = m_beadSpot.value_or(clockAt(p));
         const double side = std::min(m_clockLength, isVertical(p) ? full.width : full.height);
         s.footprint = {s.clock.x - side / 2, s.clock.y - side / 2, side, side};
         break;
@@ -161,7 +193,7 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
         // The default (centered) layout right where the bead sits, running
         // along the side edge if the bead is on one (rule 4.18); it moves in
         // from the edge as far as it must to fit (motion studies, beadopen).
-        const Point bead = clockAt(p);
+        const Point bead = m_beadSpot.value_or(clockAt(p));
         const double off = m_extent.centeredClockOffset();
         Rect f = full;
         if (isVertical(p)) {
@@ -246,6 +278,7 @@ void OutOfWay::evaluate()
 
     // Home (rule 4.18): whenever the default placement is free, back there.
     if (isFree(m_config.defaultPlacement)) {
+        m_beadSpot.reset();
         m_current = m_config.defaultPlacement;
         m_beadOpened = false;
         m_rebeadAt.reset();
@@ -255,6 +288,7 @@ void OutOfWay::evaluate()
     // Dodge (rule 4.17): stay where it went while that stays free, otherwise
     // the nearest free placement along the edges.
     if (isFree(m_current)) {
+        m_beadSpot.reset();
         m_beadOpened = false;
         m_rebeadAt.reset();
         place(Presence::Placed, m_current, "dodged");
@@ -262,6 +296,7 @@ void OutOfWay::evaluate()
     }
     for (Placement p : searchOrder(m_current, m_extent, m_screen, m_config.tieBreak, m_config.margin, m_clockLength)) {
         if (isFree(p)) {
+            m_beadSpot.reset();
             m_current = p;
             m_beadOpened = false;
             m_rebeadAt.reset();
