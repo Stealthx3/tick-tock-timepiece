@@ -24,21 +24,24 @@ endforeach()
 # org.ticktock.controls.desktop (volume and brightness), when built there.
 set(TICKTOCK_PIEENGINE_QML_DIR "" CACHE PATH "Folder holding the org.ticktock.pieengine QML module, for the renderer and end-to-end tests")
 set(TICKTOCK_CONTROLS_QML_DIR "" CACHE PATH "Folder holding the org.ticktock.controls QML modules, for the renderer and end-to-end tests")
-# And tick-tock-input's org.ticktock.input (PieInputArea) with its matrix data.
+# And tick-tock-themes' org.ticktock.themes (the active theme), and
+# tick-tock-input's org.ticktock.input (PieInputArea) with its matrix data.
+set(TICKTOCK_THEMES_QML_DIR "" CACHE PATH "Folder holding the org.ticktock.themes QML module, for the renderer and end-to-end tests")
 set(TICKTOCK_INPUT_QML_DIR "" CACHE PATH "Folder holding the org.ticktock.input QML module, for the renderer and end-to-end tests")
 set(TICKTOCK_INPUT_MATRIX "" CACHE FILEPATH "tick-tock-input's data/desktop-release1.json, for the renderer and end-to-end tests")
 if(NOT TICKTOCK_INPUT_MATRIX AND ticktockinput_SOURCE_DIR)
     set(TICKTOCK_INPUT_MATRIX "${ticktockinput_SOURCE_DIR}/data/desktop-release1.json")
 endif()
 set(_qml_path "${CMAKE_BINARY_DIR}/bin")
-foreach(_dir TICKTOCK_PIEENGINE_QML_DIR TICKTOCK_CONTROLS_QML_DIR TICKTOCK_INPUT_QML_DIR)
+foreach(_dir TICKTOCK_PIEENGINE_QML_DIR TICKTOCK_CONTROLS_QML_DIR TICKTOCK_INPUT_QML_DIR TICKTOCK_THEMES_QML_DIR)
     if(${_dir})
         set(_qml_path "${_qml_path}:${${_dir}}")
     endif()
 endforeach()
 set(_have_engine_qml OFF)
 if((TARGET TickTockPieEngineQml OR TICKTOCK_PIEENGINE_QML_DIR) AND (TARGET TickTockControlsQml OR TICKTOCK_CONTROLS_QML_DIR)
-   AND (TARGET TickTockInputQml OR TICKTOCK_INPUT_QML_DIR) AND TICKTOCK_INPUT_MATRIX)
+   AND (TARGET TickTockInputQml OR TICKTOCK_INPUT_QML_DIR) AND TICKTOCK_INPUT_MATRIX
+   AND (TARGET TickTockThemesQml OR TICKTOCK_THEMES_QML_DIR))
     set(_have_engine_qml ON)
 endif()
 
