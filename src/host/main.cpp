@@ -28,6 +28,9 @@
 #include "mediawatcher.h"
 #include "statusbindings.h"
 #include "statussources.h"
+#ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
+#include "microphonestatus.h"
+#endif
 #include "trayhost.h"
 #include "windowwatcher.h"
 
@@ -786,6 +789,10 @@ int main(int argc, char **argv)
     timepiece->setProperty("network", QVariant::fromValue<QObject *>(&network));
     BluetoothStatus bluetooth;
     timepiece->setProperty("bluetooth", QVariant::fromValue<QObject *>(&bluetooth));
+#ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
+    MicrophoneStatus microphone;
+    timepiece->setProperty("microphone", QVariant::fromValue<QObject *>(&microphone));
+#endif
     // Wi-Fi and Bluetooth are flip slices (maintainer decision 31).
     bindings << new WifiBinding(&network, &app) << new BluetoothBinding(&bluetooth, &app);
     timepiece->setProperty("bindings", QVariant::fromValue(bindings));

@@ -69,6 +69,16 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_homelink_test PRIVATE Qt6::DBus Qt6::Test)
     add_test(NAME tick-tock-timepiece.host.home-link
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_homelink_test>)
+    if(TICKTOCK_TIMEPIECE_HAVE_MICROPHONE)
+        # A real PipeWire and WirePlumber of its own; skips without them.
+        add_executable(timepiece_microphonestatus_test host/microphonestatus_test.cpp ${PROJECT_SOURCE_DIR}/src/host/microphonestatus.cpp)
+        target_include_directories(timepiece_microphonestatus_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+        pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3) # the test's own capture streams
+        target_link_libraries(timepiece_microphonestatus_test PRIVATE Qt6::Test PkgConfig::WIREPLUMBER PkgConfig::PIPEWIRE)
+        add_test(NAME tick-tock-timepiece.host.microphone
+            COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_microphonestatus_test>)
+        set_tests_properties(tick-tock-timepiece.host.microphone PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+    endif()
 elseif(TICKTOCK_BUILD_HOST)
     message(STATUS "tick-tock-timepiece: the status sources test needs dbus-run-session; skipped")
 endif()
