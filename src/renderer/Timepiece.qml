@@ -785,7 +785,8 @@ Item {
         } else if (actionType === "timepiece.power-profile" && power) {
             power.setProfile(args.profile) // rule 4.13: Battery's power profiles
         } else if (actionType === "tray.menu" && tray) {
-            tray.menuEvent(args.item, parseInt(args.id))
+            // `id` from the own reader, `ref` from tick-tock-context-pies' translator.
+            tray.menuEvent(args.item, parseInt(args.id !== undefined ? args.id : args.ref))
         }
         activated(pieName, path, actionType, args)
     }
