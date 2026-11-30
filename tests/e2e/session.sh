@@ -356,6 +356,35 @@ traypie)
     check pie-closed "boolean false" "$(prop PieOpen)"
     checkmatch settings-is-a-window "*Tray settings*" "$(prop Windows)"
     ;;
+home)
+    # Integration decision 42, with the real tick-tock-home: the clock's fan
+    # shows home's own menu, drawn here, and what is chosen runs there.
+    QML_IMPORT_PATH="$TT_QMLPATH" QT_FORCE_STDERR_LOGGING=1 "$TT_HOMEAPP" >"$h/home.log" 2>&1 &
+    i=0
+    while [ "$i" -lt 50 ] && ! dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
+        string:org.ticktock.Home 2>/dev/null | grep -q 'boolean true'; do sleep 0.2; i=$((i + 1)); done
+    start_app
+    sleep 1
+    clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+    "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 800
+    check home-pie-open "boolean true" "$(prop PieOpen)"
+    check from-tick-tock-home tick-tock-home "$(prop HomeSource)"
+    check drawn-here "boolean false" "$(prop HomeExternal)"
+    info "home slices: $(prop Slices)"
+    checkmatch home-menu "Apps|*" "$(prop Slices)"
+    # Choose a leaf: the first enabled top-level one that is not a submenu.
+    leaf=$(dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.ticktock.Home.Menu 2>/dev/null \
+        | python3 -c 'import json,sys; m=json.loads(sys.stdin.read()); print(next((i["label"] for i in m["menu"]["items"] if not i.get("items") and i.get("enabled", True)), ""))')
+    info "leaf: $leaf"
+    p=$(ask SlicePoint "string:$leaf")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 800
+    check closed-after-choosing "boolean false" "$(prop PieOpen)"
+    lastaction=$(dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
+        string:org.ticktock.Home string:LastAction 2>/dev/null | sed 's/^ *variant *//; s/^ *//')
+    info "home ran: $lastaction"
+    check home-ran-it yes "$( [ -n "$lastaction" ] && echo yes || echo no)"
+    call Snapshot "string:$h/home.png"
+    ;;
 peek)
     # Decision 39: the test tray app is set to show in full screen. Behind a
     # full-screen window only its icon peeks, at its usual spot, on the

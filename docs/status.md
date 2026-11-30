@@ -302,7 +302,7 @@ Maintainer decision 35, way 2.
   - The e2e session now stops the app by its process id and waits for its D-Bus name to go (`stop_app`). On Ubuntu's `sh`, `kill $(jobs -p)` left the first app running, so the second case talked to it.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 18/18; Plasma 6.6.7 LTS: 17/17; no Plasma installed: 4/4.
 
-## The tray peek over full-screen apps: built, in review
+## The tray peek over full-screen apps: merged (tick-tock-timepiece#14)
 
 Maintainer decision 39, the exception to rule 4.20.
 
@@ -331,11 +331,36 @@ Maintainer decision 39, the exception to rule 4.20.
     - the overlay surface maps with only that icon, at the spot it had in the band;
     - a click activates the app, whose attention then ends, and the peek goes.
 
+## The home pie from tick-tock-home's menu, drawn here: built, in review
+
+Integration decision 42, with tick-tock-home-search#6 merged.
+
+- **The clock's home pie comes from one of three places, in this order:**
+  1. tick-tock-home's `Menu()`, read at each summon and drawn here as the clock's fan. A click, and a press-drag-release stroke (rule 4.2), both work. Choosing a leaf calls `Activate(path)` ("/"-separated ids, such as `power/lock`), and tick-tock-home runs it.
+  2. `SummonAnchored`, when `Menu` or `Activate` is missing or `Menu()` gives nothing: tick-tock-home opens its own pie.
+  3. The placeholder home menu, when neither is offered or the summon fails.
+- **Fix:** `SummonAnchored`'s `anchor` is the direction the fan opens, as tick-tock-home implements it. A clock on the bottom edge sends `top`; in the bottom-left corner, `top-right`. It used to send the edge itself.
+- **InvalidArgs** (an anchor or screen home does not know) counts as a failed summon, so the placeholder opens. The method stays marked as offered.
+- **Each method is found by introspection with its exact signature:** `Menu` with no in-arguments, `Activate(s)`, `SummonAnchored(iiss)`.
+- **D-Bus (tests):** `HomeSource` ("tick-tock-home" or "placeholder").
+- **Tests:**
+  - host `home-link`: Menu and Activate against a stand-in served from its own thread (Menu is a blocking call), and InvalidArgs.
+  - renderer `homeMenuDrawnHere`:
+    - home's menu as the fan;
+    - Power, then Lock, activates `power/lock`;
+    - a press-drag-release stroke to Windows activates `windows`;
+    - without Menu, the fallback summon with anchor `top`.
+  - renderer `homePieFromTickTockHome`: the anchor is now `top`.
+  - e2e `home`, new, with the **real tick-tock-home** in the nested KWin:
+    - The Timepiece draws home's eight slices (Apps, Windows, Context, Table, Power actions, Settings, Music, Favorites);
+    - choosing Table closes the pie, and tick-tock-home runs `home.table`.
+    - It runs when the build is given `TICKTOCK_HOME_EXECUTABLE` and `TICKTOCK_INPUT_QML_DIR`, or has those targets, as in the integration build. Otherwise it is left out.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3, with tick-tock-home-search and tick-tock-input main built beside it: 20/20; Plasma 6.6.7 LTS (no tick-tock-home there, so `home` is left out): 18/18; no Plasma installed: 4/4.
+
 ## Next
 
 - The design answers still open (32, 38, 40 and 41), then build them.
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
-- When tick-tock-home lands `Menu()` and `Activate(path)` (decision 42): draw its home menu at the clock and activate through it; keep `SummonAnchored` and then the placeholder as fallbacks. Check both end to end.
 - Route an open pie's input through tick-tock-input's `PieInputArea`.
 
 ## Decision log
@@ -354,7 +379,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 - **42, the home pie from the clock** (integration decision, 2026-11-30): The Timepiece draws the home fan itself, so a press-drag-release stroke from the clock works (rule 4.2). tick-tock-home provides `Menu() -> s` (the home menu as menu format version 2, with stable slice ids, built when called) and `Activate(s path) -> b` (it runs the leaf; false for an unknown or dimmed one).
   - Use them when tick-tock-home has them.
   - Fall back to `SummonAnchored` when only that exists, and to the placeholder home menu when neither does.
-  - Next, when tick-tock-home lands them.
+  - Built.
 - **39, the tray peek** (maintainer decision, 2026-11-30): only that tray icon appears, at its usual spot in the band, on an overlay-layer surface above the full-screen app. It fades after the attention ends. Built.
 
 ## Open points
@@ -409,7 +434,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
 ## Interface needs
 
 - **tick-tock-pie-engine:** the anchored, hubless fan. Proposed in [tick-tock-pie-engine#3](https://github.com/Stealthx3/tick-tock-pie-engine/pull/3). It adds no menu-format change.
-- **tick-tock-home-search:** the home pie's menu (a menu document, or a way to open the home pie anchored at the clock), and running what is chosen in it. Until then a placeholder menu with the shell settings list's eight default slices is used, and choices are only logged. Agreed (through the integration session): `org.ticktock.Home` `SummonAnchored(x, y, anchor, screen)`, so tick-tock-home opens the home pie as the clock's fan itself. The Timepiece already calls it when offered (HomeLink). Decision 42 adds `Menu()` and `Activate(path)`, so The Timepiece draws the home fan itself; `SummonAnchored` stays as the fallback.
+- **tick-tock-home-search:** none open. `org.ticktock.Home` `Menu()`, `Activate(path)` and `SummonAnchored` are merged (tick-tock-home-search#6), and The Timepiece uses them (decision 42).
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged. The microphone-in-use glyph (open point 32) could use its PipeWire code, or a binding of its own.

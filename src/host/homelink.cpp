@@ -85,14 +85,65 @@ void HomeLink::check()
         const QDBusMessage reply = c->reply();
         if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
             setAvailable(false);
+            setMenuAvailable(false);
             return;
         }
-        bool found = false;
-        const QString sig = inSignature(reply.arguments().first().toString(), homeInterface, method, &found);
-        if (found && sig != signature) {
-            qCWarning(lcHome) << "org.ticktock.Home has SummonAnchored(" << sig << "), not (" << signature << "): using the placeholder home menu";
+        const QString xml = reply.arguments().first().toString();
+        // Each method with exactly the expected in-arguments.
+        const auto offers = [&xml](const QString &name, const QString &expected) {
+            bool found = false;
+            const QString sig = inSignature(xml, homeInterface, name, &found);
+            if (found && sig != expected) {
+                qCWarning(lcHome) << "org.ticktock.Home has" << name << "(" << sig << "), not (" << expected << "): not used";
+            }
+            return found && sig == expected;
+        };
+        setAvailable(offers(method, signature));
+        setMenuAvailable(offers(u"Menu"_s, QString()) && offers(u"Activate"_s, u"s"_s));
+    });
+}
+
+void HomeLink::setMenuAvailable(bool on)
+{
+    if (on != m_menuAvailable) {
+        m_menuAvailable = on;
+        qCInfo(lcHome) << "tick-tock-home's Menu and Activate" << (on ? "are available" : "are not available");
+        Q_EMIT availableChanged();
+    }
+}
+
+QString HomeLink::menu()
+{
+    if (!m_menuAvailable) {
+        return {};
+    }
+    // Blocking but short: the menu is needed before the fan can open.
+    QDBusMessage call = QDBusMessage::createMethodCall(homeService, homePath, homeInterface, u"Menu"_s);
+    const QDBusMessage reply = m_bus.call(call, QDBus::Block, 500);
+    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+        qCWarning(lcHome) << "Menu() failed:" << reply.errorName() << reply.errorMessage();
+        if (reply.errorName() == u"org.freedesktop.DBus.Error.UnknownMethod"_s || reply.errorName() == u"org.freedesktop.DBus.Error.ServiceUnknown"_s) {
+            setMenuAvailable(false);
         }
-        setAvailable(found && sig == signature);
+        return {};
+    }
+    return reply.arguments().first().toString();
+}
+
+void HomeLink::activate(const QString &path)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(homeService, homePath, homeInterface, u"Activate"_s);
+    call << path;
+    qCInfo(lcHome) << "Activate" << path;
+    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(call, 2000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [path](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        const QDBusMessage reply = c->reply();
+        if (reply.type() == QDBusMessage::ErrorMessage) {
+            qCWarning(lcHome) << "Activate(" << path << ") failed:" << reply.errorName() << reply.errorMessage();
+        } else if (!reply.arguments().isEmpty() && !reply.arguments().first().toBool()) {
+            qCWarning(lcHome) << "tick-tock-home refused" << path << "(unknown, dimmed or a submenu)";
+        }
     });
 }
 
@@ -108,6 +159,8 @@ bool HomeLink::summon(qreal x, qreal y, const QString &anchor)
         c->deleteLater();
         const QDBusMessage reply = c->reply();
         if (reply.type() == QDBusMessage::ErrorMessage) {
+            // InvalidArgs (an unknown anchor or screen) opens nothing there:
+            // the placeholder opens here instead.
             qCWarning(lcHome) << "SummonAnchored failed:" << reply.errorName() << reply.errorMessage();
             if (reply.errorName() == u"org.freedesktop.DBus.Error.UnknownMethod"_s || reply.errorName() == u"org.freedesktop.DBus.Error.ServiceUnknown"_s) {
                 setAvailable(false);

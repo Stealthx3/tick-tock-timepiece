@@ -13,6 +13,7 @@
 #include <QDBusMessage>
 #include <QSignalSpy>
 #include <QTest>
+#include <QThread>
 
 using namespace Qt::StringLiterals;
 
@@ -36,6 +37,34 @@ public Q_SLOTS:
     }
 };
 
+// tick-tock-home as merged (tick-tock-home-search#6): SummonAnchored, Menu and Activate.
+class FullHome : public QObject, protected QDBusContext
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ticktock.Home")
+public:
+    QString activated;
+public Q_SLOTS:
+    void SummonAnchored(int x, int y, const QString &anchor, const QString &screen)
+    {
+        Q_UNUSED(x)
+        Q_UNUSED(y)
+        Q_UNUSED(screen)
+        if (anchor == u"bottom"_s) { // home rejects what it does not know; here: a direction it cannot open
+            sendErrorReply(QDBusError::InvalidArgs, u"unknown anchor"_s);
+        }
+    }
+    QString Menu()
+    {
+        return u"{\"format\":\"org.ticktock.menu\",\"version\":2,\"menu\":{\"id\":\"home\",\"label\":\"Home\",\"items\":[]}}"_s;
+    }
+    bool Activate(const QString &path)
+    {
+        activated = path;
+        return path == u"power/lock"_s;
+    }
+};
+
 class OldHome : public QObject
 {
     Q_OBJECT
@@ -56,6 +85,19 @@ QDBusConnection serve(const QString &connection, QObject *object)
     bus.registerService(u"org.ticktock.Home"_s);
     return bus;
 }
+// Serves `object` from its own thread, so blocking calls (Menu) are answered.
+class Server : public QObject
+{
+    Q_OBJECT
+public:
+    QObject *object = nullptr;
+public Q_SLOTS:
+    void start(const QString &connection)
+    {
+        serve(connection, object);
+    }
+};
+
 void stop(const QString &connection)
 {
     QDBusConnection bus(connection);
@@ -102,6 +144,36 @@ private Q_SLOTS:
         QTRY_VERIFY(link.available());
         stop(u"home2"_s);
         QTRY_VERIFY(!link.available());
+    }
+
+    // Integration decision 42: Menu and Activate, and InvalidArgs as a failed summon.
+    void menuAndActivate()
+    {
+        HomeLink link(nullptr, QDBusConnection::sessionBus());
+        QVERIFY(!link.menuAvailable());
+        QCOMPARE(link.menu(), QString());
+        FullHome home;
+        Server server;
+        server.object = &home;
+        QThread thread;
+        home.moveToThread(&thread);
+        server.moveToThread(&thread);
+        thread.start();
+        QMetaObject::invokeMethod(&server, "start", Qt::BlockingQueuedConnection, Q_ARG(QString, u"full"_s));
+        QTRY_VERIFY(link.menuAvailable());
+        QVERIFY(link.available());
+        QVERIFY(link.menu().contains(u"org.ticktock.menu"_s));
+        link.activate(u"power/lock"_s);
+        QTRY_COMPARE(home.activated, u"power/lock"_s);
+
+        QSignalSpy failed(&link, &HomeLink::summonFailed);
+        QVERIFY(link.summon(1, 1, u"bottom"_s));
+        QTRY_COMPARE(failed.size(), 1);
+        QVERIFY(link.available()); // InvalidArgs: this call failed, the method is still there
+        stop(u"full"_s);
+        QTRY_VERIFY(!link.menuAvailable());
+        thread.quit();
+        thread.wait();
     }
 
     void anotherSignatureCountsAsMissing()

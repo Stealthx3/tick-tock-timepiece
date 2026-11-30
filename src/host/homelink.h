@@ -1,19 +1,25 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// The clock's home pie from tick-tock-home (rule 4.2): when org.ticktock.Home
-// offers SummonAnchored, tick-tock-home opens its own home pie as the
-// anchored, hubless fan at the clock and runs whatever is chosen; The
-// Timepiece only asks. Until it does (the method is checked by
-// introspection, again whenever the service's owner changes), and whenever
-// a call fails, The Timepiece opens its placeholder home menu itself.
+// The clock's home pie from tick-tock-home (rule 4.2; integration decision
+// 42), through org.ticktock.Home at /Home (tick-tock-home-search#6), in this
+// order of preference:
 //
-// PLACEHOLDER (interface not merged yet in tick-tock-home-search): the call
-// is taken to be SummonAnchored(int x, int y, string anchor, string screen)
-// as proposed, with x, y the fan's apex in global coordinates, anchor the
-// edge ("bottom", "top", "left", "right") or corner ("bottom-left", ...) it
-// rests on, and screen the screen's name. Another signature counts as
-// missing.
+//  1. Menu() -> s and Activate(s path) -> b: The Timepiece draws the home
+//     menu itself, as the clock's fan, so a press-drag-release stroke works,
+//     and asks tick-tock-home to run the chosen leaf. Menu() is read at each
+//     summon (there is no change signal).
+//  2. SummonAnchored(int x, int y, string anchor, string screen): tick-tock-
+//     home opens its own home pie as the anchored, hubless fan and runs what
+//     is chosen. x, y: the fan's apex in global logical coordinates; anchor:
+//     the direction the fan opens ("top", "bottom", "left", "right", or a
+//     diagonal such as "top-right"); screen: the screen's name. An unknown
+//     anchor or screen gets InvalidArgs and opens nothing.
+//  3. Neither: The Timepiece's placeholder home menu.
+//
+// Each method is found by introspection with its exact signature, again
+// whenever the service's owner changes; a call that fails counts as failed
+// (and a missing method or service as no longer offered).
 
 #pragma once
 
@@ -26,6 +32,8 @@ class HomeLink : public QObject
     Q_OBJECT
     /// tick-tock-home offers SummonAnchored with the expected signature.
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)
+    /// tick-tock-home offers Menu and Activate (decision 42).
+    Q_PROPERTY(bool menuAvailable READ menuAvailable NOTIFY availableChanged)
 
 public:
     explicit HomeLink(QObject *parent = nullptr, const QDBusConnection &bus = QDBusConnection::sessionBus());
@@ -34,6 +42,15 @@ public:
     {
         return m_available;
     }
+    bool menuAvailable() const
+    {
+        return m_menuAvailable;
+    }
+    /// The home menu (menu format version 2), or "" when it cannot be read.
+    Q_INVOKABLE QString menu();
+    /// Asks tick-tock-home to run the leaf at `path` ("/"-separated ids, as
+    /// the menu has them). Logs a refusal.
+    Q_INVOKABLE void activate(const QString &path);
     /// Where the surface's (0, 0) is on the compositor's global plane, and the screen's name.
     void setScreen(const QPointF &origin, const QString &name);
 
@@ -51,9 +68,11 @@ Q_SIGNALS:
 
 private:
     void setAvailable(bool on);
+    void setMenuAvailable(bool on);
 
     QDBusConnection m_bus;
     bool m_available = false;
+    bool m_menuAvailable = false;
     QPointF m_origin;
     QString m_screen;
 };

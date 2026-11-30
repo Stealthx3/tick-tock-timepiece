@@ -171,6 +171,8 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString PowerProfile READ powerProfile)
     /// The last home pie was opened by tick-tock-home (rule 4.2), not here.
     Q_PROPERTY(bool HomeExternal READ homeExternal)
+    /// Where the open home pie's menu came from: "tick-tock-home" or "placeholder".
+    Q_PROPERTY(QString HomeSource READ homeSource)
     /// The tray peek's surface is mapped (decision 39).
     Q_PROPERTY(bool PeekShowing READ peekShowing)
     /// The tray ids peeking (not fading), "|"-separated.
@@ -311,6 +313,10 @@ public:
     {
         const auto *reel = m_controls ? m_controls->property("reel").value<QObject *>() : nullptr;
         return reel ? reel->property("markerLabel").toString() : QString();
+    }
+    QString homeSource() const
+    {
+        return m_root->property("homeSource").toString();
     }
     bool homeExternal() const
     {
