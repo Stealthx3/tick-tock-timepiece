@@ -84,20 +84,23 @@ elseif(TICKTOCK_BUILD_HOST)
 endif()
 
 # Milestone M4's exit check, end to end, in a headless nested kwin_wayland.
+# Input comes from tick-tock-input's test driver, ticktock-fake-input (KWin's
+# fake-input protocol): its target in the integration build, else
+# TICKTOCK_FAKE_INPUT_EXECUTABLE, else the one beside TICKTOCK_INPUT_QML_DIR
+# (tick-tock-input's build bin, built with BUILD_TESTING).
 find_program(KWIN_WAYLAND_EXECUTABLE kwin_wayland)
-if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml)
-    enable_language(C)
-    find_package(Wayland REQUIRED COMPONENTS Client)
-    find_package(WaylandScanner REQUIRED)
+set(TICKTOCK_FAKE_INPUT_EXECUTABLE "" CACHE FILEPATH "tick-tock-input's ticktock-fake-input, for the end-to-end tests")
+if(TARGET ticktock-fake-input)
+    set(_fake_input $<TARGET_FILE:ticktock-fake-input>)
+elseif(TICKTOCK_FAKE_INPUT_EXECUTABLE)
+    set(_fake_input ${TICKTOCK_FAKE_INPUT_EXECUTABLE})
+elseif(TICKTOCK_INPUT_QML_DIR AND EXISTS "${TICKTOCK_INPUT_QML_DIR}/ticktock-fake-input")
+    set(_fake_input "${TICKTOCK_INPUT_QML_DIR}/ticktock-fake-input")
+else()
+    set(_fake_input "")
+endif()
+if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fake_input)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Gui DBus)
-
-    set(_fake_sources e2e/fakeinput.c)
-    ecm_add_wayland_client_protocol(_fake_sources
-        PROTOCOL ${PLASMA_WAYLAND_PROTOCOLS_DIR}/fake-input.xml
-        BASENAME fake-input)
-    add_executable(timepiece-fake-input ${_fake_sources})
-    set_target_properties(timepiece-fake-input PROPERTIES AUTOMOC OFF LINKER_LANGUAGE C)
-    target_link_libraries(timepiece-fake-input PRIVATE Wayland::Client m)
 
     add_executable(timepiece-test-window e2e/testwindow.cpp)
     target_link_libraries(timepiece-test-window PRIVATE Qt6::Gui Qt6::DBus)
@@ -145,7 +148,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml)
         add_test(NAME tick-tock-timepiece.e2e.${_case}
             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run-e2e.sh" ${_case}
                 $<TARGET_FILE:tick-tock-timepiece> "${_qml_path}"
-                $<TARGET_FILE:timepiece-fake-input> $<TARGET_FILE:timepiece-test-window>
+                ${_fake_input} $<TARGET_FILE:timepiece-test-window>
                 "${CMAKE_CURRENT_SOURCE_DIR}/e2e" ${_trayapp})
         set_tests_properties(tick-tock-timepiece.e2e.${_case} PROPERTIES LABELS e2e TIMEOUT 180
             ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX}")
@@ -161,5 +164,5 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml)
             ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_HOME_APP=${_home_app};TICKTOCK_HOME_QMLPATH=${_qml_path_home}")
     endif()
 else()
-    message(STATUS "tick-tock-timepiece: the end-to-end tests need the host layer, kwin_wayland, the org.ticktock.pieengine, org.ticktock.controls and org.ticktock.input QML modules and the input matrix; skipped")
+    message(STATUS "tick-tock-timepiece: the end-to-end tests need the host layer, kwin_wayland, the org.ticktock.pieengine, org.ticktock.controls and org.ticktock.input QML modules, the input matrix and tick-tock-input's ticktock-fake-input; skipped")
 endif()

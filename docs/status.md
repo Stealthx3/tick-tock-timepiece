@@ -415,6 +415,17 @@ Decision 40. The data model is in `src/core/tray.h`; the look is a placeholder.
   - e2e `trayrules`: Schedule and Screens load from the settings file and hide the test app's icon, which shows again without them.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 22/22; Plasma 6.6.7 LTS: 19/19; no Plasma installed: 4/4.
 
+## tick-tock-input's fake-input driver: built, in review
+
+- **The e2e tests now drive KWin through tick-tock-input's `ticktock-fake-input`**, and the copy here (`tests/e2e/fakeinput.c`) is gone. Its `keydown` and `keyup` arrived in tick-tock-input#7.
+- **How the build finds it:**
+  1. the `ticktock-fake-input` target, in the integration build;
+  2. `TICKTOCK_FAKE_INPUT_EXECUTABLE`;
+  3. the one beside `TICKTOCK_INPUT_QML_DIR`, that is, tick-tock-input's build `bin`, built with `BUILD_TESTING` and `TICKTOCK_PIEENGINE_QML_DIR`.
+  Without any of them, the e2e tests are left out.
+- **Results in the lab (2026-11-30)**, with tick-tock-input main: Plasma 6.8.3: 22/22; Plasma 6.6.7 LTS: 20/20; no Plasma installed: 4/4.
+- **The microphone glyph on Plasma 6.6 LTS** is confirmed in the lab (2026-11-30): the rebuilt image (tick-tock-shell#17) has libwireplumber-0.5 0.5.13, and `host.microphone` runs all its cases.
+
 ## Next
 
 - The design answers still open (38, 41, 43 to 46).
