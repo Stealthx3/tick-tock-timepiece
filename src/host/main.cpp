@@ -11,6 +11,10 @@
 // A D-Bus object (org.ticktock.Timepiece at /Timepiece) reports the state, for
 // the end-to-end tests and for other components.
 //
+// The recall button's count and clicks belong to tick-tock-notifications: the
+// host reads Waiting from org.ticktock.Notifications (and its WaitingChanged
+// signal), and a click calls its ToggleRecall, a right-click its OpenHistory.
+//
 // PLACEHOLDERS: it shows on the primary screen only (one Timepiece per
 // session; which screen it follows is an open point); the chosen slices are
 // logged, not run (the home pie belongs to tick-tock-home-search, the status
@@ -23,6 +27,9 @@
 #include <QCommandLineParser>
 #include <QDBusConnection>
 #include <QDBusError>
+#include <QDBusInterface>
+#include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQuickImageProvider>
@@ -96,6 +103,8 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString Footprint READ footprint)
     Q_PROPERTY(QString ClockRect READ clockRect)
     Q_PROPERTY(QString StatusBandRect READ statusBandRect)
+    Q_PROPERTY(QString RecallRect READ recallRect)
+    Q_PROPERTY(int RecallCount READ recallCount)
     Q_PROPERTY(QString InputRegion READ inputRegion)
     Q_PROPERTY(bool Mapped READ mapped)
     Q_PROPERTY(bool PieOpen READ pieOpen)
@@ -132,6 +141,18 @@ public:
         connect(m_root, SIGNAL(pieOpenChanged()), this, SLOT(applyKeyboard()));
         connect(m_root, SIGNAL(activated(QString, QVariant, QString, QVariant)), this, SLOT(onActivated(QString, QVariant, QString, QVariant)));
         connect(m_watcher, &WindowWatcher::changed, this, &TimepieceHost::pushWindows);
+        connect(m_root, SIGNAL(recallClicked()), this, SLOT(onRecallClicked()));
+        connect(m_root, SIGNAL(recallMenuRequested()), this, SLOT(onRecallMenu()));
+        // The recall button's count, from tick-tock-notifications.
+        auto bus = QDBusConnection::sessionBus();
+        bus.connect(QString(), u"/Notifications"_s, u"org.ticktock.Notifications"_s, u"WaitingChanged"_s, this, SLOT(setRecallCount(int)));
+        m_notifications = new QDBusServiceWatcher(u"org.ticktock.Notifications"_s, bus,
+                                                  QDBusServiceWatcher::WatchForRegistration | QDBusServiceWatcher::WatchForUnregistration, this);
+        connect(m_notifications, &QDBusServiceWatcher::serviceRegistered, this, &TimepieceHost::readRecallCount);
+        connect(m_notifications, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
+            setRecallCount(0);
+        });
+        readRecallCount();
         pushWindows();
         applyInputRegion();
     }
@@ -163,6 +184,14 @@ public:
     QString statusBandRect() const
     {
         return rectString(m_root->property("statusBandRect").toRectF());
+    }
+    QString recallRect() const
+    {
+        return rectString(m_root->property("recallRect").toRectF());
+    }
+    int recallCount() const
+    {
+        return m_root->property("recallCount").toInt();
     }
     QString inputRegion() const
     {
@@ -300,6 +329,24 @@ public Q_SLOTS:
     }
 
 private Q_SLOTS:
+    void setRecallCount(int count)
+    {
+        m_root->setProperty("recallCount", count);
+    }
+    void readRecallCount()
+    {
+        QDBusInterface n(u"org.ticktock.Notifications"_s, u"/Notifications"_s, u"org.freedesktop.DBus.Properties"_s);
+        QDBusReply<QDBusVariant> waiting = n.call(u"Get"_s, u"org.ticktock.Notifications"_s, u"Waiting"_s);
+        setRecallCount(waiting.isValid() ? waiting.value().variant().toInt() : 0);
+    }
+    void onRecallClicked()
+    {
+        callNotifications(u"ToggleRecall"_s);
+    }
+    void onRecallMenu()
+    {
+        callNotifications(u"OpenHistory"_s);
+    }
     void pushWindows()
     {
         QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, m_watcher->windows()));
@@ -408,6 +455,18 @@ private:
     WindowWatcher *m_watcher;
     TrayHost *m_tray;
     QString m_lastActivated;
+    QDBusServiceWatcher *m_notifications = nullptr;
+
+    void callNotifications(const QString &method)
+    {
+        // Not waiting for the answer: tick-tock-notifications may not run.
+        QDBusInterface n(u"org.ticktock.Notifications"_s, u"/Notifications"_s, u"org.ticktock.Notifications"_s);
+        if (n.isValid()) {
+            n.asyncCall(method);
+        } else {
+            qCInfo(lcTimepiece) << "recall: tick-tock-notifications is not running";
+        }
+    }
     QString m_lastTrayActivated;
     const bool m_commitState = qEnvironmentVariableIntValue("TICKTOCK_TIMEPIECE_COMMIT_STATE") == 1;
 };

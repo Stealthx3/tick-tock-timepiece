@@ -211,6 +211,26 @@ private Q_SLOTS:
         QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("bottom-center"));
     }
 
+    void recallButtonCountAndClicks()
+    {
+        // tick-tock-notifications owns the count and the clicks (rules 6.3, 6.6, 6.7).
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        const QRectF recall = m_view->property("recallRect").toRectF();
+        const QRectF clock = m_view->property("clockRect").toRectF();
+        QCOMPARE(recall.width(), 32.0);
+        QVERIFY(recall.right() <= clock.left() + 0.5); // centered: left of the clock
+        QVERIFY(m_controller->property("footprint").toRectF().contains(recall));
+        m_view->setProperty("recallCount", 3);
+        QCOMPARE(m_view->property("recallCount").toInt(), 3);
+        QSignalSpy clicked(m_view, SIGNAL(recallClicked()));
+        QSignalSpy menu(m_view, SIGNAL(recallMenuRequested()));
+        QTest::mouseClick(w, Qt::LeftButton, {}, recall.center().toPoint());
+        QCOMPARE(clicked.count(), 1);
+        QTest::mouseClick(w, Qt::RightButton, {}, recall.center().toPoint());
+        QCOMPARE(menu.count(), 1);
+        QVERIFY(!m_view->property("pieOpen").toBool());
+    }
+
     void beadOverAMaximizedWindow()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
