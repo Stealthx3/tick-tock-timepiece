@@ -59,6 +59,13 @@ else()
     message(STATUS "tick-tock-timepiece: libwireplumber-0.5 not found; the microphone glyph is left out")
 endif()
 set(TICKTOCK_TIMEPIECE_HAVE_MICROPHONE ${WIREPLUMBER_FOUND} PARENT_SCOPE)
+if(TARGET TickTock::ContextPiesHost)
+    target_link_libraries(tick-tock-timepiece PRIVATE TickTock::ContextPiesHost)
+    target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_HAVE_CONTEXTPIES=1)
+    message(STATUS "tick-tock-timepiece: the tray app pie uses tick-tock-context-pies' menu readers")
+else()
+    message(STATUS "tick-tock-timepiece: no TickTock::ContextPiesHost; the tray app pie uses its own DBusMenu reader")
+endif()
 install(TARGETS tick-tock-timepiece ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 # KWin hands privileged Wayland interfaces only to programs whose desktop file
 # lists them (here, the window-management protocol libtaskmanager uses).

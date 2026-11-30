@@ -191,6 +191,8 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString PeekRect READ peekRect)
     /// "meta" or "alt": what moves The Timepiece with a press-drag.
     Q_PROPERTY(QString MoveModifier READ moveModifierName)
+    /// Which reader translates tray app menus: "tick-tock-context-pies" or "own" (tests).
+    Q_PROPERTY(QString TrayMenuReader READ trayMenuReader CONSTANT)
     /// The time the clock shows, "HH:mm" (tests).
     Q_PROPERTY(QString ClockTime READ clockTime)
     /// The tray settings window is showing (Configure…, rule 4.15).
@@ -355,6 +357,14 @@ public:
         const auto *peek = m_window->property("peek").value<QObject *>();
         const QVariantList rects = peek ? peek->property("rects").toList() : QVariantList();
         return rects.isEmpty() ? QString() : rectString(rects.first().toRectF());
+    }
+    QString trayMenuReader() const
+    {
+#ifdef TICKTOCK_TIMEPIECE_HAVE_CONTEXTPIES
+        return u"tick-tock-context-pies"_s;
+#else
+        return u"own"_s;
+#endif
     }
     QString moveModifierName() const
     {

@@ -439,6 +439,20 @@ The rules of artbook 5.12 and 5.13 that change behaviour (the looks follow in a 
   - e2e `statuspie`: the hold opens `hub-pad` in the real app when the controls desktop module has `NightLight`.
 - **Results in the lab (2026-11-30)**, with tick-tock-controls main: Plasma 6.8.3: 23/23; Plasma 6.6.7 LTS: 21/21 (no `NightLight` there, so the e2e pad check is skipped); no Plasma installed: 4/4.
 
+## The tray app pie through tick-tock-context-pies' translator: built, in review
+
+- **When `TickTock::ContextPiesHost` is in the build**, a tray app's pie (rule 4.14) is read and translated by tick-tock-context-pies (its `menureaders.h`, `fetchDBusMenu`, `dbusMenuSource`, and its core's `translate`). The integration build has the target.
+  - Slices get stable ids from their labels (`action:open`).
+  - The fan puts the default first and destructive items at the far end, pulled past the rim (rules 2.29, 2.37: `Shape::Fan`).
+  - Slot memory keeps positions per app across restarts (rule 2.30). It is keyed by the item's own Id with target kind "tray", in tick-tock-context-pies' file (`$XDG_STATE_HOME/tick-tock/context-pie-slots`, PLACEHOLDER location). It shares the key with its `ShowTrayMenu`, and the file is read afresh before each opening, since both programs write it.
+  - The hub keeps the app's title and status line.
+  - Every leaf stays `tray.menu` (the item, and the DBusMenu id as `ref`), so choosing still goes through `TrayHost::menuEvent`.
+- **Without the target**, the tray pie keeps this project's own DBusMenu reader (`src/host/dbusmenu.*`).
+- **Builds of this project alone** can add a tick-tock-context-pies checkout with `TICKTOCK_CONTEXTPIES_SOURCE_DIR`; its core and readers are built from it, without its tests or renderer.
+- `TrayMenuReader` (D-Bus, for tests) says which reader is in use. The e2e tests now set `XDG_STATE_HOME` to their own folder.
+- **Tests:** e2e `tray` with context-pies: the app's fan (Open, Mute, Quit), choosing Open reaches the app, and the slot memory holds `[<item Id>|tray|]` with `action:open`, `action:mute` and `action:quit`.
+- **Results in the lab (2026-11-30):** see the pull request.
+
 ## Next
 
 - The looks of artbook 5.13 (second pull request):

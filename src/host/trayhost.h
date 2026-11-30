@@ -93,7 +93,11 @@ public:
         return m_ownWatcher != nullptr;
     }
 
-    /// The app's menu as a menu document, or "".
+    /// The app's menu as a menu document, or "". With tick-tock-context-pies'
+    /// readers in the build, translated by them (stable ids, slot memory);
+    /// otherwise by this project's DBusMenu reader. Either way every leaf's
+    /// action is "tray.menu" with the item and the DBusMenu id (`id`, or
+    /// `ref` from the translator).
     Q_INVOKABLE QString menuJson(const QString &id);
     /// A click on the icon (global coordinates): the item's Activate.
     Q_INVOKABLE void activate(const QString &id, int x, int y);
