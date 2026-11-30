@@ -1,0 +1,289 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "trayhost.h"
+#include "dbusmenu.h"
+
+#include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusServiceWatcher>
+#include <QDBusVariant>
+
+using namespace Qt::StringLiterals;
+
+namespace
+{
+const QString watcherService = u"org.kde.StatusNotifierWatcher"_s;
+const QString watcherPath = u"/StatusNotifierWatcher"_s;
+const QString itemInterface = u"org.kde.StatusNotifierItem"_s;
+
+// "service", "service/path" or "/path" (from `sender`) as service and path.
+std::pair<QString, QString> split(const QString &registered, const QString &sender = {})
+{
+    if (registered.startsWith(u'/')) {
+        return {sender, registered};
+    }
+    const qsizetype slash = registered.indexOf(u'/');
+    if (slash < 0) {
+        return {registered, u"/StatusNotifierItem"_s};
+    }
+    return {registered.left(slash), registered.mid(slash)};
+}
+} // namespace
+
+// ---- The watcher ------------------------------------------------------------
+
+StatusNotifierWatcher::StatusNotifierWatcher(QObject *parent)
+    : QObject(parent)
+{
+    new StatusNotifierWatcherAdaptor(this);
+    m_watch = new QDBusServiceWatcher(this);
+    m_watch->setConnection(QDBusConnection::sessionBus());
+    m_watch->setWatchMode(QDBusServiceWatcher::WatchForUnregistration);
+    connect(m_watch, &QDBusServiceWatcher::serviceUnregistered, this, [this](const QString &service) {
+        for (const QString &item : QStringList(m_items)) {
+            if (item.section(u'/', 0, 0) == service) {
+                m_items.removeAll(item);
+                Q_EMIT itemUnregistered(item);
+            }
+        }
+        m_hosts.removeAll(service);
+        m_watch->removeWatchedService(service);
+    });
+}
+
+bool StatusNotifierWatcher::start()
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    return bus.registerObject(watcherPath, this) && bus.registerService(watcherService);
+}
+
+void StatusNotifierWatcher::registerItem(const QString &serviceOrPath)
+{
+    const QString sender = calledFromDBus() ? message().service() : QString();
+    const auto [service, path] = split(serviceOrPath, sender);
+    const QString item = service + path;
+    if (service.isEmpty() || m_items.contains(item)) {
+        return;
+    }
+    m_items << item;
+    m_watch->addWatchedService(service);
+    Q_EMIT itemRegistered(item);
+}
+
+void StatusNotifierWatcher::registerHost(const QString &service)
+{
+    if (!m_hosts.contains(service)) {
+        m_hosts << service;
+        m_watch->addWatchedService(service);
+    }
+    Q_EMIT hostRegistered();
+}
+
+StatusNotifierWatcherAdaptor::StatusNotifierWatcherAdaptor(StatusNotifierWatcher *watcher)
+    : QDBusAbstractAdaptor(watcher)
+    , m_watcher(watcher)
+{
+    connect(watcher, &StatusNotifierWatcher::itemRegistered, this, &StatusNotifierWatcherAdaptor::StatusNotifierItemRegistered);
+    connect(watcher, &StatusNotifierWatcher::itemUnregistered, this, &StatusNotifierWatcherAdaptor::StatusNotifierItemUnregistered);
+    connect(watcher, &StatusNotifierWatcher::hostRegistered, this, &StatusNotifierWatcherAdaptor::StatusNotifierHostRegistered);
+}
+QStringList StatusNotifierWatcherAdaptor::registeredItems() const
+{
+    return m_watcher->m_items;
+}
+bool StatusNotifierWatcherAdaptor::isHostRegistered() const
+{
+    return true; // this process is a host
+}
+void StatusNotifierWatcherAdaptor::RegisterStatusNotifierItem(const QString &service)
+{
+    m_watcher->registerItem(service);
+}
+void StatusNotifierWatcherAdaptor::RegisterStatusNotifierHost(const QString &service)
+{
+    m_watcher->registerHost(service);
+}
+
+// ---- The host ---------------------------------------------------------------
+
+TrayHost::TrayHost(QObject *parent)
+    : QObject(parent)
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    const bool someoneWatches = bus.interface() && bus.interface()->isServiceRegistered(watcherService).value();
+    if (!someoneWatches) {
+        auto *w = new StatusNotifierWatcher(this);
+        if (w->start()) {
+            m_ownWatcher = w;
+            connect(w, &StatusNotifierWatcher::itemRegistered, this, &TrayHost::addItem);
+            connect(w, &StatusNotifierWatcher::itemUnregistered, this, &TrayHost::removeItem);
+        } else {
+            delete w;
+        }
+    }
+    if (!m_ownWatcher) {
+        bus.connect(watcherService, watcherPath, watcherService, u"StatusNotifierItemRegistered"_s, this, SLOT(addItem(QString)));
+        bus.connect(watcherService, watcherPath, watcherService, u"StatusNotifierItemUnregistered"_s, this, SLOT(removeItem(QString)));
+        QDBusMessage get = QDBusMessage::createMethodCall(watcherService, watcherPath, u"org.freedesktop.DBus.Properties"_s, u"Get"_s);
+        get << watcherService << u"RegisteredStatusNotifierItems"_s;
+        const QDBusMessage reply = bus.call(get, QDBus::Block, 1000);
+        if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
+            for (const QString &item : reply.arguments().first().value<QDBusVariant>().variant().toStringList()) {
+                addItem(item);
+            }
+        }
+    }
+    // Announce this host, so items register (the specification's handshake).
+    const QString hostName = u"org.kde.StatusNotifierHost-%1"_s.arg(QCoreApplication::applicationPid());
+    bus.registerService(hostName);
+    if (m_ownWatcher) {
+        m_ownWatcher->registerHost(hostName);
+    } else {
+        QDBusMessage reg = QDBusMessage::createMethodCall(watcherService, watcherPath, watcherService, u"RegisterStatusNotifierHost"_s);
+        reg << hostName;
+        bus.asyncCall(reg);
+    }
+}
+
+QVariantList TrayHost::items() const
+{
+    QVariantList out;
+    for (const Item &i : m_items) {
+        out << QVariantMap{{u"id"_s, i.id},
+                           {u"title"_s, i.title},
+                           {u"icon"_s, i.icon},
+                           {u"status"_s, i.status},
+                           {u"itemIsMenu"_s, i.itemIsMenu},
+                           {u"category"_s, i.category}};
+    }
+    return out;
+}
+
+QStringList TrayHost::describe() const
+{
+    QStringList out;
+    for (const Item &i : m_items) {
+        out << u"%1 %2"_s.arg(i.title.isEmpty() ? i.id : i.title, i.status);
+    }
+    return out;
+}
+
+TrayHost::Item *TrayHost::find(const QString &id)
+{
+    for (Item &i : m_items) {
+        if (i.id == id) {
+            return &i;
+        }
+    }
+    return nullptr;
+}
+
+void TrayHost::addItem(const QString &registered)
+{
+    const auto [service, path] = split(registered);
+    const QString id = service + path;
+    if (find(id)) {
+        return;
+    }
+    Item item;
+    item.id = id;
+    item.service = service;
+    item.path = path;
+    m_items << item;
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    for (const char *signal : {"NewTitle", "NewIcon", "NewAttentionIcon", "NewOverlayIcon", "NewToolTip", "NewStatus", "NewMenu"}) {
+        // Any of them (NewStatus carries the status, which is read again anyway).
+        bus.connect(service, path, itemInterface, QString::fromLatin1(signal), this, SLOT(onItemChanged()));
+    }
+    readItem(id);
+}
+
+void TrayHost::removeItem(const QString &registered)
+{
+    const auto [service, path] = split(registered);
+    const QString id = service + path;
+    const auto removed = m_items.removeIf([&](const Item &i) {
+        return i.id == id;
+    });
+    if (removed > 0) {
+        Q_EMIT itemsChanged();
+    }
+}
+
+void TrayHost::onItemChanged()
+{
+    const QString sender = message().service();
+    for (const Item &i : std::as_const(m_items)) {
+        // Signals arrive from the unique name; re-read every item of that owner.
+        const QString owner = QDBusConnection::sessionBus().interface()->serviceOwner(i.service).value();
+        if (i.service == sender || owner == sender) {
+            readItem(i.id);
+        }
+    }
+}
+
+void TrayHost::readItem(const QString &id)
+{
+    Item *item = find(id);
+    if (!item) {
+        return;
+    }
+    QDBusMessage get = QDBusMessage::createMethodCall(item->service, item->path, u"org.freedesktop.DBus.Properties"_s, u"GetAll"_s);
+    get << itemInterface;
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(get), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, id](QDBusPendingCallWatcher *call) {
+        call->deleteLater();
+        QDBusPendingReply<QVariantMap> reply = *call;
+        Item *i = find(id);
+        if (!i || reply.isError()) {
+            return;
+        }
+        const QVariantMap p = reply.value();
+        i->title = p.value(u"Title"_s).toString();
+        if (i->title.isEmpty()) {
+            i->title = p.value(u"Id"_s).toString();
+        }
+        i->status = p.value(u"Status"_s).toString();
+        i->category = p.value(u"Category"_s).toString();
+        const QString attentionIcon = p.value(u"AttentionIconName"_s).toString();
+        i->icon = i->status == u"NeedsAttention"_s && !attentionIcon.isEmpty() ? attentionIcon : p.value(u"IconName"_s).toString();
+        i->itemIsMenu = p.value(u"ItemIsMenu"_s).toBool();
+        i->menuPath = p.value(u"Menu"_s).value<QDBusObjectPath>().path();
+        Q_EMIT itemsChanged();
+    });
+}
+
+QString TrayHost::menuJson(const QString &id)
+{
+    Item *i = find(id);
+    if (!i) {
+        return {};
+    }
+    // PLACEHOLDER status line under the app's name in the hub (rule 4.14).
+    const QString status = i->status == u"NeedsAttention"_s ? u"Needs attention"_s : i->status == u"Active"_s ? u"Active"_s : QString();
+    return fetchDBusMenuDocument(i->service, i->menuPath, i->id, i->title, status);
+}
+
+void TrayHost::activate(const QString &id, int x, int y)
+{
+    Item *i = find(id);
+    if (!i) {
+        return;
+    }
+    QDBusMessage call = QDBusMessage::createMethodCall(i->service, i->path, itemInterface, u"Activate"_s);
+    call << x << y;
+    QDBusConnection::sessionBus().asyncCall(call);
+}
+
+void TrayHost::menuEvent(const QString &id, int menuItemId)
+{
+    if (Item *i = find(id)) {
+        sendDBusMenuClicked(i->service, i->menuPath, menuItemId);
+    }
+}

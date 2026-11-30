@@ -21,6 +21,7 @@
 // controls to tick-tock-controls).
 
 #include "mediawatcher.h"
+#include "trayhost.h"
 #include "windowwatcher.h"
 
 #include <QCommandLineParser>
@@ -30,6 +31,8 @@
 #include <QDBusReply>
 #include <QDBusServiceWatcher>
 #include <QGuiApplication>
+#include <QIcon>
+#include <QQuickImageProvider>
 #include <QLoggingCategory>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
@@ -37,7 +40,12 @@
 #include <QRegion>
 #include <QScreen>
 #include <QTimer>
+#include <QtMath>
 
+#include <cmath>
+
+#include <KConfigGroup>
+#include <KSharedConfig>
 #include <LayerShellQt/Window>
 #ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
 #include <qpa/qplatformnativeinterface.h>
@@ -53,6 +61,34 @@ namespace
 QString rectString(const QRectF &r)
 {
     return u"%1,%2,%3,%4"_s.arg(qRound(r.x())).arg(qRound(r.y())).arg(qRound(r.width())).arg(qRound(r.height()));
+}
+
+// "image://icon/<name>": tray icons from the icon theme. Items that send only
+// pixmaps (IconPixmap) fall back to their first letter for now (PLACEHOLDER).
+class IconProvider : public QQuickImageProvider
+{
+public:
+    IconProvider()
+        : QQuickImageProvider(QQuickImageProvider::Pixmap)
+    {
+    }
+    QPixmap requestPixmap(const QString &id, QSize *size, const QSize &requested) override
+    {
+        const QIcon icon = QIcon::fromTheme(id);
+        const QSize s = requested.isValid() ? requested : QSize(22, 22);
+        if (size) {
+            *size = s;
+        }
+        return icon.isNull() ? QPixmap() : icon.pixmap(s);
+    }
+};
+
+// Where The Timepiece's own settings are kept between sessions: placement
+// (Move), clock face and Always show (rule 4.15). PLACEHOLDER file and keys
+// until the settings of every component are designed (milestone M6).
+KConfigGroup settings()
+{
+    return KConfigGroup(KSharedConfig::openConfig(u"ticktock-timepiecerc"_s), u"Timepiece"_s);
 }
 } // namespace
 
@@ -78,16 +114,28 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString LastActivated READ lastActivated)
     Q_PROPERTY(QString Windows READ windowsText)
     Q_PROPERTY(QString Players READ playersText)
+    Q_PROPERTY(QString TrayItems READ trayText)
+    Q_PROPERTY(QString Face READ face)
+    Q_PROPERTY(QString AlwaysShown READ alwaysShown)
+    Q_PROPERTY(QString DefaultPlacement READ defaultPlacement)
+    Q_PROPERTY(QString LastTrayActivated READ lastTrayActivated)
+    Q_PROPERTY(QString HubLabel READ hubLabel)
 
 public:
-    TimepieceHost(QQuickWindow *window, MediaWatcher *media, WindowWatcher *watcher)
+    TimepieceHost(QQuickWindow *window, MediaWatcher *media, WindowWatcher *watcher, TrayHost *tray)
         : m_window(window)
         , m_root(window->property("timepiece").value<QQuickItem *>())
         , m_controller(window->property("controller").value<QObject *>())
         , m_pie(m_root->property("pie").value<QObject *>())
         , m_media(media)
         , m_watcher(watcher)
+        , m_tray(tray)
     {
+        connect(m_root, SIGNAL(trayActivated(QString)), this, SLOT(onTrayActivated(QString)));
+        // Keep what people chose (rule 4.15).
+        connect(m_root, SIGNAL(faceChanged()), this, SLOT(saveSettings()));
+        connect(m_root, SIGNAL(alwaysShownChanged()), this, SLOT(saveSettings()));
+        connect(m_controller, SIGNAL(changed()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(inputRegionChanged()), this, SLOT(applyInputRegion()));
         connect(m_controller, SIGNAL(changed()), this, SLOT(applyPresence()));
         connect(m_root, SIGNAL(pieOpenChanged()), this, SLOT(applyKeyboard()));
@@ -200,6 +248,30 @@ public:
     {
         return m_media->describe().join(u"; "_s);
     }
+    QString trayText() const
+    {
+        return m_tray->describe().join(u"; "_s);
+    }
+    QString face() const
+    {
+        return m_root->property("face").toString();
+    }
+    QString alwaysShown() const
+    {
+        return m_root->property("alwaysShown").toStringList().join(u',');
+    }
+    QString defaultPlacement() const
+    {
+        return m_controller->property("defaultPlacement").toString();
+    }
+    QString lastTrayActivated() const
+    {
+        return m_lastTrayActivated;
+    }
+    QString hubLabel() const
+    {
+        return m_pie->property("hubLabel").toString();
+    }
 
 public Q_SLOTS:
     /// Move in the Tray pie, or a drag, would call this (rules 4.8, 4.15).
@@ -207,6 +279,48 @@ public Q_SLOTS:
     {
         m_controller->setProperty("defaultPlacement", name);
         return m_controller->property("defaultPlacement").toString() == name;
+    }
+    /// Where a band icon is ("x,y,w,h"), by its id (a tray app's "service/path").
+    QString IconRect(const QString &id)
+    {
+        QVariant r;
+        QMetaObject::invokeMethod(m_root, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id));
+        return rectString(r.toRectF());
+    }
+    /// A point that aims the slice named `label` in the newest open level
+    /// ("x,y"), or "": the middle of its sector for a pie or fan, its row for a list.
+    QString SlicePoint(const QString &label)
+    {
+        const QVariantList levels = m_pie->property("levels").toList();
+        if (levels.isEmpty()) {
+            return {};
+        }
+        const QVariantMap l = levels.last().toMap();
+        const QVariantList slices = l.value(u"slices"_s).toList();
+        for (int i = 0; i < slices.size(); ++i) {
+            const QVariantMap sl = slices.at(i).toMap();
+            if (sl.value(u"label"_s).toString() != label) {
+                continue;
+            }
+            const double x = l.value(u"x"_s).toDouble(), y = l.value(u"y"_s).toDouble();
+            if (l.value(u"form"_s).toInt() == 3) { // a list
+                return u"%1,%2"_s.arg(qRound(x + 20)).arg(qRound(y + l.value(u"rowHeight"_s).toDouble() * (i + 0.5)));
+            }
+            const double r = (l.value(u"innerRadius"_s).toDouble() + l.value(u"radius"_s).toDouble()) / 2;
+            const double a = qDegreesToRadians(sl.value(u"center"_s).toDouble());
+            return u"%1,%2"_s.arg(qRound(x + r * std::sin(a))).arg(qRound(y - r * std::cos(a)));
+        }
+        return {};
+    }
+    /// The first tray item's id whose title is `title`, or "".
+    QString TrayItemId(const QString &title)
+    {
+        for (const QVariant &v : m_tray->items()) {
+            if (v.toMap().value(u"title"_s).toString() == title) {
+                return v.toMap().value(u"id"_s).toString();
+            }
+        }
+        return {};
     }
     /// Saves what The Timepiece draws to a PNG file (tests, plate comparison).
     bool Snapshot(const QString &path)
@@ -305,6 +419,26 @@ private Q_SLOTS:
         applyInputRegion(); // commits the new interactivity too, in tests
     }
 
+    void onTrayActivated(const QString &id)
+    {
+        m_lastTrayActivated = id;
+    }
+
+    void saveSettings()
+    {
+        KConfigGroup cfg = settings();
+        const QString placement = defaultPlacement();
+        const QString f = face();
+        const QStringList always = m_root->property("alwaysShown").toStringList();
+        if (cfg.readEntry("Placement") == placement && cfg.readEntry("Face") == f && cfg.readEntry("AlwaysShow", QStringList()) == always) {
+            return;
+        }
+        cfg.writeEntry("Placement", placement);
+        cfg.writeEntry("Face", f);
+        cfg.writeEntry("AlwaysShow", always);
+        cfg.sync();
+    }
+
     void onActivated(const QString &pie, const QVariant &path, const QString &actionType, const QVariant &args)
     {
         // PLACEHOLDER: logged, not run.
@@ -319,6 +453,7 @@ private:
     QObject *m_pie;
     MediaWatcher *m_media;
     WindowWatcher *m_watcher;
+    TrayHost *m_tray;
     QString m_lastActivated;
     QDBusServiceWatcher *m_notifications = nullptr;
 
@@ -332,6 +467,7 @@ private:
             qCInfo(lcTimepiece) << "recall: tick-tock-notifications is not running";
         }
     }
+    QString m_lastTrayActivated;
     const bool m_commitState = qEnvironmentVariableIntValue("TICKTOCK_TIMEPIECE_COMMIT_STATE") == 1;
 };
 
@@ -344,13 +480,14 @@ int main(int argc, char **argv)
 
     QCommandLineParser parser;
     parser.addHelpOption();
-    QCommandLineOption placement(u"placement"_s, u"Default placement, for example bottom-center (rule 4.8)."_s, u"name"_s, u"bottom-center"_s);
+    QCommandLineOption placement(u"placement"_s, u"Default placement, for example bottom-center (rule 4.8); otherwise the saved one."_s, u"name"_s);
     QCommandLineOption rebead(u"rebead-ms"_s, u"How long an opened bead waits before folding back (tests)."_s, u"ms"_s);
     QCommandLineOption motion(u"motion"_s, u"Effects speed: 1 is the default half-speed look, 0 no animation."_s, u"scale"_s, u"1"_s);
     parser.addOptions({placement, rebead, motion});
     parser.process(app);
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(u"icon"_s, new IconProvider);
     engine.load(QUrl(u"qrc:/qt/qml/org/ticktock/timepiecehost/TimepieceSurface.qml"_s));
     if (engine.rootObjects().isEmpty()) {
         qCritical("tick-tock-timepiece: could not load the surface (are org.ticktock.timepiece and org.ticktock.pieengine installed?)");
@@ -358,11 +495,21 @@ int main(int argc, char **argv)
     }
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     QObject *controller = window->property("controller").value<QObject *>();
-    controller->setProperty("defaultPlacement", parser.value(placement));
+    auto *timepiece = window->property("timepiece").value<QQuickItem *>();
+    {
+        const KConfigGroup cfg = settings();
+        controller->setProperty("defaultPlacement", parser.isSet(placement) ? parser.value(placement) : cfg.readEntry("Placement", u"bottom-center"_s));
+        if (cfg.hasKey("Face")) {
+            timepiece->setProperty("face", cfg.readEntry("Face"));
+        }
+        if (cfg.hasKey("AlwaysShow")) {
+            timepiece->setProperty("alwaysShown", cfg.readEntry("AlwaysShow", QStringList()));
+        }
+    }
     if (parser.isSet(rebead)) {
         controller->setProperty("rebeadDelay", parser.value(rebead).toInt());
     }
-    window->property("timepiece").value<QQuickItem *>()->setProperty("motionScale", parser.value(motion).toDouble());
+    timepiece->setProperty("motionScale", parser.value(motion).toDouble());
 
     QScreen *screen = QGuiApplication::primaryScreen();
     window->setScreen(screen);
@@ -379,7 +526,9 @@ int main(int argc, char **argv)
     MediaWatcher media;
     WindowWatcher watcher(&media);
     watcher.setOrigin(screen->geometry().topLeft());
-    TimepieceHost host(window, &media, &watcher);
+    TrayHost tray;
+    timepiece->setProperty("tray", QVariant::fromValue<QObject *>(&tray));
+    TimepieceHost host(window, &media, &watcher, &tray);
 
     auto bus = QDBusConnection::sessionBus();
     if (!bus.registerObject(u"/Timepiece"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties)

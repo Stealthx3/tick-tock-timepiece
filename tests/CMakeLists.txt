@@ -10,7 +10,7 @@ add_test(NAME tick-tock-timepiece.core.version COMMAND timepiece_core_version_te
 # Core tests use Qt Test as a harness only; the core itself stays standard C++.
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test)
 include(ECMAddTests)
-foreach(_test placement outofway)
+foreach(_test placement outofway tray)
     ecm_add_test(${_test}_test.cpp
         TEST_NAME tick-tock-timepiece.core.${_test}
         LINK_LIBRARIES TickTock::TimepieceCore Qt6::Test)
@@ -67,12 +67,28 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml)
     else()
         message(STATUS "tick-tock-timepiece: e2e cases show, statuspie and sliver need Qt's private Gui headers here; left out")
     endif()
+    # The tray cases need a real tray app (KStatusNotifierItem) and change the
+    # input region after the first frame too.
+    find_package(KF6StatusNotifierItem QUIET)
+    find_package(Qt6 ${QT_MIN_VERSION} QUIET COMPONENTS Widgets)
+    if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE AND TARGET KF6::StatusNotifierItem AND TARGET Qt6::Widgets)
+        add_executable(timepiece-test-trayapp e2e/trayapp.cpp)
+        target_link_libraries(timepiece-test-trayapp PRIVATE Qt6::Widgets KF6::StatusNotifierItem)
+        list(APPEND _cases tray)
+        set(_trayapp $<TARGET_FILE:timepiece-test-trayapp>)
+    else()
+        set(_trayapp none)
+        message(STATUS "tick-tock-timepiece: the e2e case tray needs KF6StatusNotifierItem and Qt Widgets; left out")
+    endif()
+    if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
+        list(APPEND _cases traypie)
+    endif()
     foreach(_case ${_cases})
         add_test(NAME tick-tock-timepiece.e2e.${_case}
             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run-e2e.sh" ${_case}
                 $<TARGET_FILE:tick-tock-timepiece> "${_qml_path}"
                 $<TARGET_FILE:timepiece-fake-input> $<TARGET_FILE:timepiece-test-window>
-                "${CMAKE_CURRENT_SOURCE_DIR}/e2e")
+                "${CMAKE_CURRENT_SOURCE_DIR}/e2e" ${_trayapp})
         set_tests_properties(tick-tock-timepiece.e2e.${_case} PROPERTIES LABELS e2e TIMEOUT 180)
     endforeach()
 else()

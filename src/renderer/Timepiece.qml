@@ -33,13 +33,32 @@ Item {
     property date now: new Date()
     property bool ownTimer: true
 
-    /// Status glyphs to show (rule 4.12: only what is off, in use or needs
-    /// attention, plus what people chose to always show). PLACEHOLDER: the
-    /// status sources (network, audio, power) come with tick-tock-controls;
-    /// until then Volume is shown as if people chose to always show it.
+    /// Status glyphs that can show (rule 4.12: only what is off, in use or
+    /// needs attention, plus what people chose to always show). PLACEHOLDER:
+    /// the status sources (network, audio, power) come with
+    /// tick-tock-controls; until then only Volume exists, shown while it is in
+    /// alwaysShown.
     property var statusItems: [
         { id: "volume", label: "Volume", glyph: "V" }
     ]
+    /// Icons people chose to always show (Always show in the Tray pie, rule
+    /// 4.15): status glyph ids and tray app ids. PLACEHOLDER default: Volume.
+    property var alwaysShown: ["volume"]
+
+    /// The tray (rule 4.14), from the host: an object with `items` (a list of
+    /// { id, title, icon, status ("Passive", "Active", "NeedsAttention"),
+    /// itemIsMenu }), `menuJson(id)` (the app's own menu as a menu document,
+    /// or "" without one), `activate(id, x, y)` (global coordinates) and
+    /// `menuEvent(id, menuItemId)`. Null: no tray.
+    property var tray: null
+    readonly property var trayItems: tray ? tray.items : []
+    /// Per tray app id: "always", "attention" or "never" (Configure… in the
+    /// Tray pie, rule 4.15); the shell settings list's default is "attention".
+    property var trayVisibility: ({})
+
+    /// The clock face (rule 4.3): minimal, classic, detailed, digital or
+    /// wide-digital. PLACEHOLDER default: classic, the one the plates draw.
+    property string face: "classic"
 
     /// The home pie, as a menu document. PLACEHOLDER: the home pie belongs to
     /// tick-tock-home-search; these are the shell settings list's default
@@ -80,7 +99,43 @@ Item {
             action: { type: "status.open", args: { status: s.id } } })) }
     })
 
-    /// Which of its pies is open: "", "home" or "status".
+    /// The Tray pie (rule 4.15, plate p. 93): seven slices, left to right.
+    /// Move and Clock face are radio groups: one slice showing the current
+    /// choice, its options opening from it (rule 2.27). Always show holds one
+    /// flip slice per icon. PLACEHOLDERS, dimmed in their slots (rule 2.30):
+    /// Size (no sizes are defined), Order (no reordering is designed), and
+    /// Notifications and Configure… (tick-tock-notifications and the tray
+    /// settings window are not built).
+    function placementLabel(name) {
+        const t = name.replace("-", " ")
+        return t.charAt(0).toUpperCase() + t.slice(1)
+    }
+    readonly property var alwaysCandidates: statusItems.map(s => ({ id: s.id, label: s.label }))
+        .concat(trayItems.map(t => ({ id: t.id, label: t.title || t.id })))
+    readonly property string trayPieMenu: JSON.stringify({
+        format: "org.ticktock.menu", version: 2,
+        menu: { id: "tray", label: "Tray", items: [
+            { id: "move", label: "Move", description: placementLabel(controller.defaultPlacement),
+              items: controller.placements().map(p => ({ id: p, label: placementLabel(p),
+                  description: p === controller.defaultPlacement ? "Current" : "",
+                  action: { type: "timepiece.move", args: { placement: p } } })) },
+            { id: "size", label: "Size", enabled: false, action: { type: "timepiece.size", args: {} } },
+            { id: "face", label: "Clock face", description: controller.faceLabel(face),
+              items: controller.faces().map(f => ({ id: f, label: controller.faceLabel(f),
+                  description: f === face ? "Current" : "",
+                  action: { type: "timepiece.face", args: { face: f } } })) },
+            { id: "always", label: "Always show",
+              items: alwaysCandidates.map(c => ({ id: c.id, label: c.label, control: { type: "flip" },
+                  checked: alwaysShown.indexOf(c.id) >= 0,
+                  action: { type: "timepiece.always-show", args: { icon: c.id } } })) },
+            { id: "order", label: "Order", enabled: false, action: { type: "timepiece.order", args: {} } },
+            { id: "notifications", label: "Notifications", enabled: false, action: { type: "timepiece.notifications", args: {} } },
+            { id: "configure", label: "Configure…", enabled: false, action: { type: "timepiece.configure", args: {} } }
+        ] }
+    })
+
+    /// Which of its pies is open: "", "home", "status", "tray" (the Tray
+    /// pie) or "app:<id>" (a tray app's own menu).
     property string openPie: ""
     readonly property alias pie: pie
     readonly property bool pieOpen: pie.open
@@ -89,6 +144,8 @@ Item {
     readonly property rect inputRegion: pie.open ? Qt.rect(0, 0, width, height) : controller.inputRegion
 
     signal activated(string pieName, var path, string actionType, var args)
+    /// A tray app was activated with a click (rule 4.14).
+    signal trayActivated(string id)
 
     /// The recall button (rule 4.7): its count and what clicking it does
     /// belong to tick-tock-notifications. The host feeds `recallCount` (how
@@ -100,6 +157,9 @@ Item {
 
     // PLACEHOLDER sizes; no document sets them.
     readonly property real clockSize: 44
+    /// The wide digital face spells out the time, day and date in a capsule
+    /// (plate p. 85), so its clock is longer along the edge.
+    readonly property real clockLength: face === "wide-digital" && !vertical ? 104 : clockSize
     readonly property real pillThickness: 32
     readonly property real buttonSize: 32
     readonly property real iconSize: 28
@@ -121,7 +181,14 @@ Item {
     // Aligned: [clock][recall][overview][band] from the corner end, mirrored
     // at the right or bottom end. PLACEHOLDER: the core's two buttons sit one
     // each side of the clock when centered (open point).
-    readonly property var icons: statusItems
+    // Status glyphs first, then tray apps; one list split across the bands.
+    readonly property var visibleStatus: statusItems.filter(s => alwaysShown.indexOf(s.id) >= 0)
+        .map(s => ({ kind: "status", id: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false }))
+    readonly property var visibleTray: trayItems.filter(t => controller.trayItemShows(t.status,
+            trayVisibility[t.id] || "attention", alwaysShown.indexOf(t.id) >= 0))
+        .map(t => ({ kind: "tray", id: t.id, label: t.title || t.id, glyph: (t.title || t.id || "?").charAt(0),
+                     icon: t.icon || "", attention: t.status === "NeedsAttention", itemIsMenu: !!t.itemIsMenu }))
+    readonly property var icons: visibleStatus.concat(visibleTray)
     readonly property bool centered: controller.centeredLayout
     readonly property int splitAt: centered ? Math.ceil(icons.length / 2) : 0
     readonly property var beforeIcons: icons.slice(0, splitAt)
@@ -131,10 +198,10 @@ Item {
         const s = centered
             ? [{ name: "before", len: bandLength(beforeIcons.length) },
                { name: "recall", len: buttonSize },
-               { name: "clock", len: clockSize },
+               { name: "clock", len: clockLength },
                { name: "overview", len: buttonSize },
                { name: "after", len: bandLength(afterIcons.length) }]
-            : [{ name: "clock", len: clockSize },
+            : [{ name: "clock", len: clockLength },
                { name: "recall", len: buttonSize },
                { name: "overview", len: buttonSize },
                { name: "after", len: bandLength(afterIcons.length) }]
@@ -144,9 +211,9 @@ Item {
 
     Binding { target: root.controller; property: "extentLength"; value: root.totalLength }
     Binding { target: root.controller; property: "extentThickness"; value: root.clockSize }
-    Binding { target: root.controller; property: "clockLength"; value: root.clockSize }
+    Binding { target: root.controller; property: "clockLength"; value: root.clockLength }
     // Centered, the clock sits in the middle of the edge (rule 4.8).
-    Binding { target: root.controller; property: "clockOffset"; value: root.bandLength(Math.ceil(root.icons.length / 2)) + root.buttonSize + root.clockSize / 2 }
+    Binding { target: root.controller; property: "clockOffset"; value: root.bandLength(Math.ceil(root.icons.length / 2)) + root.buttonSize + root.clockLength / 2 }
     Binding { target: root.controller; property: "pillThickness"; value: root.pillThickness }
     Binding { target: root.controller; property: "screen"; value: Qt.rect(0, 0, root.width, root.height) }
 
@@ -180,39 +247,67 @@ Item {
 
     readonly property rect clockRect: {
         const r = segmentRect("clock", clockSize)
+        // The bead is the clock folded to its round size (rule 4.18).
         return folded ? Qt.rect(controller.clock.x - clockSize / 2, controller.clock.y - clockSize / 2, clockSize, clockSize)
-                      : Qt.rect(r.x, r.y, clockSize, clockSize)
+                      : Qt.rect(r.x, r.y, vertical ? clockSize : clockLength, clockSize)
     }
     readonly property rect beforeBandRect: segmentLength("before") > 0 && shown ? segmentRect("before", pillThickness) : Qt.rect(0, 0, 0, 0)
     readonly property rect afterBandRect: segmentLength("after") > 0 && shown ? segmentRect("after", pillThickness) : Qt.rect(0, 0, 0, 0)
     /// The recall button, where notifications dock (for the host and tick-tock-notifications).
     readonly property rect recallRect: shown ? segmentRect("recall", buttonSize) : Qt.rect(0, 0, 0, 0)
+    function hasStatus(list) { return list.some(i => i.kind === "status") }
     /// The first band holding a status glyph (for tests and the host).
-    readonly property rect statusBandRect: beforeIcons.length > 0 ? beforeBandRect : afterBandRect
+    readonly property rect statusBandRect: hasStatus(beforeIcons) ? beforeBandRect : (hasStatus(afterIcons) ? afterBandRect : Qt.rect(0, 0, 0, 0))
+    /// Where each icon is, by id: { x, y, width, height } (for tests and fans).
+    function iconRect(id) {
+        for (const [list, band] of [[beforeIcons, beforeBandRect], [afterIcons, afterBandRect]]) {
+            const i = list.findIndex(x => x.id === id)
+            if (i >= 0) {
+                return vertical ? Qt.rect(band.x + (band.width - iconSize) / 2, band.y + bandPadding + i * iconSize, iconSize, iconSize)
+                                : Qt.rect(band.x + bandPadding + i * iconSize, band.y + (band.height - iconSize) / 2, iconSize, iconSize)
+            }
+        }
+        return Qt.rect(0, 0, 0, 0)
+    }
     function along(r) { return vertical ? r.y + r.height / 2 : r.x + r.width / 2 }
 
     // Move durations: back home is slower than a dodge (motion studies).
     readonly property int moveMs: controller.reason === "default free" ? returnMs : slideMs
 
-    // ---- Opening fans (rules 4.2, 4.13) -----------------------------------
-    function openFan(kind, held) {
-        const r = kind === "home" ? clockRect : (kind === "status" ? statusBandRect : clockRect)
+    // ---- Opening fans (rules 4.2, 4.13 to 4.15) -----------------------------
+    // kind: "home" (from the clock), "status" (from a status band), "tray"
+    // (the Tray pie, from the clock or a tray band) or "app:<id>" (a tray
+    // app's own menu, from its icon). `from` is the rectangle it radiates from.
+    function openFan(kind, held, from) {
+        const r = from || (kind === "status" ? statusBandRect : clockRect)
+        const fromClock = r === clockRect || (r.x === clockRect.x && r.y === clockRect.y && r.width === clockRect.width)
+        const isApp = kind.startsWith("app:")
+        const json = kind === "home" ? homeMenu
+                   : kind === "status" ? statusMenu
+                   : kind === "tray" ? trayPieMenu
+                   : (tray && isApp ? tray.menuJson(kind.slice(4)) : "")
+        if (!json) {
+            console.info("Timepiece: nothing to open for", kind)
+            return false
+        }
         const f = controller.fanAt(along(r))
-        const json = kind === "home" ? homeMenu : statusMenu
-        // The clock (or the band) takes the hub's place: a dead zone that
-        // covers it, so a click on it opens the fan and leaves it open.
-        const dead = kind === "home"
-            ? clockSize / 2 + (clockSize - pillThickness) / 2 + 2
-            : Math.max(pillThickness, (vertical ? r.height : r.width) / 2) + 4
+        // The clock or band takes the hub's place: a dead zone that covers
+        // it, so a click on it opens the fan and leaves it open (rule 4.2).
+        // A tray app's pie keeps a hub that names the app and its status
+        // (rule 4.14).
+        const hubless = !isApp
+        const dead = isApp ? -1
+                   : fromClock ? clockSize / 2 + (clockSize - pillThickness) / 2 + 2
+                   : Math.max(pillThickness, (vertical ? r.height : r.width) / 2) + 4
         openPie = kind
         controller.held = true
         let ok
         if (typeof pie.summonFanJson === "function") {
             ok = pie.summonFanJson(json, f.x, f.y, f.corner ? PieController.CornerFan : PieController.EdgeFan,
-                                   f.spanStart, true, dead, PieController.NodeChain, kind === "home", held)
+                                   f.spanStart, hubless, dead, PieController.NodeChain, kind === "home", held)
         } else {
-            // FALLBACK while tick-tock-pie-engine's anchored fan is in review:
-            // an edge fan with a hub, placed by the engine's edge rule.
+            // FALLBACK for an engine without the anchored fan: an edge fan
+            // with a hub, placed by the engine's edge rule.
             ok = pie.summonJson(json, f.x, f.y, PieController.NodeChain, kind === "home", held)
         }
         if (!ok) {
@@ -224,11 +319,29 @@ Item {
     }
     function closePie() { if (pie.open) pie.dismiss() }
 
+    // What The Timepiece runs itself; everything is also reported (activated).
+    function runAction(pieName, path, actionType, args, checked) {
+        if (actionType === "timepiece.move") {
+            controller.defaultPlacement = args.placement // rule 4.15: Move
+        } else if (actionType === "timepiece.face") {
+            face = args.face // rule 4.3
+        } else if (actionType === "timepiece.always-show") {
+            const on = checked === undefined ? alwaysShown.indexOf(args.icon) < 0 : checked
+            const rest = alwaysShown.filter(x => x !== args.icon)
+            alwaysShown = on ? rest.concat([args.icon]) : rest
+        } else if (actionType === "tray.menu" && tray) {
+            tray.menuEvent(args.item, parseInt(args.id))
+        }
+        activated(pieName, path, actionType, args)
+    }
+
     PieController {
         id: pie
         screen: Qt.rect(0, 0, root.width, root.height)
         onClosed: { root.openPie = ""; root.controller.held = false }
-        onActivated: (path, actionType, args) => root.activated(root.openPie, path, actionType, args)
+        onActivated: (path, actionType, args) => root.runAction(root.openPie, path, actionType, args)
+        // Flip slices (rule 2.26): Always show in the Tray pie, check items in a tray app's menu.
+        onToggled: (path, checked, binding, actionType, args) => root.runAction(root.openPie, path, actionType, args, checked)
     }
 
     // The fan sits under The Timepiece: the clock and the core cover its base (rule 4.2).
@@ -273,6 +386,7 @@ Item {
                 id: band
                 required property var modelData
                 readonly property rect r: modelData.key === "before" ? root.beforeBandRect : root.afterBandRect
+                readonly property bool holdsStatus: root.hasStatus(modelData.icons)
                 objectName: "band-" + modelData.key
                 visible: modelData.icons.length > 0
                 x: r.x; y: r.y; width: r.width; height: r.height
@@ -280,31 +394,93 @@ Item {
                 Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
                 Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
                 Behavior on opacity { NumberAnimation { duration: root.beadMs } }
+                // The band itself: a status band opens the status pie on a click
+                // or a right-click (rule 4.13); a band of tray icons only opens
+                // the Tray pie on a right-click (rule 4.15).
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    enabled: root.shown
+                    onPressed: (mouse) => {
+                        root.controller.noteActivity()
+                        const r = mapToItem(root, 0, 0, width, height)
+                        if (band.holdsStatus) {
+                            root.openFan("status", mouse.button === Qt.LeftButton, r)
+                        } else if (mouse.button === Qt.RightButton) {
+                            root.openFan("tray", false, r)
+                        } else {
+                            mouse.accepted = false
+                        }
+                    }
+                    onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerMoved(p.x, p.y) } }
+                    onReleased: (mouse) => { if (pie.open && mouse.button === Qt.LeftButton) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerReleased(p.x, p.y) } }
+                }
                 Grid {
                     anchors.centerIn: parent
                     columns: root.vertical ? 1 : band.modelData.icons.length
                     Repeater {
                         model: band.modelData.icons
                         delegate: Item {
+                            id: icon
                             required property var modelData
+                            objectName: "icon-" + modelData.id
                             width: root.iconSize; height: root.iconSize
+                            Image {
+                                id: image
+                                anchors.centerIn: parent
+                                width: 20; height: 20
+                                sourceSize: Qt.size(20, 20)
+                                // The host provides "image://icon/<name>" (the icon theme).
+                                source: icon.modelData.icon ? "image://icon/" + icon.modelData.icon : ""
+                                visible: status === Image.Ready
+                            }
                             Text {
                                 anchors.centerIn: parent
-                                text: parent.modelData.glyph
+                                visible: !image.visible
+                                text: icon.modelData.glyph
                                 color: palette.windowText
                                 font.pixelSize: 14
                             }
+                            // A tray app asking for attention: its icon with an amber dot (rule 4.12).
+                            Rectangle {
+                                visible: icon.modelData.attention
+                                width: 7; height: 7; radius: 3.5
+                                anchors.right: parent.right; anchors.top: parent.top
+                                anchors.margins: 2
+                                color: root.amber
+                            }
+                            // Tray apps (rule 4.14): a click activates the app; a
+                            // right-click opens its own menu as a fan from the icon.
+                            MouseArea {
+                                id: iconArea
+                                anchors.fill: parent
+                                enabled: icon.modelData.kind === "tray" && root.shown
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onPressed: (mouse) => {
+                                    root.controller.noteActivity()
+                                    const r = mapToItem(root, 0, 0, width, height)
+                                    if (mouse.button === Qt.RightButton || icon.modelData.itemIsMenu) {
+                                        root.openFan("app:" + icon.modelData.id, mouse.button === Qt.RightButton, r)
+                                    } else if (root.tray) {
+                                        const g = mapToGlobal(mouse.x, mouse.y)
+                                        root.tray.activate(icon.modelData.id, Math.round(g.x), Math.round(g.y))
+                                        root.trayActivated(icon.modelData.id)
+                                    }
+                                }
+                                onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerMoved(p.x, p.y) } }
+                                onReleased: (mouse) => { if (pie.open && mouse.button === Qt.RightButton) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerReleased(p.x, p.y) } }
+                            }
+                            // PLACEHOLDER hover look: an amber outline (motion studies, traypie: guess).
+                            Rectangle {
+                                anchors.fill: parent
+                                color: "transparent"
+                                radius: 4
+                                border.color: root.amber
+                                visible: icon.modelData.kind === "tray" && iconArea.containsMouse
+                            }
                         }
                     }
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    enabled: root.shown
-                    // Clicking the status band, or right-clicking it, opens the status pie (rule 4.13).
-                    onPressed: (mouse) => { root.controller.noteActivity(); root.openFan("status", mouse.button === Qt.LeftButton) }
-                    onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerMoved(p.x, p.y) } }
-                    onReleased: (mouse) => { if (pie.open && mouse.button === Qt.LeftButton) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerReleased(p.x, p.y) } }
                 }
             }
         }
@@ -356,8 +532,8 @@ Item {
             }
         }
 
-        // The clock: the pie button (rules 4.1, 4.6). PLACEHOLDER face: two
-        // hands (the default face is not named yet, shell settings list).
+        // The clock: the pie button (rules 4.1, 4.6), in the chosen face
+        // (rule 4.3). Folded into the bead it is the round clock alone.
         Item {
             id: clock
             objectName: "clock"
@@ -368,7 +544,7 @@ Item {
                 return lv.slices[pie.aimedIndex].center
             }
             x: root.clockRect.x; y: root.clockRect.y
-            width: root.clockSize; height: root.clockSize
+            width: root.clockRect.width; height: root.clockSize
             Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
             Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
             // The bead stays faint until hovered (rule 4.18). PLACEHOLDER opacity.
@@ -376,33 +552,16 @@ Item {
                    : root.presence === "bead" ? (beadHover.hovered ? 1 : 0.4) : 1
             Behavior on opacity { NumberAnimation { duration: root.beadMs } }
 
-            Rectangle {
+            ClockFace {
                 anchors.fill: parent
-                radius: width / 2
-                color: palette.base
-                border.color: clockArea.containsMouse ? palette.highlight : palette.mid
-                border.width: clockArea.containsMouse ? 2 : 1
-            }
-            // Hour hand: hidden while the amber hand aims (plate p. 84).
-            Rectangle {
-                width: 3; height: root.clockSize * 0.26
-                x: parent.width / 2 - width / 2; y: parent.height / 2 - height
-                color: palette.text
-                opacity: clock.aiming ? 0 : 1
-                Behavior on opacity { NumberAnimation { duration: root.handMs / 2 } }
-                transform: Rotation { origin.x: 1.5; origin.y: root.clockSize * 0.26; angle: (root.now.getHours() % 12) * 30 + root.now.getMinutes() * 0.5 }
-            }
-            // The amber minute hand is the pie's aim hand (rule 4.1).
-            Rectangle {
-                objectName: "minuteHand"
-                width: 2; height: root.clockSize * 0.38
-                x: parent.width / 2 - width / 2; y: parent.height / 2 - height
-                color: root.amber
-                transform: Rotation {
-                    origin.x: 1; origin.y: root.clockSize * 0.38
-                    angle: clock.aiming ? clock.aimAngle : root.now.getMinutes() * 6
-                    Behavior on angle { RotationAnimation { duration: root.handMs; direction: RotationAnimation.Shortest } }
-                }
+                face: root.folded ? "minimal" : root.face
+                now: root.now
+                aiming: clock.aiming
+                aimAngle: clock.aimAngle
+                pressed: root.openPie === "home"
+                hovered: clockArea.containsMouse
+                amber: root.amber
+                handMs: root.handMs
             }
 
             HoverHandler { id: beadHover; enabled: root.presence === "bead" }
@@ -421,8 +580,7 @@ Item {
                     if (mouse.button === Qt.LeftButton) {
                         root.openFan("home", true) // rule 4.2: press, drag and release chooses
                     } else {
-                        // PLACEHOLDER: the Tray pie (rule 4.15) is not built yet.
-                        console.info("Timepiece: the Tray pie is not built yet")
+                        root.openFan("tray", false) // rule 4.15: right-click the clock
                     }
                 }
                 onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerMoved(p.x, p.y) } }
@@ -507,7 +665,8 @@ Item {
         triggeredOnStart: true
         onTriggered: {
             root.now = new Date()
-            interval = 60000 - (Date.now() % 60000) + 20 // the next minute
+            // The next minute, or the next second for the detailed face's second hand.
+            interval = root.face === "detailed" ? 1000 - (Date.now() % 1000) + 5 : 60000 - (Date.now() % 60000) + 20
         }
     }
 }

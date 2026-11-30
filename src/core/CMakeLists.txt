@@ -5,6 +5,7 @@ add_library(tick_tock_timepiece_core STATIC
     version.cpp
     placement.cpp
     outofway.cpp
+    tray.cpp
 )
 add_library(TickTock::TimepieceCore ALIAS tick_tock_timepiece_core)
 set_target_properties(tick_tock_timepiece_core PROPERTIES
@@ -23,6 +24,7 @@ install(FILES
     ticktock_timepiece.h
     placement.h
     outofway.h
+    tray.h
     "${CMAKE_CURRENT_BINARY_DIR}/ticktock_timepiece_version.h"
     DESTINATION "${KDE_INSTALL_INCLUDEDIR}/TickTock/Timepiece"
 )
