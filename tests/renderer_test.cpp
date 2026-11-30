@@ -225,6 +225,15 @@ private Q_SLOTS:
         QCOMPARE(slices.size(), 8);
         QCOMPARE(slices.first().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Wi-Fi"));
         QCOMPARE(slices.last().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Tray apps"));
+        // Icon first (rule 1.13): every status slice has one; the label stays
+        // its name. PLACEHOLDER Breeze names.
+        QStringList icons;
+        for (const QVariant &v : slices) {
+            icons << v.toMap().value(QStringLiteral("icon")).toString();
+        }
+        QVERIFY2(!icons.contains(QString()), qPrintable(icons.join(u'|')));
+        QCOMPARE(icons.at(0), QStringLiteral("network-wireless"));
+        QCOMPARE(icons.at(7), QStringLiteral("view-more-symbolic"));
         // A fan facing into the screen, apex on the band.
         QCOMPARE(level.value(QStringLiteral("form")).toInt(), 1); // EdgeFan
         QCOMPARE(level.value(QStringLiteral("spanStart")).toDouble(), 270.0);
