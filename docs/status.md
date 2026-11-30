@@ -261,7 +261,7 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
   - e2e `show`: with no tick-tock-home, the placeholder opens here.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 17/17; Plasma 6.6.7 LTS: 16/16; no Plasma installed: 4/4.
 
-## Wi-Fi and Bluetooth as flip slices with lists, and the Tray apps list: built, in review
+## Wi-Fi and Bluetooth as flip slices with lists, and the Tray apps list: merged (tick-tock-timepiece#12)
 
 Maintainer decision 31 (see the decision log).
 
@@ -284,9 +284,26 @@ Maintainer decision 31 (see the decision log).
     - Bluetooth: the paired devices, switching on, and connecting a device.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 17/17; Plasma 6.6.7 LTS: 16/16; no Plasma installed: 4/4.
 
+## Meta and press-drag moves The Timepiece: built, in review
+
+Maintainer decision 35, way 2.
+
+- **Meta held with a press-drag** on the clock or a band moves The Timepiece at once, with the same follow, outline and landing as the hold. A plain press still opens the pie, and a plain stroke still chooses.
+- **Meta works.** KWin's own Meta-drag window move does not take a press on a layer surface (checked in the nested KWin, Plasma 6.8.3 and 6.6.7), so Meta is the default.
+  - Alt also works, as a setting: `[Timepiece] MoveModifier=alt` in `ticktock-timepiecerc`, or `--move-modifier alt`.
+- **How it is read:**
+  - The layer surface has no keyboard until one of its pies is open, so it cannot see Meta at the moment of the press. The press opens the pie as usual, which gives the surface the keyboard and the modifiers.
+  - On the first move past the drag distance with the modifier held, the move starts and the pie closes. The pie can show for that moment (PLACEHOLDER, open point 45).
+- **Fake input** gains `keydown` and `keyup`, to hold a key across other input.
+- **D-Bus (tests):** `MoveModifier`.
+- **Tests:**
+  - renderer `modifierDragMovesAtOnce`: with Meta and with Alt it moves at once, with no hold and no pie left open; the other modifier does not move it.
+  - e2e `modifierdrag`, new: Meta held and drag in the nested KWin moves The Timepiece to the top right, with no pie left open and nothing chosen; the same with `--move-modifier alt` and Alt.
+  - The e2e session now stops the app by its process id and waits for its D-Bus name to go (`stop_app`). On Ubuntu's `sh`, `kill $(jobs -p)` left the first app running, so the second case talked to it.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 18/18; Plasma 6.6.7 LTS: 17/17; no Plasma installed: 4/4.
+
 ## Next
 
-- Maintainer decision 35, way 2: Meta and press-drag moves The Timepiece at once (Alt if KWin's own Meta-drag takes the press).
 - Maintainer decision 39: the tray peek on an overlay-layer surface (the in-full-screen exception to rule 4.20).
 - The design answers still open (32, 38, 40 and 41), then build them.
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
@@ -303,7 +320,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
   - Built.
 - **35 to 37, the drag** (maintainer decision, 2026-11-30): both ways are supported.
   1. Press and hold still for 600 ms: the pie closes, and The Timepiece follows the pointer and snaps to the nearest of the ten placements. The same hold is used for touch and pen. Built.
-  2. A modifier plus press-drag moves it at once, while a plain press still opens the pie. The modifier is Meta, or Alt if KWin's own Meta-drag window move takes the press on the layer surface. Next.
+  2. A modifier plus press-drag moves it at once, while a plain press still opens the pie. The modifier is Meta, or Alt if KWin's own Meta-drag window move takes the press on the layer surface. Built: Meta works; Alt is a setting.
   - "Any spot" is the nearest of the ten placements (36).
   - The drag's look and timings stay as the placeholders (37).
 - **42, the home pie from the clock** (integration decision, 2026-11-30): The Timepiece draws the home fan itself, so a press-drag-release stroke from the clock works (rule 4.2). tick-tock-home provides `Menu() -> s` (the home menu as menu format version 2, with stable slice ids, built when called) and `Activate(s path) -> b` (it runs the leaf; false for an unknown or dimmed one).
@@ -358,6 +375,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
 41. **Tray settings wording and window** (PLACEHOLDER): "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "(not running)". Kept apps that are not running are listed by key, since their title is not known.
 43. **Choosing a tray app in the Tray apps list** activates it, as a click on its icon does (rule 4.14). Decision 31 says only that the list opens.
 44. **The Wi-Fi and Bluetooth lists' wording and contents** (PLACEHOLDER): "Connected", the strength in percent, "· password" for a secured network not yet saved, "No networks", "No devices". Hidden networks and unpaired devices (discovery) are left out.
+45. **The pie's moment under a Meta-drag:** the pie the press opens shows until the first move past the drag distance, because the surface learns the modifiers only after it has the keyboard. Taking the keyboard on hover, or KWin passing the modifiers with the press, would avoid it.
 
 ## Interface needs
 

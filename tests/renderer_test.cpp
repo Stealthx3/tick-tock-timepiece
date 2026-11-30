@@ -398,6 +398,44 @@ private Q_SLOTS:
         QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("left-top"));
     }
 
+    // Maintainer decision 35, way 2: the move modifier with a press-drag
+    // moves The Timepiece at once; a plain press still opens the pie, and a
+    // plain stroke still chooses.
+    void modifierDragMovesAtOnce()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        m_view->setProperty("holdMs", 5000); // no hold: only the modifier moves it
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const QPoint c = m_view->property("clockRect").toRectF().center().toPoint();
+        for (const Qt::KeyboardModifier mod : {Qt::MetaModifier, Qt::AltModifier}) {
+            m_view->setProperty("moveModifier", int(mod));
+            m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+            const QPoint from = m_view->property("clockRect").toRectF().center().toPoint();
+            QTest::mousePress(w, Qt::LeftButton, mod, from);
+            QPoint p = from;
+            for (int i = 1; i <= 10; ++i) {
+                p = from + (QPoint(1200, 200) - from) * i / 10;
+                QTest::mouseEvent(QTest::MouseMove, w, Qt::NoButton, mod, p);
+            }
+            QCOMPARE(m_view->property("dragging").toString(), QStringLiteral("timepiece"));
+            QVERIFY(!pie->property("open").toBool());
+            QTest::mouseRelease(w, Qt::LeftButton, mod, p);
+            QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("right-top"));
+        }
+        // The other modifier does not move it.
+        m_view->setProperty("moveModifier", int(Qt::MetaModifier));
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+        const QPoint from = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mousePress(w, Qt::LeftButton, Qt::AltModifier, from);
+        QTest::mouseEvent(QTest::MouseMove, w, Qt::NoButton, Qt::AltModifier, from + QPoint(0, -120));
+        QCOMPARE(m_view->property("dragging").toString(), QString());
+        QTest::mouseRelease(w, Qt::LeftButton, Qt::AltModifier, from + QPoint(0, -120));
+        QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("bottom-center"));
+        Q_UNUSED(c)
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+    }
+
     // Rule 4.18: click, hold and drag moves the bead to any edge; a click
     // still opens it.
     void dragTheBead()

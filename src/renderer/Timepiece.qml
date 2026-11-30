@@ -572,8 +572,13 @@ Item {
         dragAt = p
         if (kind === "timepiece") holdTimer.restart()
     }
-    /// The pointer moved while pressed; true while something is dragged.
-    function pressMoved(p) {
+    /// Maintainer decision 35, way 2: this modifier with a press-drag moves
+    /// The Timepiece at once, while a plain press still opens the pie. Meta,
+    /// or Alt where KWin's own Meta-drag takes the press (the host decides).
+    property int moveModifier: Qt.MetaModifier
+    /// The pointer moved while pressed (with the keyboard modifiers held);
+    /// true while something is dragged.
+    function pressMoved(p, modifiers) {
         if (!pressing) return false
         dragAt = p
         if (dragging === "" && Math.hypot(p.x - pressAt.x, p.y - pressAt.y) > Qt.styleHints.startDragDistance) {
@@ -581,15 +586,20 @@ Item {
             if (pressKind === "bead") {
                 carrying = true
                 dragging = "bead"
+            } else if (pressKind === "timepiece" && ((modifiers || 0) & moveModifier)) {
+                // The surface learns the modifiers only once it has the
+                // keyboard, which the press's pie gives it; so the modifier is
+                // read on the first move, and the pie that opened closes.
+                startMove(true)
             }
         }
         return dragging !== ""
     }
-    function startMove() {
+    function startMove(fromPress) {
         if (!pressing || dragging !== "") return
         closePie()
         controller.held = true // hold still while it is carried
-        pressAt = dragAt
+        if (!fromPress) pressAt = dragAt // after a hold, it follows from here
         carrying = true
         dragging = "timepiece"
     }
@@ -736,7 +746,7 @@ Item {
                     }
                     onPositionChanged: (mouse) => {
                         const p = mapToItem(root, mouse.x, mouse.y)
-                        if (!root.pressMoved(p) && pie.open) controls.pointerMoved(p.x, p.y)
+                        if (!root.pressMoved(p, mouse.modifiers) && pie.open) controls.pointerMoved(p.x, p.y)
                     }
                     onReleased: (mouse) => {
                         const p = mapToItem(root, mouse.x, mouse.y)
@@ -918,7 +928,7 @@ Item {
                 }
                 onPositionChanged: (mouse) => {
                     const p = mapToItem(root, mouse.x, mouse.y)
-                    if (!root.pressMoved(p) && pie.open) controls.pointerMoved(p.x, p.y)
+                    if (!root.pressMoved(p, mouse.modifiers) && pie.open) controls.pointerMoved(p.x, p.y)
                 }
                 onReleased: (mouse) => {
                     const p = mapToItem(root, mouse.x, mouse.y)

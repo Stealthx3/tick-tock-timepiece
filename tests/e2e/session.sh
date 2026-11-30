@@ -65,7 +65,8 @@ window() { # title [--player]
 start_app() {
     QML_IMPORT_PATH="$TT_QMLPATH" QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="org.ticktock.timepiece.host.debug=true" \
         WAYLAND_DEBUG="${TT_WAYLAND_DEBUG:-0}" \
-        TICKTOCK_TIMEPIECE_COMMIT_STATE=1 "$TT_APP" --motion 0 "$@" >"$h/app.log" 2>&1 &
+        TICKTOCK_TIMEPIECE_COMMIT_STATE=1 "$TT_APP" --motion 0 "$@" >>"$h/app.log" 2>&1 &
+    app_pid=$!
     i=0
     while [ "$i" -lt 50 ]; do
         dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
@@ -73,6 +74,14 @@ start_app() {
         sleep 0.2; i=$((i + 1))
     done
     sleep 1
+}
+stop_app() { # stops the app start_app started, and waits until its name is gone
+    kill "$app_pid" 2>/dev/null
+    i=0
+    while [ "$i" -lt 50 ] && dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
+        string:org.ticktock.Timepiece 2>/dev/null | grep -q 'boolean true'; do
+        sleep 0.1; i=$((i + 1))
+    done
 }
 clear_spot() { # moves a window to the top of the screen, out of the way
     win "$1" "w.setMaximize(false, false); w.fullScreen = false; w.frameGeometry = {x: $2, y: 40, width: 400, height: 300};"
@@ -346,6 +355,31 @@ traypie)
     check settings-open "boolean true" "$(prop TraySettingsOpen)"
     check pie-closed "boolean false" "$(prop PieOpen)"
     checkmatch settings-is-a-window "*Tray settings*" "$(prop Windows)"
+    ;;
+modifierdrag)
+    # Decision 35, way 2: the modifier with a press-drag moves The Timepiece
+    # at once. Meta is the default: KWin's own Meta-drag window move does not
+    # take a press on a layer surface (checked here, Plasma 6.8 and 6.6).
+    # Alt, the fallback setting, works too.
+    for mod in meta alt; do
+        key=125; [ "$mod" = alt ] && key=56
+        start_app --move-modifier "$mod"
+        clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+        steps=""
+        i=1
+        while [ "$i" -le 12 ]; do
+            steps="$steps move $((x + (1200 - x) * i / 12)) $((y + (200 - y) * i / 12)) sleep 30"
+            i=$((i + 1))
+        done
+        "$TT_FAKE" move "$x" "$y" sleep 150 keydown "$key" sleep 100 down left sleep 150 $steps sleep 200 up left sleep 100 keyup "$key" sleep 600
+        info "$mod-drag: default $(prop DefaultPlacement), placement $(prop Placement), pie $(prop PieOpen), chosen '$(prop LastActivated)'"
+        check "$mod-drag-moves" right-top "$(prop DefaultPlacement)"
+        check "$mod-drag-no-pie" "boolean false" "$(prop PieOpen)"
+        check "$mod-drag-chose-nothing" "" "$(prop LastActivated)"
+        call Snapshot "string:$h/modifierdrag-$mod.png"
+        stop_app
+        rm -f "$XDG_CONFIG_HOME/ticktock-timepiecerc"
+    done
     ;;
 drag)
     start_app

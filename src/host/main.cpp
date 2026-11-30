@@ -151,6 +151,8 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString PowerProfile READ powerProfile)
     /// The last home pie was opened by tick-tock-home (rule 4.2), not here.
     Q_PROPERTY(bool HomeExternal READ homeExternal)
+    /// "meta" or "alt": what moves The Timepiece with a press-drag.
+    Q_PROPERTY(QString MoveModifier READ moveModifierName)
     /// The time the clock shows, "HH:mm" (tests).
     Q_PROPERTY(QString ClockTime READ clockTime)
     /// The tray settings window is showing (Configure…, rule 4.15).
@@ -285,6 +287,10 @@ public:
     bool homeExternal() const
     {
         return m_root->property("homeExternal").toBool();
+    }
+    QString moveModifierName() const
+    {
+        return m_root->property("moveModifier").toInt() == int(Qt::AltModifier) ? u"alt"_s : u"meta"_s;
     }
     QString clockTime() const
     {
@@ -611,7 +617,9 @@ int main(int argc, char **argv)
     QCommandLineOption placement(u"placement"_s, u"Default placement, for example bottom-center (rule 4.8); otherwise the saved one."_s, u"name"_s);
     QCommandLineOption rebead(u"rebead-ms"_s, u"How long an opened bead waits before folding back (tests)."_s, u"ms"_s);
     QCommandLineOption motion(u"motion"_s, u"Effects speed: 1 is the default half-speed look, 0 no animation."_s, u"scale"_s, u"1"_s);
-    parser.addOptions({placement, rebead, motion});
+    QCommandLineOption moveModifier(u"move-modifier"_s,
+                                    u"The modifier that moves The Timepiece with a press-drag (maintainer decision 35): meta or alt."_s, u"key"_s);
+    parser.addOptions({placement, rebead, motion, moveModifier});
     parser.process(app);
 
     QQmlApplicationEngine engine;
@@ -651,6 +659,12 @@ int main(int argc, char **argv)
         controller->setProperty("rebeadDelay", parser.value(rebead).toInt());
     }
     timepiece->setProperty("motionScale", parser.value(motion).toDouble());
+    // Decision 35, way 2: Meta, unless KWin's own Meta-drag takes the press
+    // (docs/status.md records which one works); then Alt.
+    {
+        const QString key = parser.isSet(moveModifier) ? parser.value(moveModifier) : settings().readEntry("MoveModifier", u"meta"_s);
+        timepiece->setProperty("moveModifier", int(key == u"alt"_s ? Qt::AltModifier : Qt::MetaModifier));
+    }
 
     QScreen *screen = QGuiApplication::primaryScreen();
     window->setScreen(screen);
