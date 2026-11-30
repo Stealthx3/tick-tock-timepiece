@@ -12,6 +12,8 @@
 //   down B | up B   button B: left, right, or a number (evdev BTN_*)
 //   click B         down and up
 //   key K           press and release evdev key K (125 = left Meta)
+//   keydown K       hold key K across other input (125 = left Meta, 56 = left Alt)
+//   keyup K         let go of it
 //   sleep MS
 
 #include "wayland-fake-input-client-protocol.h"
@@ -104,6 +106,16 @@ int main(int argc, char **argv)
             wl_display_roundtrip(display);
             pause_ms(30);
             org_kde_kwin_fake_input_keyboard_key(fake, key, WL_KEYBOARD_KEY_STATE_RELEASED);
+            i += 1;
+        } else if ((strcmp(cmd, "keydown") == 0 || strcmp(cmd, "keyup") == 0) && i + 1 < argc) {
+            /* A key held across other input, such as a modifier during a drag. */
+            if (fakeVersion < 4) {
+                fprintf(stderr, "ticktock-fake-input: keys need fake-input version 4\n");
+                return 1;
+            }
+            const uint32_t key = (uint32_t)strtoul(argv[i + 1], NULL, 0);
+            org_kde_kwin_fake_input_keyboard_key(fake, key, strcmp(cmd, "keydown") == 0 ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
+            wl_display_roundtrip(display);
             i += 1;
         } else if (strcmp(cmd, "sleep") == 0 && i + 1 < argc) {
             wl_display_roundtrip(display);
