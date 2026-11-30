@@ -10,7 +10,8 @@
 // the clock bulging past the pills; a raised core pill with pointed ends
 // holding the recall and overview buttons; dark outer bands with a tapered
 // end and the clock's ticks, running on under the core to the clock. Colours
-// are Ember's as the plates draw them. Sizes, curves and glyphs are still
+// are the active theme's (tick-tock-themes' ThemePalette), and its look draws
+// the pies (ActiveTheme.look). Sizes, curves and glyphs are still
 // PLACEHOLDERS (docs/status.md, open point 13): the look belongs to
 // tick-tock-themes (rule 4.9). The amber of the minute hand is rule 4.1's aim
 // hand; its shade is a placeholder.
@@ -23,6 +24,7 @@
 
 import QtQuick
 import QtQuick.Shapes
+import org.ticktock.themes
 import org.ticktock.pieengine
 import org.ticktock.controls
 import org.ticktock.input
@@ -425,16 +427,13 @@ Item {
     readonly property int sliverMs: 400 * motionScale
     readonly property int handMs: 400 * motionScale
 
-    // Ember (plates pp. 92, 103), until tick-tock-themes exposes the theme.
-    QtObject {
-        id: ember
-        readonly property color band: "#0e1118" // the outer bands
-        readonly property color core: "#1f232b" // the core pill, raised above them
-        readonly property color rim: Qt.rgba(1, 1, 1, 0.14) // the pills' hairline edge
-        readonly property color tick: Qt.rgba(1, 1, 1, 0.28) // the bands' clock ticks
-        readonly property color mid: "#5a6170"
-        readonly property color windowText: "#e8eaf0"
-    }
+    // The active theme's colours (tick-tock-themes' ThemePalette, Ember
+    // until the shell's Theme setting exists). Not `id: palette`: every Item
+    // has a `palette` property of its own, which would win inside it.
+    ThemePalette { id: themePalette }
+    // The pills: the bands are the theme's surface (window), the core pill its
+    // fill (button), raised above them; rims and ticks are its text, faint.
+    function withAlpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
     readonly property color amber: "#f2a516" // PLACEHOLDER shade (rule 4.1: the amber aim hand)
     /// The attention dot's amber (artbook 5.13, plate p. 103; final). The
     /// themes thread will expose it; kept here until then.
@@ -832,6 +831,7 @@ Item {
         anchors.fill: parent
         controller: pie
         motionScale: root.motionScale
+        look: ActiveTheme.look // the active theme draws the pies (tick-tock-themes)
         z: 0
     }
 
@@ -901,8 +901,8 @@ Item {
                             readonly property real w: bandPill.width
                             readonly property real t: bandPill.height
                             readonly property real k: Math.min(bandPill.taper, w)
-                            fillColor: ember.band
-                            strokeColor: ember.rim
+                            fillColor: themePalette.window
+                            strokeColor: root.withAlpha(themePalette.text, 0.14)
                             strokeWidth: 1
                             startX: 0; startY: 0.5
                             PathLine { x: bandPath.w - bandPath.k; y: 0.5 }
@@ -926,7 +926,7 @@ Item {
                             height: major ? 6 : 3
                             x: 3 + index * 6
                             y: body.ticksBelow ? bandPill.height - height - 2 : 2
-                            color: ember.tick
+                            color: root.withAlpha(themePalette.text, 0.28)
                         }
                     }
                 }
@@ -956,8 +956,8 @@ Item {
                     readonly property real c: corePill.height * 0.22
                     readonly property real w: corePill.width
                     readonly property real t: corePill.height
-                    fillColor: ember.core
-                    strokeColor: ember.rim
+                    fillColor: themePalette.button
+                    strokeColor: root.withAlpha(themePalette.text, 0.14)
                     strokeWidth: 1
                     startX: corePath.c; startY: 0.5
                     PathLine { x: corePath.w - corePath.c; y: 0.5 }
@@ -1048,7 +1048,7 @@ Item {
                                 anchors.centerIn: parent
                                 visible: !image.visible
                                 text: icon.modelData.glyph
-                                color: icon.modelData.live ? "#0e1118" : ember.windowText
+                                color: icon.modelData.live ? "#0e1118" : themePalette.windowText
                                 font.pixelSize: 14
                             }
                             // A tray app asking for attention: its icon with an amber dot (rule 4.12).
@@ -1128,7 +1128,7 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     text: coreButton.isRecall ? (root.recallCount > 0 ? root.recallCount : "R") : "O"
-                    color: coreButton.isRecall && root.recallCount > 0 ? root.amber : ember.windowText
+                    color: coreButton.isRecall && root.recallCount > 0 ? root.amber : themePalette.windowText
                     font.pixelSize: 13
                     font.bold: coreButton.isRecall && root.recallCount > 0
                 }
@@ -1228,7 +1228,7 @@ Item {
             readonly property bool on: root.presence === "sliver" && !root.controller.revealed
             x: root.fp.x; y: root.fp.y; width: root.fp.width; height: root.fp.height
             visible: on
-            color: ember.mid
+            color: themePalette.mid
             Rectangle {
                 color: root.amber
                 readonly property real at: root.vertical ? root.controller.clock.y - root.fp.y : root.controller.clock.x - root.fp.x

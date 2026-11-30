@@ -8,12 +8,14 @@
 // face keeps the amber hand or pointer that aims the pie (rule 4.1); while it
 // aims, the hour hand hides (plate p. 84).
 //
-// The colours are Ember's, as the plates draw The Timepiece (pp. 92, 103):
-// a dark face, light hands and ticks. PLACEHOLDER LOOK otherwise: plain
-// shapes; the faces' drawing belongs to tick-tock-themes (rule 4.9).
+// The colours are the active theme's (tick-tock-themes' ThemePalette; Ember
+// draws a dark face, light hands and ticks, plates pp. 92, 103). PLACEHOLDER
+// LOOK otherwise: plain shapes; the faces' drawing belongs to tick-tock-themes
+// (rule 4.9).
 
 import QtQuick
 import QtQuick.Shapes
+import org.ticktock.themes
 
 Item {
     id: faceRoot
@@ -34,23 +36,16 @@ Item {
     function two(n) { return n < 10 ? "0" + n : "" + n }
     readonly property string timeText: two(now.getHours()) + ":" + two(now.getMinutes())
 
-    // Ember (plates pp. 92, 103), until tick-tock-themes exposes the theme.
-    QtObject {
-        id: ember
-        readonly property color base: "#0f1218" // the face
-        readonly property color raised: "#1f232b" // the face while pressed
-        readonly property color mid: "#5a6170" // ticks and the rim
-        readonly property color highlight: "#FFB23F" // the rim while hovered
-        readonly property color text: "#e8eaf0"
-        readonly property color placeholderText: "#8a909c"
-    }
+    // The active theme's colours (tick-tock-themes' ThemePalette).
+    // The face is the theme's hub colour (base), pressed its fill (button).
+    ThemePalette { id: themePalette }
 
     // The face's plate: a disc, or a capsule for the wide digital faceRoot.
     Rectangle {
         anchors.fill: parent
         radius: height / 2
-        color: faceRoot.pressed ? ember.raised : ember.base
-        border.color: faceRoot.hovered ? ember.highlight : ember.mid
+        color: faceRoot.pressed ? themePalette.button : themePalette.base
+        border.color: faceRoot.hovered ? themePalette.highlight : themePalette.mid
         border.width: faceRoot.hovered ? 2 : 1
     }
 
@@ -64,7 +59,7 @@ Item {
             height: major ? faceRoot.size * 0.1 : faceRoot.size * 0.05
             x: faceRoot.width / 2 - width / 2
             y: faceRoot.height / 2 - faceRoot.size / 2 + 2
-            color: ember.mid
+            color: themePalette.mid
             transform: Rotation {
                 origin.x: width / 2
                 origin.y: faceRoot.size / 2 - 2
@@ -80,7 +75,7 @@ Item {
             readonly property real a: (modelData % 12) * 30 * Math.PI / 180
             text: modelData
             font.pixelSize: Math.max(6, faceRoot.size * 0.16)
-            color: ember.text
+            color: themePalette.text
             x: faceRoot.width / 2 + Math.sin(a) * faceRoot.size * 0.3 - width / 2
             y: faceRoot.height / 2 - Math.cos(a) * faceRoot.size * 0.3 - height / 2
         }
@@ -89,7 +84,7 @@ Item {
         visible: faceRoot.face === "detailed"
         text: faceRoot.now.getDate()
         font.pixelSize: Math.max(6, faceRoot.size * 0.14)
-        color: ember.placeholderText
+        color: themePalette.placeholderText
         anchors.horizontalCenter: parent.horizontalCenter
         y: faceRoot.height * 0.62
     }
@@ -99,7 +94,7 @@ Item {
         visible: faceRoot.analog
         width: 3; height: faceRoot.size * 0.26
         x: faceRoot.width / 2 - width / 2; y: faceRoot.height / 2 - height
-        color: ember.text
+        color: themePalette.text
         opacity: faceRoot.aiming ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: faceRoot.handMs / 2 } }
         transform: Rotation { origin.x: 1.5; origin.y: faceRoot.size * 0.26; angle: faceRoot.hourAngle }
@@ -108,7 +103,7 @@ Item {
         visible: faceRoot.face === "detailed" && !faceRoot.aiming
         width: 1; height: faceRoot.size * 0.4
         x: faceRoot.width / 2; y: faceRoot.height / 2 - height
-        color: ember.highlight
+        color: themePalette.highlight
         transform: Rotation { origin.x: 0.5; origin.y: faceRoot.size * 0.4; angle: faceRoot.now.getSeconds() * 6 }
     }
 
@@ -118,7 +113,7 @@ Item {
         anchors.centerIn: parent
         text: faceRoot.timeText
         font.pixelSize: faceRoot.size * 0.26
-        color: ember.text
+        color: themePalette.text
     }
     Shape {
         anchors.fill: parent
@@ -146,13 +141,13 @@ Item {
         Text {
             text: faceRoot.timeText
             font.pixelSize: faceRoot.height * 0.34
-            color: ember.text
+            color: themePalette.text
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
             text: Qt.formatDate(faceRoot.now, "ddd d MMM")
             font.pixelSize: faceRoot.height * 0.24
-            color: ember.placeholderText
+            color: themePalette.placeholderText
             anchors.verticalCenter: parent.verticalCenter
         }
     }

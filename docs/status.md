@@ -535,6 +535,17 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - **What the plates leave out** is in open point 13.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4.
 
+## The active theme from tick-tock-themes: built, in review
+
+- **The pies are drawn by the active theme's look** (`PieView { look: ActiveTheme.look }`, tick-tock-themes#7). Ember's look, not the desktop's blue highlight, which the maintainer saw.
+- **The colours come from `ThemePalette`** (`id: themePalette`; not `palette`, which every Item has as a property of its own):
+  - the bands are the theme's surface (`window`), the core pill its fill (`button`), and rims and ticks its text, faint;
+  - the clock face is the theme's hub colour (`base`), its ticks `mid`, and its hover rim `highlight`;
+  - the tray settings window takes the same roles. Its own `palette.*` assignments for the controls stay.
+- **Build:** `org.ticktock.themes` is a dependency of the QML module. The renderer and e2e tests need it, at `TICKTOCK_THEMES_QML_DIR` or the `TickTockThemesQml` target.
+- **Lab note:** tick-tock-themes main does not configure without Qt Multimedia (reported; built here with `-DTICKTOCK_THEMES_SOUND=OFF`).
+- **Results in the lab (2026-11-30)**, with tick-tock-themes main (d5683d0): Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4. The snapshots show the pills as before and the status pie in Ember's look.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).

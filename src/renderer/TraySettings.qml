@@ -24,6 +24,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import org.ticktock.themes
 
 Pane {
     id: settings
@@ -32,12 +33,14 @@ Pane {
     required property var timepiece
 
     // Plate p. 98's colours (Ember).
-    readonly property color amber: "#FFB23F"
-    readonly property color panel: "#171a21"
-    readonly property color raised: "#1f232b"
-    readonly property color line: Qt.rgba(1, 1, 1, 0.10)
-    readonly property color ink: "#e8eaf0"
-    readonly property color dim: Qt.rgba(232 / 255, 234 / 255, 240 / 255, 0.55)
+    // The active theme's colours (tick-tock-themes' ThemePalette).
+    ThemePalette { id: themePalette }
+    readonly property color amber: themePalette.highlight
+    readonly property color panel: themePalette.window
+    readonly property color raised: themePalette.button
+    readonly property color line: Qt.rgba(themePalette.text.r, themePalette.text.g, themePalette.text.b, 0.10)
+    readonly property color ink: themePalette.text
+    readonly property color dim: themePalette.placeholderText
 
     padding: 0
     background: Rectangle { color: settings.panel }
