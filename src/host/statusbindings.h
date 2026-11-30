@@ -138,6 +138,39 @@ private:
     bool m_holding = false;
 };
 
+class NetworkStatus;
+class BluetoothStatus;
+
+/// `wifi`: Wi-Fi switched on (NetworkManager), for the Wi-Fi flip slice
+/// (maintainer decision 31, 2026-11-30). Unavailable without a Wi-Fi device.
+class WifiBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    explicit WifiBinding(NetworkStatus *network, QObject *parent = nullptr);
+
+protected:
+    void switchSource(bool on) override;
+
+private:
+    NetworkStatus *m_network;
+};
+
+/// `bluetooth`: an adapter powered (BlueZ), for the Bluetooth flip slice
+/// (maintainer decision 31). Unavailable without an adapter.
+class BluetoothBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    explicit BluetoothBinding(BluetoothStatus *bluetooth, QObject *parent = nullptr);
+
+protected:
+    void switchSource(bool on) override;
+
+private:
+    BluetoothStatus *m_bluetooth;
+};
+
 /// What Battery opens (rule 4.13: power profiles, never power actions):
 /// PowerDevil's power profiles (org.kde.Solid.PowerManagement.Actions.
 /// PowerProfile, which drives power-profiles-daemon), and the battery's

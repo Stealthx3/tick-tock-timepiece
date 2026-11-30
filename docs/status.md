@@ -176,7 +176,7 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
   - **Wi-Fi:** the network's name, "Not connected", or "Off".
   - **Bluetooth:** the connected device's name, "2 connected", "On", or "Off".
   - **Tray apps:** "None", "1 app" or "3 apps".
-  - Choosing any of these three is still only reported (open point 31).
+  - Choosing any of these three was only reported here; decision 31 settled it (see the decision log).
 - **Glyphs (rule 4.12):**
   - Volume, while muted;
   - Network, while offline;
@@ -235,7 +235,7 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
   - e2e `traypie`: Configure… opens a real window named "Tray settings" in the nested KWin.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 16/16; Plasma 6.6.7 LTS: 15/15; no Plasma installed: 4/4.
 
-## The time from Plasma's clock: built, in review
+## The time from Plasma's clock: merged (tick-tock-timepiece#10)
 
 - The host drives the clock's time from Plasma's own clock, `org.kde.plasma.clock` `Clock`, the one the digital clock uses. It ships with plasma-workspace (Plasma 6.6 and 6.8 alike).
   - It ticks on the minute, and on the second while the detailed face shows its second hand (`trackSeconds`).
@@ -245,7 +245,7 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
 - **Tests:** e2e `show` checks that the clock shows the session's time, to the minute.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 16/16; Plasma 6.6.7 LTS: 15/15; no Plasma installed: 4/4.
 
-## The home pie from tick-tock-home, behind a feature check: built, in review
+## The home pie from tick-tock-home, behind a feature check: merged (tick-tock-timepiece#11)
 
 - **HomeLink (host, `homelink.h`):** asks tick-tock-home for the clock's home pie through `org.ticktock.Home` `/Home` `SummonAnchored(x, y, anchor, screen)`, the call proposed to tick-tock-home-search. tick-tock-home then opens its own home pie as the anchored, hubless fan at the clock and runs what is chosen.
   - x and y are the fan's apex in global coordinates.
@@ -261,13 +261,56 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
   - e2e `show`: with no tick-tock-home, the placeholder opens here.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 17/17; Plasma 6.6.7 LTS: 16/16; no Plasma installed: 4/4.
 
+## Wi-Fi and Bluetooth as flip slices with lists, and the Tray apps list: built, in review
+
+Maintainer decision 31 (see the decision log).
+
+- **Wi-Fi and Bluetooth are flip slices** bound through tick-tock-controls' `ControlHost`:
+  - `wifi`: NetworkManager's `WirelessEnabled`, unavailable without a Wi-Fi device;
+  - `bluetooth`: every BlueZ adapter's `Powered`, unavailable without an adapter;
+  - host `WifiBinding` and `BluetoothBinding` in `statusbindings.h`.
+  - A click or a stroke flips them (rule 2.26), and their slices keep the live value.
+- **Holding still on either slice for 600 ms** (the drag's hold) opens its list in the status pie's place, without flipping it.
+  - **Wi-Fi:** the networks in range, one per name, the connected one first, then by strength. Hidden networks are left out. A new scan is asked for each time.
+    - Choosing a network activates its saved connection.
+    - A network with no saved connection is added and activated; NetworkManager asks for its password through the session's secret agent.
+  - **Bluetooth:** the paired devices by name. Choosing one connects it, or disconnects it if it is connected.
+  - The hold is The Timepiece's own: menu format version 2 has no "flip with a list" (interface needs).
+- **Tray apps** opens a list of every tray app, hidden ones included. Choosing one activates it, as a click on its icon does (open point 43). More than eight open as the A to Z reel (rule 2.15).
+- **Tests:**
+  - renderer `statusFlipsAndLists`: Wi-Fi flips off and the pie stays open; holding Bluetooth opens the paired devices without flipping it, and choosing Mouse toggles it; holding Wi-Fi lists Home before Cafe, and choosing Cafe connects; Tray apps lists a hidden app, and choosing it activates it.
+  - host `status-sources`, against the stand-ins:
+    - Wi-Fi: networks, one per name, the connected one first, saved and secured marked; a scan is requested; a saved network is activated and a new one is added on its strongest access point; Wi-Fi is switched off.
+    - Bluetooth: the paired devices, switching on, and connecting a device.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 17/17; Plasma 6.6.7 LTS: 16/16; no Plasma installed: 4/4.
+
 ## Next
 
-- The design answers for open points 31, 32 and 35, then build them.
-- The in-full-screen exception to rule 4.20: a tray app set to show in full screen peeks over full-screen apps while the rest of The Timepiece stays behind (open point 39).
+- Maintainer decision 35, way 2: Meta and press-drag moves The Timepiece at once (Alt if KWin's own Meta-drag takes the press).
+- Maintainer decision 39: the tray peek on an overlay-layer surface (the in-full-screen exception to rule 4.20).
+- The design answers still open (32, 38, 40 and 41), then build them.
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
-- When tick-tock-home-search merges `SummonAnchored`: check the call against it end to end, and remove the placeholder home menu.
+- When tick-tock-home lands `Menu()` and `Activate(path)` (decision 42): draw its home menu at the clock and activate through it; keep `SummonAnchored` and then the placeholder as fallbacks. Check both end to end.
 - Route an open pie's input through tick-tock-input's `PieInputArea`.
+
+## Decision log
+
+Decisions on former open points (numbers kept), cited "maintainer decision, 2026-11-30" until the artbook carries them.
+
+- **31, the status pie** (maintainer decision, 2026-11-30):
+  - Wi-Fi and Bluetooth are flip slices: choosing one toggles it on or off, and holding it open shows a list of networks or devices to pick from, through tick-tock-controls' flip slice and `ControlHost`.
+  - Tray apps opens a list of every tray app, hidden ones included.
+  - Built.
+- **35 to 37, the drag** (maintainer decision, 2026-11-30): both ways are supported.
+  1. Press and hold still for 600 ms: the pie closes, and The Timepiece follows the pointer and snaps to the nearest of the ten placements. The same hold is used for touch and pen. Built.
+  2. A modifier plus press-drag moves it at once, while a plain press still opens the pie. The modifier is Meta, or Alt if KWin's own Meta-drag window move takes the press on the layer surface. Next.
+  - "Any spot" is the nearest of the ten placements (36).
+  - The drag's look and timings stay as the placeholders (37).
+- **42, the home pie from the clock** (integration decision, 2026-11-30): The Timepiece draws the home fan itself, so a press-drag-release stroke from the clock works (rule 4.2). tick-tock-home provides `Menu() -> s` (the home menu as menu format version 2, with stable slice ids, built when called) and `Activate(s path) -> b` (it runs the leaf; false for an unknown or dimmed one).
+  - Use them when tick-tock-home has them.
+  - Fall back to `SummonAnchored` when only that exists, and to the placeholder home menu when neither does.
+  - Next, when tick-tock-home lands them.
+- **39, the tray peek** (maintainer decision, 2026-11-30): only that tray icon appears, at its usual spot in the band, on an overlay-layer surface above the full-screen app. It fades after the attention ends. Next.
 
 ## Open points
 
@@ -307,24 +350,21 @@ Questions the design documents do not answer; each has a marked placeholder in c
 28. **Do not disturb is stored in tick-tock-notifications' settings file**, which both programs write. A D-Bus change signal from tick-tock-notifications would be the alternative (interface needs).
 29. **The wheel and keys on an open control** are routed by Timepiece.qml directly (one tick a notch, wheel up raises; Up and Right raise). They move to tick-tock-input's `PieInputArea` with the pointer (see Next).
 30. **Move as a reel:** ten placements are more than eight, so Move opens as the A to Z reel (rule 2.15), not as a radio ring (rule 2.27). Plate p. 93 does not show Move open.
-31. **What choosing Wi-Fi, Bluetooth or Tray apps does** in the status pie. The artbook, the case study and the decision log list these slices and say they show live values, but not what choosing them does. For example: Wi-Fi as a flip slice or a list of networks; Bluetooth as a flip slice or a list of devices; Tray apps as a list of every tray app, hidden ones included. To be routed to the artbook owner. Until then, choosing one is only reported (`status.open`), as before.
 32. **Which status glyphs exist, and their order** (rule 4.12 names muted, offline, low battery, microphone and VPN). Built: Volume, Network, VPN, Battery, in that order. **The microphone in use** is not built. It needs PipeWire's capture streams; WirePlumber, or tick-tock-controls' PipeWire code, would be the place. Not covered: whether Bluetooth off or Wi-Fi off while on Ethernet should count as "off" (taken as no), and a slice-level glyph per connection type.
 33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
 34. **Wording** of the live values (PLACEHOLDER, English): "Not connected", "Off", "On", "N connected", "N apps", "None".
-35. **How a drag of The Timepiece starts.** A press on the clock opens the home pie at once (rule 4.2), and a press on the status band opens the status pie. So a move starts after holding still for 600 ms (the motion studies' Home hold, a guess); the pie closes then. Not covered: touch and pen (the same hold is assumed), dragging from a tray icon or the core buttons, and a keyboard move.
-36. **"Any spot" is read as the nearest of the ten placements** (rule 4.8), not a free position.
-37. **The drag's look** (PLACEHOLDER): the whole Timepiece follows the pointer without turning; an outline of the target placement. On release it glides there in the move time (600 ms; returning home 1280 ms), and the bead takes the same time to settle (the motion studies guess 160 ms, doubled to 320). Turning to a side edge is a jump.
 38. **Where a dropped bead opens:** at its spot, along its edge, laid out as for the placement on that edge nearest to it.
-39. **How a tray app peeks over a full-screen app** (rule 4.20's exception): which part shows (the icon alone, or a band with it), where (its spot in the band, or a corner), and on which layer. A layer-shell surface on the top layer sits under full-screen windows in KWin, so this needs the overlay layer, or a second surface for the peeking icon.
 40. **"Per screen" and "on a schedule"** in the tray settings: The Timepiece is on one screen (open point 15), and no schedule format is designed. Shown dimmed.
 41. **Tray settings wording and window** (PLACEHOLDER): "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "(not running)". Kept apps that are not running are listed by key, since their title is not known.
-42. **A press-drag-release stroke from the clock into tick-tock-home's pie** (rule 4.2: "press, drag and release chooses"). On Wayland the pressed pointer stays with The Timepiece's surface until release, so the stroke cannot continue into a pie that another program's surface draws. A click that opens the pie and a second click work. Fixing it needs tick-tock-home to take the stroke over (for example, The Timepiece forwarding pointer motion and release), or the home pie to be drawn by The Timepiece from a menu tick-tock-home provides. For tick-tock-home-search and the integration session.
+43. **Choosing a tray app in the Tray apps list** activates it, as a click on its icon does (rule 4.14). Decision 31 says only that the list opens.
+44. **The Wi-Fi and Bluetooth lists' wording and contents** (PLACEHOLDER): "Connected", the strength in percent, "· password" for a secured network not yet saved, "No networks", "No devices". Hidden networks and unpaired devices (discovery) are left out.
 
 ## Interface needs
 
 - **tick-tock-pie-engine:** the anchored, hubless fan. Proposed in [tick-tock-pie-engine#3](https://github.com/Stealthx3/tick-tock-pie-engine/pull/3). It adds no menu-format change.
-- **tick-tock-home-search:** the home pie's menu (a menu document, or a way to open the home pie anchored at the clock), and running what is chosen in it. Until then a placeholder menu with the shell settings list's eight default slices is used, and choices are only logged. Agreed (through the integration session): `org.ticktock.Home` `SummonAnchored(x, y, anchor, screen)`, so tick-tock-home opens the home pie as the clock's fan itself. The Timepiece already calls it when offered (HomeLink). Also open point 42: a held stroke from the clock cannot continue into tick-tock-home's surface.
+- **tick-tock-home-search:** the home pie's menu (a menu document, or a way to open the home pie anchored at the clock), and running what is chosen in it. Until then a placeholder menu with the shell settings list's eight default slices is used, and choices are only logged. Agreed (through the integration session): `org.ticktock.Home` `SummonAnchored(x, y, anchor, screen)`, so tick-tock-home opens the home pie as the clock's fan itself. The Timepiece already calls it when offered (HomeLink). Decision 42 adds `Menu()` and `Activate(path)`, so The Timepiece draws the home fan itself; `SummonAnchored` stays as the fallback.
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
+- **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged. The microphone-in-use glyph (open point 32) could use its PipeWire code, or a binding of its own.
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.

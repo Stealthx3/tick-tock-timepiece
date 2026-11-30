@@ -687,13 +687,15 @@ int main(int argc, char **argv)
         }
     }
     bindings << new DoNotDisturbBinding(&app) << new NightLightBinding(&app);
-    timepiece->setProperty("bindings", QVariant::fromValue(bindings));
     PowerStatus power;
     timepiece->setProperty("power", QVariant::fromValue<QObject *>(&power));
     NetworkStatus network;
     timepiece->setProperty("network", QVariant::fromValue<QObject *>(&network));
     BluetoothStatus bluetooth;
     timepiece->setProperty("bluetooth", QVariant::fromValue<QObject *>(&bluetooth));
+    // Wi-Fi and Bluetooth are flip slices (maintainer decision 31).
+    bindings << new WifiBinding(&network, &app) << new BluetoothBinding(&bluetooth, &app);
+    timepiece->setProperty("bindings", QVariant::fromValue(bindings));
 
     TimepieceHost host(window, &media, &watcher, &tray);
 

@@ -141,8 +141,8 @@ Item {
     /// their sources and pies exist. Live values are read when the pie opens
     /// (open point).
     readonly property var statusSlices: [
-        { id: "wifi", label: "Wi-Fi" },
-        { id: "bluetooth", label: "Bluetooth" },
+        { id: "wifi", label: "Wi-Fi", flip: "wifi", list: true },
+        { id: "bluetooth", label: "Bluetooth", flip: "bluetooth", list: true },
         { id: "brightness", label: "Brightness", dial: "screen-brightness" },
         { id: "volume", label: "Volume", dial: "output-volume" },
         { id: "dnd", label: "Do not disturb", flip: "do-not-disturb" },
@@ -178,8 +178,7 @@ Item {
         return "…"
     }
     function statusSlice(s) {
-        // PLACEHOLDER (open point): choosing Wi-Fi, Bluetooth or Tray apps is
-        // not designed; it is only reported (status.open).
+        // Without its source, a slice only reports that it was chosen.
         const placeholder = { id: s.id, label: s.label, description: liveValue(s.id),
                               action: { type: "status.open", args: { status: s.id } } }
         if (s.dial) {
@@ -191,9 +190,21 @@ Item {
         if (s.flip) {
             const b = bindingFor(s.flip)
             if (!b) return placeholder
-            return { id: s.id, label: s.label, control: { type: "flip", binding: s.flip },
-                     checked: b.available && b.value >= b.maximum, enabled: b.available,
-                     action: { type: "status.flip", args: { status: s.id } } }
+            const flip = { id: s.id, label: s.label, control: { type: "flip", binding: s.flip },
+                           checked: b.available && b.value >= b.maximum, enabled: b.available,
+                           action: { type: "status.flip", args: { status: s.id } } }
+            // Wi-Fi and Bluetooth: choosing flips; holding opens the list of
+            // networks or devices (maintainer decision 31, listHold).
+            if (s.list) flip.description = liveValue(s.id)
+            return flip
+        }
+        if (s.id === "trayapps" && trayItems.length > 0) {
+            // Every tray app, hidden ones included (maintainer decision 31);
+            // choosing one activates it, as a click on its icon does.
+            return { id: s.id, label: s.label, description: liveValue(s.id),
+                     items: trayItems.map(t => ({ id: "tray-" + trayItems.indexOf(t), label: t.title || t.id,
+                         icon: t.icon || "", description: t.status === "NeedsAttention" ? "Needs attention" : "",
+                         action: { type: "tray.activate", args: { item: t.id } } })) }
         }
         if (s.id === "battery" && power && power.profiles.length > 0) {
             const charge = power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : ""
@@ -207,6 +218,58 @@ Item {
         }
         return placeholder
     }
+    /// The list a hold on Wi-Fi or Bluetooth opens in the status pie's place
+    /// (maintainer decision 31): networks in range, or paired devices.
+    /// Choosing one connects to it (a connected device: disconnects).
+    /// PLACEHOLDER wording.
+    function listMenuJson(which) {
+        let items = []
+        let label = ""
+        if (which === "wifi" && network) {
+            label = "Wi-Fi"
+            items = network.networks().map((n, i) => ({ id: "n" + i, label: n.ssid,
+                description: n.active ? "Connected" : n.strength + "%" + (n.secured && !n.known ? " · password" : ""),
+                action: { type: "wifi.connect", args: { ssid: n.ssid } } }))
+        } else if (which === "bluetooth" && bluetooth) {
+            label = "Bluetooth"
+            items = bluetooth.devices.map((d, i) => ({ id: "d" + i, label: d.name,
+                description: d.connected ? "Connected" : "",
+                action: { type: "bluetooth.device", args: { path: d.path } } }))
+        }
+        if (items.length === 0) {
+            items = [{ id: "none", label: which === "wifi" ? "No networks" : "No devices", enabled: false,
+                       action: { type: "status.none", args: {} } }]
+        }
+        return JSON.stringify({ format: "org.ticktock.menu", version: 2, menu: { id: which, label: label, items: items } })
+    }
+
+    // Holding still on the Wi-Fi or Bluetooth slice opens its list (decision
+    // 31); a click or a stroke still flips it. TEMPORARY: The Timepiece
+    // detects the hold itself (the same 600 ms as the drag). The menu format
+    // change "a flip slice may carry items, which open on hold" is accepted
+    // in principle (integration, 2026-11-30) and on tick-tock-pie-engine's
+    // follow-up list (docs/status.md, interface needs). When the engine ships
+    // it, put the lists in the flip slices' items and remove listHold.
+    property string listHoldSlice: ""
+    property bool listHoldFired: false
+    property point listHoldAt
+    Timer {
+        id: listHold
+        interval: root.holdMs
+        onTriggered: {
+            root.listHoldFired = true
+            const which = root.listHoldSlice
+            pie.dismiss()
+            root.openFan("list:" + which, false, root.statusBandRect)
+        }
+    }
+    function aimedSliceId() {
+        const levels = pie.levels
+        if (levels.length === 0 || pie.aimedIndex < 0) return ""
+        const slices = levels[levels.length - 1].slices
+        return pie.aimedIndex < slices.length ? slices[pie.aimedIndex].id : ""
+    }
+
     function statusMenuJson() {
         return JSON.stringify({
             format: "org.ticktock.menu", version: 2,
@@ -427,6 +490,7 @@ Item {
         const json = kind === "home" ? homeMenu
                    : kind === "status" ? statusMenuJson()
                    : kind === "tray" ? trayPieMenu
+                   : kind.startsWith("list:") ? listMenuJson(kind.slice(5))
                    : (tray && isApp ? tray.menuJson(kind.slice(4)) : "")
         if (!json) {
             console.info("Timepiece: nothing to open for", kind)
@@ -465,10 +529,11 @@ Item {
     // The Timepiece: press and hold still on the clock or a band, then drag;
     // the clock follows the pointer, and on release it goes to the nearest
     // placement, which becomes the default (rule 4.15, like Move).
-    // PLACEHOLDER (open point): the documents do not say how a drag starts
-    // when a press on the clock already opens the home pie (rule 4.2); the
-    // hold is the motion studies' Home hold, 600 ms (a guess), and the pie
-    // that opened on the press closes when the move starts.
+    // Maintainer decision 35 (2026-11-30): a press on the clock opens the
+    // home pie (rule 4.2), so a move starts after holding still for 600 ms,
+    // the same for touch and pen; the pie that opened on the press closes
+    // when the move starts. (Way 2, a modifier and press-drag, is next.)
+    // The look and timings stay placeholders (decision 37).
     // The bead: click, hold and drag (rule 4.18): pressed and moved past the
     // drag distance it follows the pointer, and on release it settles onto
     // the nearest edge there. A click without a drag still opens it.
@@ -564,6 +629,15 @@ Item {
             alwaysShown = on ? rest.concat([args.icon]) : rest
         } else if (actionType === "timepiece.configure") {
             configureRequested() // rule 4.15: Configure…
+        } else if (actionType === "wifi.connect" && network) {
+            network.connectTo(args.ssid)
+        } else if (actionType === "bluetooth.device" && bluetooth) {
+            bluetooth.toggleDevice(args.path)
+        } else if (actionType === "tray.activate" && tray) {
+            const r = iconRect(args.item)
+            const g = mapToGlobal(r.x + r.width / 2, r.y + r.height / 2)
+            tray.activate(args.item, Math.round(g.x), Math.round(g.y))
+            trayActivated(args.item)
         } else if (actionType === "timepiece.power-profile" && power) {
             power.setProfile(args.profile) // rule 4.13: Battery's power profiles
         } else if (actionType === "tray.menu" && tray) {
@@ -928,7 +1002,11 @@ Item {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         function onTimepiece(x, y, r) { return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height }
-        onPositionChanged: (mouse) => controls.pointerMoved(mouse.x, mouse.y)
+        onPositionChanged: (mouse) => {
+            if (listHold.running && Math.hypot(mouse.x - root.listHoldAt.x, mouse.y - root.listHoldAt.y) > Qt.styleHints.startDragDistance)
+                listHold.stop() // moving: a stroke, not a hold
+            controls.pointerMoved(mouse.x, mouse.y)
+        }
         onPressed: (mouse) => {
             if (mouse.button === Qt.RightButton) { controls.back(); return }
             // PLACEHOLDER (open point): a click on the clock or the band whose
@@ -944,8 +1022,19 @@ Item {
                 return
             }
             controls.pointerPressed(mouse.x, mouse.y)
+            root.listHoldFired = false
+            const aimed = root.openPie === "status" && pie.levels.length === 1 && !controls.controlActive ? root.aimedSliceId() : ""
+            if (aimed === "wifi" || aimed === "bluetooth") {
+                root.listHoldSlice = aimed
+                root.listHoldAt = Qt.point(mouse.x, mouse.y)
+                listHold.restart()
+            }
         }
-        onReleased: (mouse) => { if (mouse.button === Qt.LeftButton && pie.open) controls.pointerReleased(mouse.x, mouse.y) }
+        onReleased: (mouse) => {
+            listHold.stop()
+            if (root.listHoldFired) { root.listHoldFired = false; return } // the hold opened the list
+            if (mouse.button === Qt.LeftButton && pie.open) controls.pointerReleased(mouse.x, mouse.y)
+        }
         // The wheel turns an open control, one tick a notch (tick-tock-controls'
         // open point 2), up raising. PLACEHOLDER until PieInputArea routes it.
         onWheel: (wheel) => {
