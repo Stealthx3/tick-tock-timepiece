@@ -95,14 +95,19 @@ Item {
     /// BlueZ, from the host: `available`, `powered`, `connected` (device
     /// names). Null: Bluetooth shows "…".
     property var bluetooth: null
-    /// tick-tock-home, from the host: `available` and `summon(x, y, anchor)`
-    /// (the fan's apex in this item's coordinates, and the edge or corner it
-    /// rests on), with a `summonFailed()` signal. While available, the clock
-    /// asks it for the home pie, which it opens and runs itself (rule 4.2);
-    /// otherwise, or when asking fails, the placeholder home menu opens here.
+    /// tick-tock-home, from the host (homelink.h; integration decision 42):
+    /// `menuAvailable`, `menu()` (its home menu document) and
+    /// `activate(path)`; `available` and `summon(x, y, anchor)` (the fan's apex
+    /// in this item's coordinates, and the direction it opens), with a
+    /// `summonFailed()` signal. The clock's home pie is, in this order: home's
+    /// menu drawn here (so a stroke works) and run there; home's own pie
+    /// (summon); the placeholder home menu here.
     property var home: null
     /// The home pie was last opened by tick-tock-home (for tests and the host).
     property bool homeExternal: false
+    /// Where the open home pie's menu came from: "tick-tock-home" (drawn here,
+    /// run there) or "placeholder".
+    property string homeSource: "placeholder"
     Connections {
         target: root.home
         ignoreUnknownSignals: true
@@ -505,21 +510,27 @@ Item {
     function openFan(kind, held, from, here) {
         const r = from || (kind === "status" ? statusBandRect : clockRect)
         const fromClock = r === clockRect || (r.x === clockRect.x && r.y === clockRect.y && r.width === clockRect.width)
-        if (kind === "home" && !here && home && home.available) {
-            // tick-tock-home opens the anchored, hubless fan at the clock and
-            // runs what is chosen. The anchor: the edge, or in a corner the
-            // corner (PLACEHOLDER names until the interface is merged).
+        // 1. tick-tock-home's menu, drawn here (decision 42).
+        let homeJson = ""
+        if (kind === "home" && !here && home && home.menuAvailable) homeJson = home.menu()
+        if (kind === "home") homeSource = homeJson ? "tick-tock-home" : "placeholder"
+        // 2. tick-tock-home's own pie, anchored at the clock. The anchor is
+        // the direction the fan opens: away from the edge, or on the
+        // diagonal away from the corner.
+        if (kind === "home" && !here && !homeJson && home && home.available) {
             const h = controller.fanAt(along(r))
-            const anchor = h.corner ? (h.y > height / 2 ? "bottom" : "top") + "-" + (h.x > width / 2 ? "right" : "left")
-                                    : controller.edge
+            const away = { top: "bottom", bottom: "top", left: "right", right: "left" }
+            const anchor = h.corner ? (h.y > height / 2 ? "top" : "bottom") + "-" + (h.x > width / 2 ? "left" : "right")
+                                    : away[controller.edge]
             if (home.summon(h.x, h.y, anchor)) {
                 homeExternal = true
                 return true
             }
         }
         if (kind === "home") homeExternal = false
+        // 3. The placeholder home menu.
         const isApp = kind.startsWith("app:")
-        const json = kind === "home" ? homeMenu
+        const json = kind === "home" ? (homeJson || homeMenu)
                    : kind === "status" ? statusMenuJson()
                    : kind === "tray" ? trayPieMenu
                    : kind.startsWith("list:") ? listMenuJson(kind.slice(5))
@@ -661,6 +672,11 @@ Item {
 
     // What The Timepiece runs itself; everything is also reported (activated).
     function runAction(pieName, path, actionType, args, checked) {
+        if (pieName === "home" && homeSource === "tick-tock-home" && home) {
+            home.activate(path.join("/")) // tick-tock-home runs its own leaves
+            activated(pieName, path, actionType, args)
+            return
+        }
         if (actionType === "timepiece.move") {
             controller.defaultPlacement = args.placement // rule 4.15: Move
         } else if (actionType === "timepiece.face") {

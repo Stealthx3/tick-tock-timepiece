@@ -34,6 +34,9 @@
 # TICKTOCK_KWIN_LOGGING=<rules> sets KWin's logging rules (kwin.log).
 set -u
 CASE="$1"; APP="$2"; QMLPATH="$3"; FAKE="$4"; TESTWIN="$5"; E2E="$6"; TRAYAPP="${7:-none}"
+# The home case: tick-tock-home (tick-tock-home-search) and its QML path.
+HOMEAPP="${TICKTOCK_HOME_APP:-}"
+QMLPATH="${TICKTOCK_HOME_QMLPATH:-$QMLPATH}"
 
 if [ -n "${TICKTOCK_TEST_KEEP:-}" ]; then
     home="$TICKTOCK_TEST_KEEP/$CASE"; rm -rf "$home"; mkdir -p "$home"
@@ -43,7 +46,7 @@ fi
 mkdir -p "$home/config" "$home/runtime" "$home/data"
 chmod 700 "$home/runtime"
 
-TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_CASE="$CASE" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_TRAYAPP="$TRAYAPP" \
+TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_CASE="$CASE" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_TRAYAPP="$TRAYAPP" TT_HOMEAPP="$HOMEAPP" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_RUNTIME_DIR="$home/runtime" KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
     QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="${TICKTOCK_KWIN_LOGGING:-}" timeout 150 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$E2E/session.sh" >"$home/kwin.log" 2>&1

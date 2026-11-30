@@ -338,7 +338,8 @@ private Q_SLOTS:
         QTest::mouseClick(w, Qt::LeftButton, {}, clock.toPoint());
         QVERIFY(!pie->property("open").toBool());
         QVERIFY(m_view->property("homeExternal").toBool());
-        QCOMPARE(home->property("last").toString().section(u' ', 1), QStringLiteral("bottom"));
+        // The anchor is the direction the fan opens: up, from the bottom edge.
+        QCOMPARE(home->property("last").toString().section(u' ', 1), QStringLiteral("top"));
         QCOMPARE(home->property("last").toString().section(u',', 0, 0), QString::number(qRound(clock.x())));
 
         // Asking failed: the placeholder home pie opens here instead.
@@ -353,6 +354,73 @@ private Q_SLOTS:
         QTest::mouseClick(w, Qt::LeftButton, {}, clock.toPoint());
         QVERIFY(pie->property("open").toBool());
         pie->metaObject()->invokeMethod(pie, "dismiss");
+        m_view->setProperty("home", QVariant());
+    }
+
+    // Integration decision 42: when tick-tock-home offers Menu and Activate,
+    // The Timepiece draws home's menu as the clock's fan itself (so a stroke
+    // works) and asks home to run the chosen leaf; SummonAnchored is only the
+    // fallback.
+    void homeMenuDrawnHere()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQml
+            QtObject {
+                property bool available: true
+                property bool menuAvailable: true
+                property string summoned
+                property string activated
+                signal summonFailed()
+                function summon(x, y, anchor) { summoned = anchor; return true }
+                function menu() {
+                    return JSON.stringify({ format: "org.ticktock.menu", version: 2, menu: { id: "home", label: "Home", items: [
+                        { id: "apps", label: "Apps", items: [{ id: "app:org.kde.konsole", label: "Konsole", action: { type: "home.app", args: {} } }] },
+                        { id: "windows", label: "Windows", action: { type: "home.windows", args: {} } },
+                        { id: "power", label: "Power", items: [{ id: "lock", label: "Lock", action: { type: "home.power", args: {} } }] }
+                    ] } })
+                }
+                function activate(path) { activated = path }
+            }
+        )", QUrl(QStringLiteral("file:///fakehomemenu.qml")));
+        std::unique_ptr<QObject> home(c.create());
+        QVERIFY2(home, qPrintable(c.errorString()));
+        m_view->setProperty("home", QVariant::fromValue(home.get()));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+
+        // A click: home's menu, as the clock's fan, here.
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mouseClick(w, Qt::LeftButton, {}, clock);
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(m_view->property("homeSource").toString(), QStringLiteral("tick-tock-home"));
+        QCOMPARE(home->property("summoned").toString(), QString()); // not the fallback
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Apps|Windows|Power"));
+        QPoint p = slicePoint(pie, QStringLiteral("Power"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        p = slicePoint(pie, QStringLiteral("Lock"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(home->property("activated").toString(), QStringLiteral("power/lock"));
+        QVERIFY(!pie->property("open").toBool());
+
+        // Rule 4.2: press on the clock, drag to Windows, release: one stroke.
+        QTest::mousePress(w, Qt::LeftButton, {}, clock);
+        QVERIFY(pie->property("open").toBool());
+        p = slicePoint(pie, QStringLiteral("Windows"));
+        for (int i = 1; i <= 8; ++i) {
+            QTest::mouseMove(w, clock + (p - clock) * i / 8);
+        }
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        QCOMPARE(home->property("activated").toString(), QStringLiteral("windows"));
+
+        // Menu() gives nothing: the fallback, tick-tock-home's own pie.
+        home->setProperty("menuAvailable", false);
+        QTest::mouseClick(w, Qt::LeftButton, {}, clock);
+        QCOMPARE(home->property("summoned").toString(), QStringLiteral("top"));
+        QVERIFY(!pie->property("open").toBool());
         m_view->setProperty("home", QVariant());
     }
 
