@@ -147,7 +147,13 @@ Pane {
     /// PLACEHOLDER: the range a new schedule starts with.
     readonly property var newRange: ({ days: [1, 2, 3, 4, 5], from: "09:00", to: "17:00" })
     function scheduleOf(key) { return timepiece.traySchedule[key] !== undefined }
-    function rangesOf(key) { return timepiece.controller.trayScheduleRanges(timepiece.traySchedule[key] || "") }
+    /// The ranges as plain JavaScript objects. On Qt 6.8 the controller's
+    /// QVariantList comes as a sequence whose elements are copies, so an edit
+    /// to ranges[i] would be lost; copied out, they can be changed in place.
+    function rangesOf(key) {
+        return Array.from(timepiece.controller.trayScheduleRanges(timepiece.traySchedule[key] || ""),
+                          r => ({ days: Array.from(r.days), from: r.from, to: r.to }))
+    }
     function setRanges(key, ranges) {
         const m = Object.assign({}, timepiece.traySchedule)
         m[key] = timepiece.controller.trayScheduleText(ranges)
