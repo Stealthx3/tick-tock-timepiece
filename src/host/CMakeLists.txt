@@ -17,14 +17,16 @@ install(TARGETS tick_tock_timepiece_host EXPORT TickTockTimepieceTargets ${KDE_I
 install(FILES ticktock_timepiece_host.h DESTINATION "${KDE_INSTALL_INCLUDEDIR}/TickTock/Timepiece")
 
 # tick-tock-timepiece: The Timepiece on a layer-shell surface (main.cpp). It
-# loads the QML modules org.ticktock.timepiece and org.ticktock.pieengine at
-# run time.
+# loads the QML modules org.ticktock.timepiece, org.ticktock.pieengine and
+# org.ticktock.controls at run time, and org.ticktock.controls.desktop (the
+# volume and brightness bindings) when it is installed.
 add_executable(tick-tock-timepiece
     main.cpp
     mediawatcher.cpp mediawatcher.h
     windowwatcher.cpp windowwatcher.h
     trayhost.cpp trayhost.h
     dbusmenu.cpp dbusmenu.h
+    statusbindings.cpp statusbindings.h
 )
 qt_add_resources(tick-tock-timepiece timepiecehost_qml
     PREFIX "/qt/qml/org/ticktock/timepiecehost"

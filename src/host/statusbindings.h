@@ -1,0 +1,192 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The status pie's live values that tick-tock-controls does not provide
+// (rule 4.13): Do not disturb and Night light as bindings for its flip slices,
+// and the power profiles that Battery opens.
+//
+// A binding is read by name (tick-tock-controls' docs/bindings.md): bindingId,
+// value, minimum, maximum, step, page, unit, label, available, hasToggle,
+// toggled, toggleLabel, the changed() signal, request(double) and
+// requestSwitch(bool). These have no switch: on is the value at its maximum (1).
+
+#pragma once
+
+#include <KConfigWatcher>
+#include <KSharedConfig>
+#include <QObject>
+#include <QStringList>
+
+/// A two-state binding (0 off, 1 on) with the interface ControlHost reads.
+class SwitchBinding : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QString bindingId READ bindingId CONSTANT)
+    Q_PROPERTY(double value READ value NOTIFY changed)
+    Q_PROPERTY(double minimum READ minimum CONSTANT)
+    Q_PROPERTY(double maximum READ maximum CONSTANT)
+    Q_PROPERTY(double step READ maximum CONSTANT)
+    Q_PROPERTY(double page READ maximum CONSTANT)
+    Q_PROPERTY(QString unit READ unit CONSTANT)
+    Q_PROPERTY(QString label READ label CONSTANT)
+    Q_PROPERTY(bool available READ available NOTIFY changed)
+    Q_PROPERTY(bool hasToggle READ hasToggle CONSTANT)
+    Q_PROPERTY(bool toggled READ isOn NOTIFY changed)
+    /// For The Timepiece and tests: on or off.
+    Q_PROPERTY(bool on READ isOn NOTIFY changed)
+
+public:
+    SwitchBinding(const QString &id, const QString &label, QObject *parent = nullptr);
+
+    QString bindingId() const
+    {
+        return m_id;
+    }
+    double value() const
+    {
+        return m_on ? 1 : 0;
+    }
+    double minimum() const
+    {
+        return 0;
+    }
+    double maximum() const
+    {
+        return 1;
+    }
+    QString unit() const
+    {
+        return {};
+    }
+    QString label() const
+    {
+        return m_label;
+    }
+    bool available() const
+    {
+        return m_available;
+    }
+    bool hasToggle() const
+    {
+        return false;
+    }
+    bool isOn() const
+    {
+        return m_on;
+    }
+
+    Q_INVOKABLE void request(double v);
+    Q_INVOKABLE void requestSwitch(bool on);
+
+Q_SIGNALS:
+    void changed();
+
+protected:
+    /// Asks the source to switch; it calls setState() once the source agrees.
+    virtual void switchSource(bool on) = 0;
+    void setState(bool available, bool on);
+
+private:
+    QString m_id;
+    QString m_label;
+    bool m_available = false;
+    bool m_on = false;
+};
+
+/// `do-not-disturb`: tick-tock-notifications' own setting, [General]
+/// DoNotDisturb in tick-tock-notificationsrc, which that program rereads when
+/// it changes (its docs/status.md). Writing the file works whether or not it
+/// is running.
+class DoNotDisturbBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    explicit DoNotDisturbBinding(QObject *parent = nullptr);
+
+protected:
+    void switchSource(bool on) override;
+
+private:
+    void read();
+    KSharedConfig::Ptr m_config;
+    KConfigWatcher::Ptr m_watcher;
+};
+
+/// `night-light`: KWin's night light (org.kde.KWin.NightLight). On is
+/// "enabled and not inhibited"; the flip inhibits it and lifts this process's
+/// inhibition, as Plasma's Night Light applet does. KWin drops an inhibition
+/// when its holder leaves the bus.
+/// PLACEHOLDER (open point): with night light off in System Settings, the
+/// flip shows off and turning it on does nothing.
+class NightLightBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    explicit NightLightBinding(QObject *parent = nullptr);
+
+protected:
+    void switchSource(bool on) override;
+
+private Q_SLOTS:
+    void onPropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
+    void read();
+
+private:
+    bool m_enabled = false;
+    bool m_inhibited = false;
+    uint m_cookie = 0;
+    bool m_holding = false;
+};
+
+/// What Battery opens (rule 4.13: power profiles, never power actions):
+/// PowerDevil's power profiles (org.kde.Solid.PowerManagement.Actions.
+/// PowerProfile, which drives power-profiles-daemon), and the battery's
+/// charge from UPower's display device for the slice's live value.
+class PowerStatus : public QObject
+{
+    Q_OBJECT
+    /// Profile names, as PowerDevil gives them ("power-saver", "balanced",
+    /// "performance"); empty when no profiles are offered.
+    Q_PROPERTY(QStringList profiles READ profiles NOTIFY changed)
+    Q_PROPERTY(QString activeProfile READ activeProfile NOTIFY changed)
+    /// The battery's charge in percent, or -1 with no battery.
+    Q_PROPERTY(int percentage READ percentage NOTIFY changed)
+    Q_PROPERTY(bool charging READ charging NOTIFY changed)
+
+public:
+    explicit PowerStatus(QObject *parent = nullptr);
+
+    QStringList profiles() const
+    {
+        return m_profiles;
+    }
+    QString activeProfile() const
+    {
+        return m_active;
+    }
+    int percentage() const
+    {
+        return m_percentage;
+    }
+    bool charging() const
+    {
+        return m_charging;
+    }
+
+    Q_INVOKABLE void setProfile(const QString &profile);
+
+Q_SIGNALS:
+    void changed();
+
+private Q_SLOTS:
+    void readProfiles();
+    void onProfile(const QString &profile);
+    void onProfileChoices(const QStringList &choices);
+    void readBattery();
+
+private:
+    QStringList m_profiles;
+    QString m_active;
+    int m_percentage = -1;
+    bool m_charging = false;
+};

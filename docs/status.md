@@ -83,7 +83,7 @@ Also passed:
 - Behind real games and borderless fullscreen apps, and on a second monitor (a fullscreen app on another screen must not hide it).
 - A real login session, where KWin checks `X-KDE-Wayland-Interfaces` (no `KWIN_WAYLAND_NO_PERMISSION_CHECKS`).
 
-## Tray app pies, the Tray pie and the faces: built, in review
+## Tray app pies, the Tray pie and the faces: merged (tick-tock-timepiece#3)
 
 Branch `tray-and-faces`. Needs tick-tock-pie-engine with menu format version 2 (flip slices), now on its `main`.
 
@@ -116,9 +116,57 @@ Branch `tray-and-faces`. Needs tick-tock-pie-engine with menu format version 2 (
   - Plasma 6.6 LTS: 8/8. The image has neither Qt private headers nor KF6StatusNotifierItem, so CMake leaves out the e2e cases `show`, `statuspie`, `sliver`, `tray` and `traypie` there.
   - No Plasma installed: 4/4.
 
+## Live status pie controls: built, in review
+
+Rule 4.13's status pie now shows live values and works, through tick-tock-controls' `ControlHost`. It sits between the pointer and keys and the engine's `PieController`. A control opens in the pie's place and runs its own input until a selection or Back. Flip slices stay in step with their bound values.
+
+- **The status pie** is a menu format version 2 document, built each time it opens:
+  - **Volume** and **Brightness** open the dial in the pie's place, bound to `output-volume` (with Mute) and `screen-brightness`. Their slices show the value ("56%", or the switch's label when muted).
+  - **Do not disturb** and **Night light** are flip slices bound to `do-not-disturb` and `night-light`. A click flips the slice and leaves the pie open (rule 2.26).
+  - **Battery** opens the power profiles, marking the current one, and never power actions. Its slice shows the charge.
+  - **Wi-Fi**, **Bluetooth** and **Tray apps** stay placeholders ("…").
+  - A slice whose binding is missing falls back to the placeholder.
+- **The bindings** (host, `statusbindings.h`; any object with tick-tock-controls' binding interface works, read by name):
+  - `output-volume` and `screen-brightness`: tick-tock-controls' `OutputVolume` (PipeWire through WirePlumber) and `ScreenBrightness` (PowerDevil). They are created from `org.ticktock.controls.desktop` when it is installed; otherwise the host logs a warning and their slices are placeholders.
+  - `do-not-disturb`: tick-tock-notifications' own setting, `[General] DoNotDisturb` in `tick-tock-notificationsrc`. It is written with `KConfig::Notify`, and that program already rereads the file when it changes. It works whether or not that program is running.
+  - `night-light`: KWin's `org.kde.KWin.NightLight`. On means enabled and not inhibited. Turning it off inhibits; turning it on lifts this process's inhibition, as Plasma's Night Light applet does.
+  - **Power** (`PowerStatus`): PowerDevil's power profiles (`org.kde.Solid.PowerManagement.Actions.PowerProfile`, over power-profiles-daemon), and the charge from UPower's display device.
+- **Input** goes through `ControlHost`:
+  - the pointer, as before;
+  - the wheel turns an open control, one tick a notch;
+  - on an open control, Up and Down turn it, Page Up and Page Down jump, and Enter keeps the value;
+  - Esc or a right-click is Back.
+- **The dial and reel** are drawn by tick-tock-controls' `ControlLayer`, above The Timepiece.
+- **Long levels become the A to Z reel** (rule 2.15). The Tray pie's Move, with ten placements, now opens as a reel in the pie's place.
+- **Rule 4.12:** Volume's glyph now also shows while it is muted, even when it is not set to always show.
+- **D-Bus (tests):** `ActiveControl`, `StatusValues`, `PowerProfile`, `ReelMarker`; `PieShape` names the forms `reel` and `control`.
+- **Build:**
+  - Timepiece.qml now imports `org.ticktock.controls` at run time, as it does `org.ticktock.pieengine`.
+  - The renderer and e2e tests need both modules: in the same build, or at `TICKTOCK_PIEENGINE_QML_DIR` and the new `TICKTOCK_CONTROLS_QML_DIR`.
+- **Tests:**
+  - renderer `statusPieControls`, with `MemoryBinding`s and a fake power object:
+    - the live values;
+    - flipping Do not disturb and Night light, and a flip following its binding;
+    - Volume opening the dial;
+    - three wheel notches taking it from 50% to 56%;
+    - a right-click bringing the pie back;
+    - Battery's profiles, and choosing Performance;
+    - a muted Volume showing its glyph.
+  - renderer `trayPie`: Move picks Top left on the reel.
+  - e2e `statuspie`:
+    - Do not disturb flips, stays open and is saved for tick-tock-notifications;
+    - Volume opens the dial (form `control`);
+    - Esc brings back the eight statuses, and Esc again closes the pie.
+  - e2e `traypie`: Move opens the reel; Down turns it to Top center; Enter moves The Timepiece there.
+- **Results in the lab (2026-11-30):**
+  - Plasma 6.8.3: 14/14.
+  - Plasma 6.6.7 LTS: 13/13. The rebuilt image has Qt's private headers and KF6StatusNotifierItem, so every e2e case runs there now.
+  - No Plasma installed: 4/4.
+  - tick-tock-controls' host layer does not configure on the Ubuntu image (`qt_add_resources` is unknown in `src/host/demo`), so it was built there without it. With no volume binding there, `statuspie` checks Volume as a placeholder slice.
+
 ## Next
 
-- Live status values and controls in the status pie, through tick-tock-controls' `ControlHost` (merged there): the dial for Volume and Brightness (`output-volume`, `screen-brightness`), flip slices for Do not disturb and Night light, and power profiles for Battery (rule 4.13). Also the status glyphs' sources (rule 4.12).
+- The status glyphs' sources (rule 4.12): network, Bluetooth, battery and the microphone, and Wi-Fi's and Bluetooth's slices in the status pie.
 - Drag to move The Timepiece, and drag the bead to an edge (rules 4.15, 4.18).
 - The tray settings window (Configure…: per-app visibility per screen, schedule and full screen), and the in-full-screen exception to rule 4.20.
 - Wire the recall button (tick-tock-notifications, which will propose it as a pull request) and the overview button (tick-tock-windows).
@@ -157,12 +205,22 @@ Questions the design documents do not answer; each has a marked placeholder in c
 22. **The wide digital face on a side edge** keeps the round clock's length along the edge, and its capsule is wider than the pills there. No plate shows that case.
 23. **A right-click on a tray app's icon reads its menu synchronously** (up to 0.5 s per call) before the fan opens. To make asynchronous if real apps are slow.
 
+24. **The status pie's values are read when it opens.** A value that changes while it is open shows in the dial and in flip slices, but not in a slice's description ("56%") until the pie opens again.
+25. **The dial near the edge:** tick-tock-controls moves it just far enough to stay whole on screen (its open point 11). From the status band it covers The Timepiece's bands while open, drawn over them.
+26. **Night light off in System Settings:** the flip shows off, and turning it on does nothing. Nor does it lift another program's inhibition. Turning night light itself on would mean changing KWin's settings, which is not done here.
+27. **Power profile names** (PLACEHOLDER, English): Power save, Balanced, Performance. Battery's slice shows the charge ("81%", "charging"), or the current profile with no battery. With no profiles offered, it is a placeholder.
+28. **Do not disturb is stored in tick-tock-notifications' settings file**, which both programs write. A D-Bus change signal from tick-tock-notifications would be the alternative (interface needs).
+29. **The wheel and keys on an open control** are routed by Timepiece.qml directly (one tick a notch, wheel up raises; Up and Right raise). They move to tick-tock-input's `PieInputArea` with the pointer (see Next).
+30. **Move as a reel:** ten placements are more than eight, so Move opens as the A to Z reel (rule 2.15), not as a radio ring (rule 2.27). Plate p. 93 does not show Move open.
+
 ## Interface needs
 
 - **tick-tock-pie-engine:** the anchored, hubless fan. Proposed in [tick-tock-pie-engine#3](https://github.com/Stealthx3/tick-tock-pie-engine/pull/3). It adds no menu-format change.
 - **tick-tock-home-search:** the home pie's menu (a menu document, or a way to open the home pie anchored at the clock), and running what is chosen in it. Until then a placeholder menu with the shell settings list's eight default slices is used, and choices are only logged.
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
-- **tick-tock-controls:** the status pie's live values and controls: the dial for Volume and Brightness, flip slices for Do not disturb and Night light, and power profiles for Battery (rule 4.13). Also the status sources (network, audio, power) for the glyphs (rule 4.12).
+- **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged. Still wanted: the status sources (network, Bluetooth, power, microphone) for the glyphs (rule 4.12), wherever the project decides they live.
+- **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
+- **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.
 - **tick-tock-notifications:** the recall button's count and what clicking it does. **tick-tock-windows:** the overview button.
 - **tick-tock-input:** how a component other than the summoned pie routes an open pie's input through `PieInputArea`. Also rule 4.21: home opened without a pointer brings a hidden Timepiece back, so it needs a signal saying the home pie opened without a pointer.
 - **tick-tock-shell (lab):** a render node in the lab guest (the full kernel with `vgem`, or a virtio-gpu device) and `--device /dev/dri` in `in-container.sh`. Then nested KWin composites and the e2e tests no longer need `TICKTOCK_TIMEPIECE_COMMIT_STATE`. The integration build should also start passing `TICKTOCK_PIEENGINE_QML_DIR` (or build the engine first), so this project's renderer and e2e tests run there.

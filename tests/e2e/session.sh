@@ -121,9 +121,37 @@ statuspie)
     # Esc closes it.
     "$TT_FAKE" key 1 sleep 500
     check esc-closes "boolean false" "$(prop PieOpen)"
-    # Volume holds one of the two top slots: just left of straight up.
-    "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 400 move $((x - 12)) $((y - 250)) sleep 200 click left sleep 500
-    checkmatch chose-volume "status:volume:status.open" "$(prop LastActivated)"
+    # Live values (rule 4.13). Do not disturb is a flip slice: a click flips
+    # it, the pie stays open, and tick-tock-notifications' setting follows.
+    "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 500
+    info "status values: $(prop StatusValues)"
+    p=$(ask SlicePoint "string:Do not disturb")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
+    checkmatch dnd-on "*do-not-disturb=1.00*" "$(prop StatusValues)"
+    check flip-stays-open "boolean true" "$(prop PieOpen)"
+    checkmatch dnd-saved "*DoNotDisturb=true*" "$(cat "$XDG_CONFIG_HOME/tick-tock-notificationsrc" 2>/dev/null | tr '\n' ' ')"
+    # Volume holds one of the two top slots and opens the dial in the pie's
+    # place (tick-tock-controls); Esc brings the status pie back.
+    # Without tick-tock-controls' desktop bindings (org.ticktock.controls.desktop
+    # not built), Volume stays a placeholder slice that only reports its choice.
+    p=$(ask SlicePoint "string:Volume")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
+    case "$(prop StatusValues)" in
+    *output-volume*)
+        check volume-opens-the-dial dial "$(prop ActiveControl)"
+        checkmatch dial-in-place "control *" "$(prop PieShape)"
+        call Snapshot "string:$h/statuspie-dial.png"
+        "$TT_FAKE" key 1 sleep 500
+        check back-to-the-status-pie "" "$(prop ActiveControl)"
+        check eight-again "Wi-Fi|Bluetooth|Brightness|Volume|Do not disturb|Night light|Battery|Tray apps" "$(prop Slices)"
+        "$TT_FAKE" key 1 sleep 500
+        check esc-closes-again "boolean false" "$(prop PieOpen)"
+        ;;
+    *)
+        info "no output-volume binding: Volume is a placeholder"
+        checkmatch chose-volume "status:volume:status.open" "$(prop LastActivated)"
+        ;;
+    esac
     ;;
 dodge)
     window Alpha; window Beta
@@ -284,9 +312,15 @@ traypie)
     "$TT_FAKE" move "$x" "$y" sleep 150 click right sleep 600
     p=$(ask SlicePoint "string:Move")
     "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
-    info "placements: $(prop Slices) $(prop PieShape)"
-    p=$(ask SlicePoint "string:Top center")
-    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
+    # Ten placements open as the A to Z reel (rule 2.15): Down turns it a
+    # name toward Z, Enter picks the name at the marker.
+    check placements-reel reel "$(prop ActiveControl)"
+    i=0
+    while [ "$i" -lt 12 ] && [ "$(prop ReelMarker)" != "Top center" ]; do
+        "$TT_FAKE" key 108 sleep 300; i=$((i + 1))
+    done
+    check reel-at-top-center "Top center" "$(prop ReelMarker)"
+    "$TT_FAKE" key 28 sleep 600
     check moved-default top-center "$(prop DefaultPlacement)"
     waitprop Placement top-center
     check moved top-center "$(prop Placement)"
