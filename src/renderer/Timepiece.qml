@@ -21,6 +21,7 @@
 import QtQuick
 import org.ticktock.pieengine
 import org.ticktock.controls
+import org.ticktock.input
 
 Item {
     id: root
@@ -1048,28 +1049,37 @@ Item {
         z: 1.5
     }
 
-    // While a pie is open, the whole surface takes the pointer and hands it to
-    // the engine. PLACEHOLDER: pointer input goes straight to the engine's
-    // pointer intents until it is routed through tick-tock-input's
-    // PieInputArea (the matrix rows).
-    MouseArea {
-        id: catcher
+    // While a pie is open, tick-tock-input's PieInputArea takes every input
+    // over the whole surface (pointer, touch, pen, keys, the wheel) through
+    // the matrix rows, and drives the pie, or a control open in its place,
+    // through ControlHost (rule 1.11). A press that opened a fan from the
+    // clock or a band stays with that clock or band until it is released,
+    // which forwards it the same way (rule 4.2's stroke).
+    PieInputArea {
+        id: input
+        objectName: "pieInput"
         anchors.fill: parent
         z: 2
         enabled: pie.open
-        hoverEnabled: true
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        visible: pie.open
+        controller: controls
+    }
+    onPieOpenChanged: if (pieOpen) input.forceActiveFocus()
+    onActiveFocusChanged: if (activeFocus && pieOpen) input.forceActiveFocus()
+
+    // The Timepiece's own rules over the input layer; every other press falls
+    // through to it (accepted false), and so do hover, keys and the wheel.
+    MouseArea {
+        id: catcher
+        anchors.fill: parent
+        z: 2.1
+        enabled: pie.open
+        acceptedButtons: Qt.LeftButton
         function onTimepiece(x, y, r) { return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height }
-        onPositionChanged: (mouse) => {
-            if (listHold.running && Math.hypot(mouse.x - root.listHoldAt.x, mouse.y - root.listHoldAt.y) > Qt.styleHints.startDragDistance)
-                listHold.stop() // moving: a stroke, not a hold
-            controls.pointerMoved(mouse.x, mouse.y)
-        }
         onPressed: (mouse) => {
-            if (mouse.button === Qt.RightButton) { controls.back(); return }
-            // PLACEHOLDER (open point): a click on the clock or the band whose
-            // pie is open closes it, like a Start button; a click on the other
-            // one switches to its pie.
+            // PLACEHOLDER (open point 11): a click on the clock or the band
+            // whose pie is open closes it, like a Start button; a click on
+            // the other one switches to its pie.
             const onClock = onTimepiece(mouse.x, mouse.y, root.clockRect)
             const onBand = onTimepiece(mouse.x, mouse.y, root.statusBandRect)
             if (onClock || onBand) {
@@ -1079,7 +1089,9 @@ Item {
                 if (!same) root.openFan(kind, true)
                 return
             }
-            controls.pointerPressed(mouse.x, mouse.y)
+            // A hold on Wi-Fi or Bluetooth opens its list (decision 31): the
+            // press goes on to the input layer, and the hold is watched on
+            // the pie (listHold).
             root.listHoldFired = false
             const aimed = root.openPie === "status" && pie.levels.length === 1 && !controls.controlActive ? root.aimedSliceId() : ""
             if (aimed === "wifi" || aimed === "bluetooth") {
@@ -1087,33 +1099,19 @@ Item {
                 root.listHoldAt = Qt.point(mouse.x, mouse.y)
                 listHold.restart()
             }
-        }
-        onReleased: (mouse) => {
-            listHold.stop()
-            if (root.listHoldFired) { root.listHoldFired = false; return } // the hold opened the list
-            if (mouse.button === Qt.LeftButton && pie.open) controls.pointerReleased(mouse.x, mouse.y)
-        }
-        // The wheel turns an open control, one tick a notch (tick-tock-controls'
-        // open point 2), up raising. PLACEHOLDER until PieInputArea routes it.
-        onWheel: (wheel) => {
-            if (controls.controlActive && wheel.angleDelta.y !== 0) controls.turn(wheel.angleDelta.y / 120)
-            else wheel.accepted = false
+            mouse.accepted = false
         }
     }
-
-    // Keys while a pie holds the keyboard (PLACEHOLDER until PieInputArea):
-    // Esc is Back; on an open control Up and Down turn it a tick, Page Up and
-    // Page Down jump, Enter keeps the value.
-    Keys.onEscapePressed: controls.back()
-    Keys.onPressed: (event) => {
-        if (!controls.controlActive) return
-        if (event.key === Qt.Key_Up || event.key === Qt.Key_Right) controls.turn(1)
-        else if (event.key === Qt.Key_Down || event.key === Qt.Key_Left) controls.turn(-1)
-        else if (event.key === Qt.Key_PageUp) controls.jump(1)
-        else if (event.key === Qt.Key_PageDown) controls.jump(-1)
-        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) controls.select()
-        else return
-        event.accepted = true
+    // The hold ends early when the press is let go or the pointer moves away.
+    Connections {
+        target: pie
+        function onPointerChanged() {
+            if (listHold.running && Math.hypot(pie.pointer.x - root.listHoldAt.x, pie.pointer.y - root.listHoldAt.y) > Qt.styleHints.startDragDistance)
+                listHold.stop()
+        }
+        function onChanged() {
+            if (listHold.running && !pie.held) listHold.stop()
+        }
     }
 
     Timer {

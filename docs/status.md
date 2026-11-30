@@ -331,7 +331,7 @@ Maintainer decision 39, the exception to rule 4.20.
     - the overlay surface maps with only that icon, at the spot it had in the band;
     - a click activates the app, whose attention then ends, and the peek goes.
 
-## The home pie from tick-tock-home's menu, drawn here: built, in review
+## The home pie from tick-tock-home's menu, drawn here: merged (tick-tock-timepiece#15)
 
 Integration decision 42, with tick-tock-home-search#6 merged.
 
@@ -357,11 +357,27 @@ Integration decision 42, with tick-tock-home-search#6 merged.
     - It runs when the build is given `TICKTOCK_HOME_EXECUTABLE` and `TICKTOCK_INPUT_QML_DIR`, or has those targets, as in the integration build. Otherwise it is left out.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3, with tick-tock-home-search and tick-tock-input main built beside it: 20/20; Plasma 6.6.7 LTS (no tick-tock-home there, so `home` is left out): 18/18; no Plasma installed: 4/4.
 
+## Pies routed through tick-tock-input's PieInputArea: built, in review
+
+- **While any of The Timepiece's pies is open**, tick-tock-input's `PieInputArea` takes all input over the surface, through the input matrix rows (matrix format version 2), and drives the pie or the control open in its place through `ControlHost`. This covers the home, status, Tray and list fans and the tray app pies.
+  - Inputs: pointer, touch, pen, keys and the wheel.
+  - It replaces The Timepiece's own placeholder catcher, wheel and key handlers.
+  - Esc and a right-click are Back, the arrows step, and Enter selects. The wheel, Up and Down turn an open control, and Page Up and Page Down jump. These are the matrix's rows, as in home-search.
+- **The Timepiece's own rules stay on top**, and every other press falls through to the input layer:
+  - a click on the clock or the band whose pie is open closes it, and one on the other switches (open point 11);
+  - a hold on Wi-Fi or Bluetooth opens its list. The hold now watches the pie (`held`, `pointer`), so it ends when the press is let go or the pointer moves away.
+- **A press on the clock or a band that opens a fan** stays with it until it is released, and is forwarded the same way, so rule 4.2's one-stroke choice works as before.
+- **Build:**
+  - The renderer imports `org.ticktock.input` at run time.
+  - The renderer and e2e tests need it, at `TICKTOCK_INPUT_QML_DIR` (or the target), and the matrix at `TICKTOCK_INPUT_MATRIX`. The matrix defaults to tick-tock-input's `data/desktop-release1.json` in the integration build, as home-search does.
+  - An installed tick-tock-input puts the matrix where `PieInputArea` finds it.
+- **Tests:** the existing renderer and e2e tests now drive the pies through the input layer, and all pass unchanged. They cover keys (Esc, Down and Enter on the reel), right-click Back, the wheel on the dial, strokes and clicks, and the hold on Wi-Fi and Bluetooth.
+- **Results in the lab (2026-11-30)**, with tick-tock-input main: Plasma 6.8.3: 20/20; Plasma 6.6.7 LTS: 18/18; no Plasma installed: 4/4.
+
 ## Next
 
 - The design answers still open (32, 38, 40 and 41), then build them.
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
-- Route an open pie's input through tick-tock-input's `PieInputArea`.
 
 ## Decision log
 
@@ -418,7 +434,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
 26. **Night light off in System Settings:** the flip shows off, and turning it on does nothing. Nor does it lift another program's inhibition. Turning night light itself on would mean changing KWin's settings, which is not done here.
 27. **Power profile names** (PLACEHOLDER, English): Power save, Balanced, Performance. Battery's slice shows the charge ("81%", "charging"), or the current profile with no battery. With no profiles offered, it is a placeholder.
 28. **Do not disturb is stored in tick-tock-notifications' settings file**, which both programs write. A D-Bus change signal from tick-tock-notifications would be the alternative (interface needs).
-29. **The wheel and keys on an open control** are routed by Timepiece.qml directly (one tick a notch, wheel up raises; Up and Right raise). They move to tick-tock-input's `PieInputArea` with the pointer (see Next).
+29. **The wheel and keys on an open control** follow tick-tock-input's matrix rows now (`PieInputArea`), as everywhere else.
 30. **Move as a reel:** ten placements are more than eight, so Move opens as the A to Z reel (rule 2.15), not as a radio ring (rule 2.27). Plate p. 93 does not show Move open.
 32. **Which status glyphs exist, and their order** (rule 4.12 names muted, offline, low battery, microphone and VPN). Built: Volume, Network, VPN, Battery, in that order. **The microphone in use** is not built. It needs PipeWire's capture streams; WirePlumber, or tick-tock-controls' PipeWire code, would be the place. Not covered: whether Bluetooth off or Wi-Fi off while on Ethernet should count as "off" (taken as no), and a slice-level glyph per connection type.
 33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
@@ -441,6 +457,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.
 - **tick-tock-notifications:** the recall button's count and what clicking it does. **tick-tock-windows:** the overview button.
-- **tick-tock-input:** how a component other than the summoned pie routes an open pie's input through `PieInputArea`. Also rule 4.21: home opened without a pointer brings a hidden Timepiece back, so it needs a signal saying the home pie opened without a pointer.
+- **tick-tock-input:** PieInputArea is used as merged (matrix format version 2). Still wanted, for rule 4.21: home opened without a pointer brings a hidden Timepiece back, so it needs a signal saying the home pie opened without a pointer.
 - **tick-tock-shell (lab):** a render node in the lab guest (the full kernel with `vgem`, or a virtio-gpu device) and `--device /dev/dri` in `in-container.sh`. Then nested KWin composites and the e2e tests no longer need `TICKTOCK_TIMEPIECE_COMMIT_STATE`. The integration build should also start passing `TICKTOCK_PIEENGINE_QML_DIR` (or build the engine first), so this project's renderer and e2e tests run there.
 - **tick-tock-shell (standing rules):** the host layer now also needs libtaskmanager (plasma-workspace), KF6 Config and wayland-client. Qt's private Gui headers are optional, for the e2e tests only. `CLAUDE.md`'s "Requirements" line is the integration session's to update. CI's `with-plasma` job installs `plasma-workspace` and `wayland` for it.
