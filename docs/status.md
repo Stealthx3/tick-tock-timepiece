@@ -451,7 +451,11 @@ The rules of artbook 5.12 and 5.13 that change behaviour (the looks follow in a 
 - **Builds of this project alone** can add a tick-tock-context-pies checkout with `TICKTOCK_CONTEXTPIES_SOURCE_DIR`; its core and readers are built from it, without its tests or renderer.
 - `TrayMenuReader` (D-Bus, for tests) says which reader is in use. The e2e tests now set `XDG_STATE_HOME` to their own folder.
 - **Tests:** e2e `tray` with context-pies: the app's fan (Open, Mute, Quit), choosing Open reaches the app, and the slot memory holds `[<item Id>|tray|]` with `action:open`, `action:mute` and `action:quit`.
-- **Results in the lab (2026-11-30):** see the pull request.
+- **Results in the lab (2026-11-30)**, with tick-tock-context-pies main (7ce9d0c):
+  - Plasma 6.8.3 with context-pies' readers: 23/23;
+  - Plasma 6.8.3 without them: 23/23;
+  - Plasma 6.6.7 LTS: 21/21;
+  - no Plasma installed: 4/4.
 
 ## Next
 
@@ -459,7 +463,6 @@ The rules of artbook 5.12 and 5.13 that change behaviour (the looks follow in a 
   - moving The Timepiece (plate p. 92): the placement outlines, the lit target, the ring filling during the hold, the 280 ms glide;
   - the tray settings layout (plate p. 98): columns, the When choice, weekday dots, screen chips;
   - the peek's glass disc and fade (plate p. 103).
-- Use tick-tock-input's `ticktock-fake-input` (keydown and keyup are in tick-tock-input#7) and drop the copy here.
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
 
 ## Decision log
