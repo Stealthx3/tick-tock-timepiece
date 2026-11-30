@@ -90,6 +90,14 @@ Item {
 
     signal activated(string pieName, var path, string actionType, var args)
 
+    /// The recall button (rule 4.7): its count and what clicking it does
+    /// belong to tick-tock-notifications. The host feeds `recallCount` (how
+    /// many notifications wait, rule 6.3) and passes the clicks on: a click
+    /// brings the recall list (rule 6.6), a right-click the history pie (6.7).
+    property int recallCount: 0
+    signal recallClicked()
+    signal recallMenuRequested()
+
     // PLACEHOLDER sizes; no document sets them.
     readonly property real clockSize: 44
     readonly property real pillThickness: 32
@@ -177,6 +185,8 @@ Item {
     }
     readonly property rect beforeBandRect: segmentLength("before") > 0 && shown ? segmentRect("before", pillThickness) : Qt.rect(0, 0, 0, 0)
     readonly property rect afterBandRect: segmentLength("after") > 0 && shown ? segmentRect("after", pillThickness) : Qt.rect(0, 0, 0, 0)
+    /// The recall button, where notifications dock (for the host and tick-tock-notifications).
+    readonly property rect recallRect: shown ? segmentRect("recall", buttonSize) : Qt.rect(0, 0, 0, 0)
     /// The first band holding a status glyph (for tests and the host).
     readonly property rect statusBandRect: beforeIcons.length > 0 ? beforeBandRect : afterBandRect
     function along(r) { return vertical ? r.y + r.height / 2 : r.x + r.width / 2 }
@@ -300,12 +310,13 @@ Item {
         }
 
         // The core: notification recall and window overview (rule 4.7).
-        // PLACEHOLDER buttons: recall belongs with tick-tock-notifications,
-        // the overview with tick-tock-windows.
+        // PLACEHOLDER look; the overview button belongs to tick-tock-windows.
         Repeater {
             model: ["recall", "overview"]
             delegate: Item {
+                id: coreButton
                 required property string modelData
+                readonly property bool isRecall: modelData === "recall"
                 readonly property rect r: root.segmentRect(modelData, root.buttonSize)
                 objectName: "core-" + modelData
                 x: r.x; y: r.y; width: root.buttonSize; height: root.buttonSize
@@ -313,11 +324,34 @@ Item {
                 Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
                 Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
                 Behavior on opacity { NumberAnimation { duration: root.beadMs } }
+                // While notifications wait, the recall button wears an amber
+                // ring and its amber count (rule 6.3).
+                Rectangle {
+                    anchors.fill: parent
+                    radius: width / 2
+                    color: "transparent"
+                    border.color: root.amber
+                    border.width: 2
+                    visible: coreButton.isRecall && root.recallCount > 0
+                }
                 Text {
                     anchors.centerIn: parent
-                    text: parent.modelData === "recall" ? "R" : "O"
-                    color: palette.windowText
+                    text: coreButton.isRecall ? (root.recallCount > 0 ? root.recallCount : "R") : "O"
+                    color: coreButton.isRecall && root.recallCount > 0 ? root.amber : palette.windowText
                     font.pixelSize: 13
+                    font.bold: coreButton.isRecall && root.recallCount > 0
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: coreButton.isRecall && root.shown
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: (mouse) => {
+                        root.controller.noteActivity()
+                        if (mouse.button === Qt.RightButton)
+                            root.recallMenuRequested()
+                        else
+                            root.recallClicked()
+                    }
                 }
             }
         }
