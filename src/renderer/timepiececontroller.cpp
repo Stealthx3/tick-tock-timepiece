@@ -3,6 +3,8 @@
 
 #include "timepiececontroller.h"
 
+#include <QDateTime>
+
 using namespace ticktock::timepiece;
 
 namespace
@@ -160,6 +162,69 @@ bool TimepieceController::trayItemShows(const QString &status, const QString &vi
     const auto st = trayStatusNamed(status.toStdString()).value_or(TrayStatus::Passive);
     const auto vis = trayVisibilityNamed(visibility.toStdString()).value_or(defaultTrayVisibility);
     return ticktock::timepiece::trayItemShows(st, vis, alwaysShown);
+}
+
+QString TimepieceController::effectiveTrayVisibility(const QString &visibility, const QString &schedule, const QDateTime &when) const
+{
+    const auto vis = trayVisibilityNamed(visibility.toStdString()).value_or(defaultTrayVisibility);
+    const auto ranges = parseTraySchedule(schedule.toStdString());
+    if (!ranges) {
+        return q(nameOf(vis));
+    }
+    const QTime t = when.time();
+    return q(nameOf(ticktock::timepiece::effectiveTrayVisibility(vis, *ranges, when.date().dayOfWeek(), t.hour() * 60 + t.minute())));
+}
+
+QVariantList TimepieceController::trayScheduleRanges(const QString &schedule) const
+{
+    QVariantList out;
+    const auto ranges = parseTraySchedule(schedule.toStdString());
+    if (!ranges) {
+        return out;
+    }
+    const auto time = [](int m) {
+        return QTime(m / 60, m % 60).toString(QStringLiteral("HH:mm"));
+    };
+    for (const TrayScheduleRange &r : *ranges) {
+        QVariantList days;
+        for (int d = 0; d < 7; ++d) {
+            if (r.days & (1u << d)) {
+                days << d + 1;
+            }
+        }
+        out << QVariantMap{{QStringLiteral("days"), days}, {QStringLiteral("from"), time(r.from)}, {QStringLiteral("to"), time(r.to)}};
+    }
+    return out;
+}
+
+QString TimepieceController::trayScheduleText(const QVariantList &ranges) const
+{
+    TraySchedule schedule;
+    const auto minute = [](const QString &s) -> int {
+        const QTime t = QTime::fromString(s.trimmed(), QStringLiteral("HH:mm"));
+        return t.isValid() ? t.hour() * 60 + t.minute() : -1;
+    };
+    for (const QVariant &v : ranges) {
+        const QVariantMap m = v.toMap();
+        TrayScheduleRange r;
+        for (const QVariant &d : m.value(QStringLiteral("days")).toList()) {
+            const int day = d.toInt();
+            if (day >= 1 && day <= 7) {
+                r.days |= 1u << (day - 1);
+            }
+        }
+        r.from = minute(m.value(QStringLiteral("from")).toString());
+        r.to = minute(m.value(QStringLiteral("to")).toString());
+        if (r.days != 0 && r.from >= 0 && r.to >= 0) {
+            schedule.push_back(r);
+        }
+    }
+    return q(formatTraySchedule(schedule));
+}
+
+bool TimepieceController::trayScheduleValid(const QString &schedule) const
+{
+    return parseTraySchedule(schedule.toStdString()).has_value();
 }
 
 QStringList TimepieceController::faces() const

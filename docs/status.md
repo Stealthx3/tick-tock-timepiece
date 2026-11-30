@@ -221,7 +221,7 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
 - **Configure… in the Tray pie** is no longer dimmed. It opens the tray settings in an ordinary window (an xdg toplevel, not a layer surface), titled "Tray settings" (rule 4.15).
 - **The window (`TraySettings.qml`)** lists every tray app: those running now, then those with settings kept from before ("not running"). Per app:
   - **Shows:** Always, When it needs attention (the default) or Never.
-  - **When:** In full screen. Per screen and On a schedule are shown dimmed (open point 40).
+  - **When:** In full screen. Per screen and On a schedule were shown dimmed then; built since (decision 40).
   - PLACEHOLDER look: plain Qt Quick Controls; no plate draws this window.
 - **Settings are kept by the tray app's own `Id`** (the StatusNotifierItem property), not by its `service/path`.
   - Before, Always show for a tray app was lost whenever the app restarted: KStatusNotifierItem registers under a bus name that holds its process id.
@@ -374,7 +374,7 @@ Integration decision 42, with tick-tock-home-search#6 merged.
 - **Tests:** the existing renderer and e2e tests now drive the pies through the input layer, and all pass unchanged. They cover keys (Esc, Down and Enter on the reel), right-click Back, the wheel on the dial, strokes and clicks, and the hold on Wi-Fi and Bluetooth.
 - **Results in the lab (2026-11-30)**, with tick-tock-input main: Plasma 6.8.3: 20/20; Plasma 6.6.7 LTS: 18/18; no Plasma installed: 4/4.
 
-## The microphone glyph: built, in review
+## The microphone glyph: merged (tick-tock-timepiece#17)
 
 - **The microphone glyph shows while any app captures audio** (decision 32), right after Volume.
   - `MicrophoneStatus` (`src/host/microphonestatus.*`) reads PipeWire through WirePlumber (libwireplumber-0.5, as tick-tock-controls' volume binding does).
@@ -389,9 +389,34 @@ Integration decision 42, with tick-tock-home-search#6 merged.
 - **Shared process:** tick-tock-controls' `OutputVolume` also initialises WirePlumber in this process, with `WP_INIT_ALL`. GLib aborts if its log writer is set twice, so this class leaves that flag out.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 21/21, including `host.microphone`; Plasma 6.6.7 LTS: 18/18 (no libwireplumber-0.5 development files there, so the glyph is left out); no Plasma installed: 4/4.
 
+## The tray settings' Per screen and On a schedule: built, in review
+
+Decision 40. The data model is in `src/core/tray.h`; the look is a placeholder.
+
+- **Stored** in `ticktock-timepiecerc`, `[TrayApps][<app key>]`, next to `Visibility` and `FullScreen`:
+  - `Screens=DP-1,eDP-1`: the screens (connector names) on which the icon may show or peek. With no `Screens` key it may show on every screen; an empty list means none.
+  - `Schedule=Mon,Tue,Wed,Thu,Fri 09:00-17:00; Sat 10:00-12:00`: ranges separated by `;`, each made of days and a time range.
+    - Days are `Mon`…`Sun`, as a list or a span such as `Mon-Fri`.
+    - `HH:MM-HH:MM` runs from the first time up to the second. A range whose end is not after its start runs past midnight and counts under the day it starts. A start equal to the end means the whole day.
+    - With no `Schedule` key there is no schedule.
+- **Rules** (core: `parseTraySchedule`, `formatTraySchedule`, `trayScheduleActive`, `effectiveTrayVisibility`, `trayShowsOnScreen`):
+  - Inside a range, the chosen Visibility applies. Outside every range, the default (When it needs attention) does.
+  - Per screen limits both the band and the peek. Always show (the Tray pie) still wins over the visibility in effect, except Never (open point 19).
+- **Renderer:** `traySchedule` and `trayScreens` (maps by app key), and `screenName` (the window's screen, from `Screen.name`; open point 15).
+  - The visibility in effect follows `now`, which Plasma's clock updates every minute.
+  - The controller turns the stored form into a list of ranges and back for the window.
+- **Window** (PLACEHOLDER look and wording, plain controls):
+  - Per screen shows a check box for each connected or remembered screen. It starts with every connected screen ticked.
+  - On a schedule shows a list of ranges: a check box per weekday, from and to fields (`HH:MM`), Remove, and Add a time. A new schedule starts as weekdays 09:00 to 17:00 (PLACEHOLDER).
+  - A range left with no days, or with a time that is not `HH:MM`, is dropped when saved.
+- **Tests:**
+  - core: parsing and writing, ranges past midnight and round the week's end, the fallback, per screen;
+  - renderer: the band follows the schedule and the screens, and the window's controls write both;
+  - e2e `trayrules`: Schedule and Screens load from the settings file and hide the test app's icon, which shows again without them.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 22/22; Plasma 6.6.7 LTS: 19/19; no Plasma installed: 4/4.
+
 ## Next
 
-- The tray settings' Per screen and On a schedule (decision 40).
 - The design answers still open (38, 41, 43 to 46).
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
 
@@ -419,7 +444,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
   - On a schedule: one or more time ranges with weekdays during which the chosen visibility applies. Outside them it falls back to the default.
   - Both are saved in `ticktock-timepiecerc`, next to Visibility and FullScreen.
   - The window stays a marked placeholder with plain controls; the data model is kept simple and documented.
-  - Being built next.
+  - Built (see its section).
 
 ## Open points
 
@@ -466,7 +491,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
 33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
 34. **Wording** of the live values (PLACEHOLDER, English): "Not connected", "Off", "On", "N connected", "N apps", "None".
 38. **Where a dropped bead opens:** at its spot, along its edge, laid out as for the placement on that edge nearest to it.
-41. **Tray settings wording and window** (PLACEHOLDER): "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "(not running)". Kept apps that are not running are listed by key, since their title is not known.
+41. **Tray settings wording and window** (PLACEHOLDER): "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "Per screen", "On a schedule", "Screens", "Schedule", the weekday names, "to", "Remove", "Add a time", "(not running)"; also the new schedule's first range, weekdays 09:00 to 17:00. Kept apps that are not running are listed by key, since their title is not known.
 43. **Choosing a tray app in the Tray apps list** activates it, as a click on its icon does (rule 4.14). Decision 31 says only that the list opens.
 44. **The Wi-Fi and Bluetooth lists' wording and contents** (PLACEHOLDER): "Connected", the strength in percent, "· password" for a secured network not yet saved, "No networks", "No devices". Hidden networks and unpaired devices (discovery) are left out.
 45. **The pie's moment under a Meta-drag:** the pie the press opens shows until the first move past the drag distance, because the surface learns the modifiers only after it has the keyboard. Taking the keyboard on hover, or KWin passing the modifiers with the press, would avoid it.
@@ -479,7 +504,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged.
-- **tick-tock-shell (`ci/install-deps.sh`):** for the microphone glyph on Ubuntu and Debian, add `libwireplumber-0.5-dev` (and `pipewire`, `wireplumber` for its test). Without them the Ubuntu build leaves the glyph out. Arch's Plasma image already has them.
+- **tick-tock-shell (`ci/install-deps.sh`):** WirePlumber and PipeWire for the microphone glyph, in tick-tock-shell#17. Once it lands, the 6.6 LTS build includes the glyph with no change here; to confirm in the lab.
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.
 - **tick-tock-notifications:** the recall button's count and what clicking it does. **tick-tock-windows:** the overview button.

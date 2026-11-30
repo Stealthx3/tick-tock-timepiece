@@ -24,8 +24,9 @@ enum class TrayStatus {
 std::optional<TrayStatus> trayStatusNamed(std::string_view name);
 
 /// Per app, set from Configure… in the Tray pie (rule 4.15; shell settings
-/// list, "Tray app visibility"). Per screen, schedule and full screen come
-/// later.
+/// list, "Tray app visibility"). When it applies is narrowed by a schedule
+/// (TraySchedule) and where by the screens (trayShowsOnScreen), maintainer
+/// decision 40.
 enum class TrayVisibility {
     Always,
     WhenNeedsAttention, ///< The shell settings list's default.
@@ -40,6 +41,47 @@ std::string_view nameOf(TrayVisibility v);
 /// PLACEHOLDER (open point): how Always show and the Configure… setting
 /// combine is not written down; here Always show is the same as Always.
 bool trayItemShows(TrayStatus status, TrayVisibility visibility, bool alwaysShown);
+
+// ---- When and where (maintainer decision 40, 2026-11-30) -------------------
+//
+// "On a schedule": one or more time ranges with weekdays during which the
+// chosen visibility applies; outside them the default (When it needs
+// attention) does. "Per screen": the screens on which the app's icon may
+// show or peek; every screen when none is set.
+
+/// One range of a schedule: on these weekdays, from `from` up to (not
+/// including) `to`, in minutes after midnight. A range whose `to` is not
+/// after `from` runs past midnight into the next day, and is listed under
+/// the day it starts; `from` equal to `to` is the whole day.
+struct TrayScheduleRange {
+    /// Bit 0 Monday to bit 6 Sunday (ISO weekdays 1 to 7).
+    unsigned days = 0;
+    int from = 0;
+    int to = 0;
+    bool operator==(const TrayScheduleRange &) const = default;
+};
+using TraySchedule = std::vector<TrayScheduleRange>;
+
+/// The stored form (ticktock-timepiecerc, `Schedule=`), ranges separated by
+/// "; ", each "<days> HH:MM-HH:MM" with days as a comma-separated list of
+/// Mon Tue Wed Thu Fri Sat Sun or spans such as Mon-Fri:
+///   "Mon-Fri 09:00-17:00; Sat,Sun 10:00-12:00"
+/// Returns nothing when the text does not parse; an empty text is an empty
+/// schedule. A range with no days is dropped.
+std::optional<TraySchedule> parseTraySchedule(std::string_view text);
+/// Writes a schedule in the stored form, days as a plain list ("Mon,Tue").
+std::string formatTraySchedule(const TraySchedule &schedule);
+/// Whether `minute` (after midnight) on `weekday` (ISO, 1 Monday to 7
+/// Sunday) is inside a range, counting ranges that began the day before and
+/// run past midnight. An empty schedule is never active.
+bool trayScheduleActive(const TraySchedule &schedule, int weekday, int minute);
+/// The visibility in effect: the chosen one with no schedule or inside one
+/// of its ranges, the default outside them.
+TrayVisibility effectiveTrayVisibility(TrayVisibility chosen, const TraySchedule &schedule, int weekday, int minute);
+
+/// Whether an app set to `screens` may show or peek on `screen` (a screen's
+/// connector name, such as "DP-1"). `everyScreen`: no per-screen setting.
+bool trayShowsOnScreen(bool everyScreen, const std::vector<std::string> &screens, std::string_view screen);
 
 /// The five faces (rule 4.3, plate p. 85).
 enum class ClockFace { Minimal, Classic, Detailed, Digital, WideDigital };

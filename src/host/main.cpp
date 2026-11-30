@@ -124,8 +124,13 @@ KConfigGroup settings()
     return KConfigGroup(KSharedConfig::openConfig(u"ticktock-timepiecerc"_s), u"Timepiece"_s);
 }
 
-/// Per tray app (rule 4.15): [TrayApps][<key>] Visibility and FullScreen,
-/// by the app's stable key (Timepiece.trayKey). PLACEHOLDER file layout.
+/// Per tray app (rule 4.15; maintainer decision 40), by the app's stable key
+/// (Timepiece.trayKey), in [TrayApps][<key>]:
+///   Visibility=always|attention|never   (absent: attention)
+///   FullScreen=true                     (peeks over full-screen apps)
+///   Screens=DP-1,eDP-1                  (absent: every screen; empty: none)
+///   Schedule=Mon,Tue 09:00-17:00; ...   (absent: no schedule; tray.h)
+/// PLACEHOLDER file layout.
 KConfigGroup traySettings()
 {
     return KConfigGroup(KSharedConfig::openConfig(u"ticktock-timepiecerc"_s), u"TrayApps"_s);
@@ -214,6 +219,8 @@ public:
         connect(m_root, SIGNAL(alwaysShownChanged()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(trayVisibilityChanged()), this, SLOT(saveTraySettings()));
         connect(m_root, SIGNAL(trayFullScreenChanged()), this, SLOT(saveTraySettings()));
+        connect(m_root, SIGNAL(trayScreensChanged()), this, SLOT(saveTraySettings()));
+        connect(m_root, SIGNAL(trayScheduleChanged()), this, SLOT(saveTraySettings()));
         connect(m_controller, SIGNAL(changed()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(inputRegionChanged()), this, SLOT(applyInputRegion()));
         connect(m_controller, SIGNAL(changed()), this, SLOT(applyPresence()));
@@ -366,12 +373,21 @@ public:
     {
         const QVariantMap visibility = mapProperty(m_root, "trayVisibility");
         const QVariantMap fullScreen = mapProperty(m_root, "trayFullScreen");
-        QStringList keys = visibility.keys() + fullScreen.keys();
+        const QVariantMap screens = mapProperty(m_root, "trayScreens");
+        const QVariantMap schedule = mapProperty(m_root, "traySchedule");
+        QStringList keys = visibility.keys() + fullScreen.keys() + screens.keys() + schedule.keys();
         keys.removeDuplicates();
         keys.sort();
         QStringList out;
         for (const QString &k : keys) {
-            out << k + u'=' + visibility.value(k, u"attention"_s).toString() + (fullScreen.value(k).toBool() ? u" full-screen"_s : QString());
+            QString line = k + u'=' + visibility.value(k, u"attention"_s).toString() + (fullScreen.value(k).toBool() ? u" full-screen"_s : QString());
+            if (screens.contains(k)) {
+                line += u" screens[" + screens.value(k).toStringList().join(u',') + u']';
+            }
+            if (schedule.contains(k)) {
+                line += u" schedule[" + schedule.value(k).toString() + u']';
+            }
+            out << line;
         }
         return out.join(u"; "_s);
     }
@@ -619,6 +635,14 @@ private Q_SLOTS:
                 tray.group(it.key()).writeEntry("FullScreen", true);
             }
         }
+        const QVariantMap screens = mapProperty(m_root, "trayScreens");
+        for (auto it = screens.cbegin(); it != screens.cend(); ++it) {
+            tray.group(it.key()).writeEntry("Screens", it.value().toStringList());
+        }
+        const QVariantMap schedule = mapProperty(m_root, "traySchedule");
+        for (auto it = schedule.cbegin(); it != schedule.cend(); ++it) {
+            tray.group(it.key()).writeEntry("Schedule", it.value().toString());
+        }
         tray.sync();
     }
 
@@ -690,7 +714,7 @@ int main(int argc, char **argv)
         if (cfg.hasKey("AlwaysShow")) {
             timepiece->setProperty("alwaysShown", cfg.readEntry("AlwaysShow", QStringList()));
         }
-        QVariantMap visibility, fullScreen;
+        QVariantMap visibility, fullScreen, screens, schedule;
         const KConfigGroup tray = traySettings();
         for (const QString &key : tray.groupList()) {
             const KConfigGroup app = tray.group(key);
@@ -700,9 +724,17 @@ int main(int argc, char **argv)
             if (app.readEntry("FullScreen", false)) {
                 fullScreen[key] = true;
             }
+            if (app.hasKey("Screens")) {
+                screens[key] = app.readEntry("Screens", QStringList());
+            }
+            if (app.hasKey("Schedule")) {
+                schedule[key] = app.readEntry("Schedule");
+            }
         }
         timepiece->setProperty("trayVisibility", visibility);
         timepiece->setProperty("trayFullScreen", fullScreen);
+        timepiece->setProperty("trayScreens", screens);
+        timepiece->setProperty("traySchedule", schedule);
     }
     if (parser.isSet(rebead)) {
         controller->setProperty("rebeadDelay", parser.value(rebead).toInt());
