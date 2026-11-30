@@ -132,16 +132,26 @@ statuspie)
     checkmatch dnd-saved "*DoNotDisturb=true*" "$(cat "$XDG_CONFIG_HOME/tick-tock-notificationsrc" 2>/dev/null | tr '\n' ' ')"
     # Volume holds one of the two top slots and opens the dial in the pie's
     # place (tick-tock-controls); Esc brings the status pie back.
+    # Without tick-tock-controls' desktop bindings (org.ticktock.controls.desktop
+    # not built), Volume stays a placeholder slice that only reports its choice.
     p=$(ask SlicePoint "string:Volume")
     "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
-    check volume-opens-the-dial dial "$(prop ActiveControl)"
-    checkmatch dial-in-place "control *" "$(prop PieShape)"
-    call Snapshot "string:$h/statuspie-dial.png"
-    "$TT_FAKE" key 1 sleep 500
-    check back-to-the-status-pie "" "$(prop ActiveControl)"
-    check eight-again "Wi-Fi|Bluetooth|Brightness|Volume|Do not disturb|Night light|Battery|Tray apps" "$(prop Slices)"
-    "$TT_FAKE" key 1 sleep 500
-    check esc-closes-again "boolean false" "$(prop PieOpen)"
+    case "$(prop StatusValues)" in
+    *output-volume*)
+        check volume-opens-the-dial dial "$(prop ActiveControl)"
+        checkmatch dial-in-place "control *" "$(prop PieShape)"
+        call Snapshot "string:$h/statuspie-dial.png"
+        "$TT_FAKE" key 1 sleep 500
+        check back-to-the-status-pie "" "$(prop ActiveControl)"
+        check eight-again "Wi-Fi|Bluetooth|Brightness|Volume|Do not disturb|Night light|Battery|Tray apps" "$(prop Slices)"
+        "$TT_FAKE" key 1 sleep 500
+        check esc-closes-again "boolean false" "$(prop PieOpen)"
+        ;;
+    *)
+        info "no output-volume binding: Volume is a placeholder"
+        checkmatch chose-volume "status:volume:status.open" "$(prop LastActivated)"
+        ;;
+    esac
     ;;
 dodge)
     window Alpha; window Beta
