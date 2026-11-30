@@ -221,7 +221,31 @@ Item {
         }
         return "…"
     }
+    /// Each status slice's icon (rule 1.13: icon first; the status pie's
+    /// 22.5° slices have no room for a label, which stays as the slice's name
+    /// for the aimed text). PLACEHOLDER: Breeze icon names, as the plates draw
+    /// no glyphs for the status pie; some follow the state (muted, off).
+    function statusIcon(id, slice) {
+        const off = slice.control && slice.control.type === "flip" && !slice.checked
+        if (id === "wifi") return off ? "network-wireless-disconnected" : "network-wireless"
+        if (id === "bluetooth") return off ? "network-bluetooth-inactive" : "network-bluetooth"
+        if (id === "brightness") return "brightness-high"
+        if (id === "volume") {
+            const b = bindingFor("output-volume")
+            return b && b.available && b.hasToggle && b.toggled ? "audio-volume-muted" : "audio-volume-high"
+        }
+        if (id === "dnd") return off ? "notifications" : "notifications-disabled"
+        if (id === "nightlight") return off ? "redshift-status-off" : "redshift-status-on"
+        if (id === "battery") return power && power.charging ? "battery-full-charging" : "battery-full"
+        if (id === "trayapps") return "view-more-symbolic"
+        return ""
+    }
     function statusSlice(s) {
+        const slice = statusSliceBase(s)
+        slice.icon = statusIcon(s.id, slice)
+        return slice
+    }
+    function statusSliceBase(s) {
         // Without its source, a slice only reports that it was chosen.
         const placeholder = { id: s.id, label: s.label, description: liveValue(s.id),
                               action: { type: "status.open", args: { status: s.id } } }

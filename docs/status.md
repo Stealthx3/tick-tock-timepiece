@@ -546,6 +546,20 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - **Lab note:** tick-tock-themes main does not configure without Qt Multimedia (reported; built here with `-DTICKTOCK_THEMES_SOUND=OFF`).
 - **Results in the lab (2026-11-30)**, with tick-tock-themes main (d5683d0): Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4. The snapshots show the pills as before and the status pie in Ember's look.
 
+## Icons on the status pie's slices: built, in review
+
+- **Every status slice now has an icon (rule 1.13: icon first).** The status pie's 22.5° slices have no room for a label: tick-tock-themes#11 fits labels to their sectors and would cut them to "Vo…". The label stays, as the slice's name and the aimed text.
+- **The icons are PLACEHOLDER Breeze names**, since the plates draw no glyphs for the status pie. Some follow the state:
+  - Wi-Fi: `network-wireless`, or `-disconnected` when off;
+  - Bluetooth: `network-bluetooth`, or `-inactive` when off;
+  - Brightness: `brightness-high`;
+  - Volume: `audio-volume-high`, or `audio-volume-muted` when muted;
+  - Do not disturb: `notifications-disabled` when on, `notifications` when off;
+  - Night light: `redshift-status-on`, or `-off`;
+  - Battery: `battery-full`, or `battery-full-charging`;
+  - Tray apps: `view-more-symbolic`.
+- **Tests:** the renderer test checks that every slice has an icon. Lab: renderer and e2e `statuspie` pass on Plasma 6.8.3 and 6.6.7 LTS.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
