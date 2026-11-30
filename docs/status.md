@@ -357,7 +357,7 @@ Integration decision 42, with tick-tock-home-search#6 merged.
     - It runs when the build is given `TICKTOCK_HOME_EXECUTABLE` and `TICKTOCK_INPUT_QML_DIR`, or has those targets, as in the integration build. Otherwise it is left out.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3, with tick-tock-home-search and tick-tock-input main built beside it: 20/20; Plasma 6.6.7 LTS (no tick-tock-home there, so `home` is left out): 18/18; no Plasma installed: 4/4.
 
-## Pies routed through tick-tock-input's PieInputArea: built, in review
+## Pies routed through tick-tock-input's PieInputArea: merged (tick-tock-timepiece#16)
 
 - **While any of The Timepiece's pies is open**, tick-tock-input's `PieInputArea` takes all input over the surface, through the input matrix rows (matrix format version 2), and drives the pie or the control open in its place through `ControlHost`. This covers the home, status, Tray and list fans and the tray app pies.
   - Inputs: pointer, touch, pen, keys and the wheel.
@@ -374,9 +374,25 @@ Integration decision 42, with tick-tock-home-search#6 merged.
 - **Tests:** the existing renderer and e2e tests now drive the pies through the input layer, and all pass unchanged. They cover keys (Esc, Down and Enter on the reel), right-click Back, the wheel on the dial, strokes and clicks, and the hold on Wi-Fi and Bluetooth.
 - **Results in the lab (2026-11-30)**, with tick-tock-input main: Plasma 6.8.3: 20/20; Plasma 6.6.7 LTS: 18/18; no Plasma installed: 4/4.
 
+## The microphone glyph: built, in review
+
+- **The microphone glyph shows while any app captures audio** (decision 32), right after Volume.
+  - `MicrophoneStatus` (`src/host/microphonestatus.*`) reads PipeWire through WirePlumber (libwireplumber-0.5, as tick-tock-controls' volume binding does).
+  - An app captures while one of its capture streams (media.class `Stream/Input/Audio`) is running.
+  - Paused streams and level meters (`stream.monitor`, such as a VU meter's peak-detect stream) do not count.
+  - It reconnects when PipeWire comes back.
+- The renderer takes it as `microphone` (`available`, `inUse`, `apps`). It shows nothing without one. The glyph is a placeholder letter, M.
+- **Build:** the host builds it only when libwireplumber-0.5's development files are found. CI's Plasma job now installs `pipewire` and `wireplumber`.
+- **Tests:**
+  - the renderer test drives a stand-in: the glyph shows while in use, sits after Volume, hides while PipeWire is gone, and is in Always show;
+  - `host.microphone` runs a real PipeWire and WirePlumber of its own, with a null source as the microphone and capture streams of its own. It checks that the glyph shows while an app records and names the app, that a level meter does not count, and that it is unavailable when PipeWire stops. It skips without PipeWire.
+- **Shared process:** tick-tock-controls' `OutputVolume` also initialises WirePlumber in this process, with `WP_INIT_ALL`. GLib aborts if its log writer is set twice, so this class leaves that flag out.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 21/21, including `host.microphone`; Plasma 6.6.7 LTS: 18/18 (no libwireplumber-0.5 development files there, so the glyph is left out); no Plasma installed: 4/4.
+
 ## Next
 
-- The design answers still open (32, 38, 40 and 41), then build them.
+- The tray settings' Per screen and On a schedule (decision 40).
+- The design answers still open (38, 41, 43 to 46).
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
 
 ## Decision log
@@ -397,6 +413,13 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
   - Fall back to `SummonAnchored` when only that exists, and to the placeholder home menu when neither does.
   - Built.
 - **39, the tray peek** (maintainer decision, 2026-11-30): only that tray icon appears, at its usual spot in the band, on an overlay-layer surface above the full-screen app. It fades after the attention ends. Built.
+- **32, the microphone glyph** (maintainer decision, 2026-11-30): built for release 1. It shows while any app captures audio, from PipeWire's capture streams (or WirePlumber's view of them), placed after Volume. Built.
+- **40, the tray settings' Per screen and On a schedule** (maintainer decision, 2026-11-30): build both.
+  - Per screen: the screens on which the app's icon may show or peek; the default is all.
+  - On a schedule: one or more time ranges with weekdays during which the chosen visibility applies. Outside them it falls back to the default.
+  - Both are saved in `ticktock-timepiecerc`, next to Visibility and FullScreen.
+  - The window stays a marked placeholder with plain controls; the data model is kept simple and documented.
+  - Being built next.
 
 ## Open points
 
@@ -436,11 +459,13 @@ Questions the design documents do not answer; each has a marked placeholder in c
 28. **Do not disturb is stored in tick-tock-notifications' settings file**, which both programs write. A D-Bus change signal from tick-tock-notifications would be the alternative (interface needs).
 29. **The wheel and keys on an open control** follow tick-tock-input's matrix rows now (`PieInputArea`), as everywhere else.
 30. **Move as a reel:** ten placements are more than eight, so Move opens as the A to Z reel (rule 2.15), not as a radio ring (rule 2.27). Plate p. 93 does not show Move open.
-32. **Which status glyphs exist, and their order** (rule 4.12 names muted, offline, low battery, microphone and VPN). Built: Volume, Network, VPN, Battery, in that order. **The microphone in use** is not built. It needs PipeWire's capture streams; WirePlumber, or tick-tock-controls' PipeWire code, would be the place. Not covered: whether Bluetooth off or Wi-Fi off while on Ethernet should count as "off" (taken as no), and a slice-level glyph per connection type.
+32. **Status glyphs** (the microphone is decided and built; see the decision log). Built: Volume, Microphone, Network, VPN, Battery, in that order. Still open:
+    - whether Bluetooth off, or Wi-Fi off while on Ethernet, counts as "off" (taken as no);
+    - a slice-level glyph per connection type;
+    - (GUESS) an app capturing a speaker's monitor, such as a screen recorder taking desktop sound, counts as capturing audio; paused streams and level meters do not.
 33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
 34. **Wording** of the live values (PLACEHOLDER, English): "Not connected", "Off", "On", "N connected", "N apps", "None".
 38. **Where a dropped bead opens:** at its spot, along its edge, laid out as for the placement on that edge nearest to it.
-40. **"Per screen" and "on a schedule"** in the tray settings: The Timepiece is on one screen (open point 15), and no schedule format is designed. Shown dimmed.
 41. **Tray settings wording and window** (PLACEHOLDER): "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "(not running)". Kept apps that are not running are listed by key, since their title is not known.
 43. **Choosing a tray app in the Tray apps list** activates it, as a click on its icon does (rule 4.14). Decision 31 says only that the list opens.
 44. **The Wi-Fi and Bluetooth lists' wording and contents** (PLACEHOLDER): "Connected", the strength in percent, "· password" for a secured network not yet saved, "No networks", "No devices". Hidden networks and unpaired devices (discovery) are left out.
@@ -453,7 +478,8 @@ Questions the design documents do not answer; each has a marked placeholder in c
 - **tick-tock-home-search:** none open. `org.ticktock.Home` `Menu()`, `Activate(path)` and `SummonAnchored` are merged (tick-tock-home-search#6), and The Timepiece uses them (decision 42).
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
-- **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged. The microphone-in-use glyph (open point 32) could use its PipeWire code, or a binding of its own.
+- **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged.
+- **tick-tock-shell (`ci/install-deps.sh`):** for the microphone glyph on Ubuntu and Debian, add `libwireplumber-0.5-dev` (and `pipewire`, `wireplumber` for its test). Without them the Ubuntu build leaves the glyph out. Arch's Plasma image already has them.
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.
 - **tick-tock-notifications:** the recall button's count and what clicking it does. **tick-tock-windows:** the overview button.

@@ -44,6 +44,21 @@ else()
     message(STATUS "tick-tock-timepiece: no Qt private Gui headers; the test-only state commit is left out")
     set(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE OFF PARENT_SCOPE)
 endif()
+# The microphone glyph (maintainer decision 32) reads PipeWire through
+# WirePlumber; without its development files the glyph never shows.
+find_package(PkgConfig)
+if(PKG_CONFIG_FOUND)
+    pkg_check_modules(WIREPLUMBER IMPORTED_TARGET GLOBAL wireplumber-0.5) # GLOBAL: its test links it too
+endif()
+add_feature_info(WirePlumber WIREPLUMBER_FOUND "the microphone-in-use glyph (libwireplumber-0.5 development files)")
+if(WIREPLUMBER_FOUND)
+    target_sources(tick-tock-timepiece PRIVATE microphonestatus.cpp microphonestatus.h)
+    target_link_libraries(tick-tock-timepiece PRIVATE PkgConfig::WIREPLUMBER)
+    target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_HAVE_MICROPHONE=1)
+else()
+    message(STATUS "tick-tock-timepiece: libwireplumber-0.5 not found; the microphone glyph is left out")
+endif()
+set(TICKTOCK_TIMEPIECE_HAVE_MICROPHONE ${WIREPLUMBER_FOUND} PARENT_SCOPE)
 install(TARGETS tick-tock-timepiece ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 # KWin hands privileged Wayland interfaces only to programs whose desktop file
 # lists them (here, the window-management protocol libtaskmanager uses).

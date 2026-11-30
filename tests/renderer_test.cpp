@@ -100,6 +100,14 @@ private Q_SLOTS:
                 property alias power: fakePower
                 property alias network: fakeNetwork
                 property alias bluetooth: fakeBluetooth
+                property alias microphone: fakeMicrophone
+                // PipeWire capture as the host provides it (microphonestatus.h).
+                QtObject {
+                    id: fakeMicrophone
+                    property bool available: true
+                    property bool inUse: false
+                    property var apps: []
+                }
                 // NetworkManager and BlueZ as the host provides them (statussources.h).
                 QtObject {
                     id: fakeNetwork
@@ -546,6 +554,8 @@ private Q_SLOTS:
         QObject *network = m_root->property("network").value<QObject *>();
         QObject *bluetooth = m_root->property("bluetooth").value<QObject *>();
         QObject *power = m_root->property("power").value<QObject *>();
+        QObject *microphone = m_root->property("microphone").value<QObject *>();
+        m_view->setProperty("microphone", QVariant::fromValue(microphone));
         m_view->setProperty("network", QVariant::fromValue(network));
         m_view->setProperty("bluetooth", QVariant::fromValue(bluetooth));
         m_view->setProperty("power", QVariant::fromValue(power));
@@ -592,12 +602,27 @@ private Q_SLOTS:
         network->setProperty("vpn", false);
         power->setProperty("low", true);
         QCOMPARE(glyphs(), QStringLiteral("volume|battery"));
+        power->setProperty("low", false);
+        // The microphone while an app captures audio, right after Volume
+        // (maintainer decision 32); not while PipeWire is gone.
+        microphone->setProperty("inUse", true);
+        microphone->setProperty("apps", QStringList{QStringLiteral("Recorder")});
+        QCOMPARE(glyphs(), QStringLiteral("volume|microphone"));
+        network->setProperty("offline", true);
+        QCOMPARE(glyphs(), QStringLiteral("volume|microphone|network"));
+        network->setProperty("offline", false);
+        microphone->setProperty("available", false);
+        QCOMPARE(glyphs(), QStringLiteral("volume"));
+        microphone->setProperty("available", true);
+        microphone->setProperty("inUse", false);
+        QCOMPARE(glyphs(), QStringLiteral("volume"));
+        power->setProperty("low", true);
         // Always show lists every status glyph (rule 4.15).
         QStringList always;
         for (const QVariant &v : m_view->property("alwaysCandidates").toList()) {
             always << v.toMap().value(QStringLiteral("id")).toString();
         }
-        QCOMPARE(always.mid(0, 4).join(u'|'), QStringLiteral("volume|network|vpn|battery"));
+        QCOMPARE(always.mid(0, 5).join(u'|'), QStringLiteral("volume|microphone|network|vpn|battery"));
     }
 
     // Maintainer decision 31: Wi-Fi and Bluetooth are flip slices, and holding

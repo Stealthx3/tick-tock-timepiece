@@ -38,11 +38,12 @@ Item {
 
     /// Status glyphs that can show (rule 4.12: only what is off, in use or
     /// needs attention, plus what people chose to always show): Volume while
-    /// muted, Network while offline, VPN while in use, Battery while low.
-    /// PLACEHOLDER glyphs (letters) and order; the microphone in use is not
-    /// built (open point).
+    /// muted, the microphone while an app captures audio (maintainer decision
+    /// 32, right after Volume), Network while offline, VPN while in use,
+    /// Battery while low. PLACEHOLDER glyphs (letters).
     property var statusItems: [
         { id: "volume", label: "Volume", glyph: "V" },
+        { id: "microphone", label: "Microphone", glyph: "M" },
         { id: "network", label: "Network", glyph: "N" },
         { id: "vpn", label: "VPN", glyph: "P" },
         { id: "battery", label: "Battery", glyph: "B" }
@@ -96,6 +97,10 @@ Item {
     /// BlueZ, from the host: `available`, `powered`, `connected` (device
     /// names). Null: Bluetooth shows "…".
     property var bluetooth: null
+    /// The microphone, from the host (microphonestatus.h, PipeWire):
+    /// `available`, `inUse` (an app captures audio) and `apps` (their names).
+    /// Null: its glyph never shows.
+    property var microphone: null
     /// tick-tock-home, from the host (homelink.h; integration decision 42):
     /// `menuAvailable`, `menu()` (its home menu document) and
     /// `activate(path)`; `available` and `summon(x, y, anchor)` (the fan's apex
@@ -441,12 +446,13 @@ Item {
     /// The recall button, where notifications dock (for the host and tick-tock-notifications).
     readonly property rect recallRect: shown ? segmentRect("recall", buttonSize) : Qt.rect(0, 0, 0, 0)
     /// Rule 4.12: a status glyph shows while something is off (muted,
-    /// offline, low battery) or in use (a VPN).
+    /// offline, low battery) or in use (a VPN, the microphone).
     function statusOff(id) {
         if (id === "volume") {
             const b = bindingFor("output-volume")
             return !!b && b.available && b.hasToggle && b.toggled
         }
+        if (id === "microphone") return !!microphone && microphone.available && microphone.inUse
         if (id === "network") return !!network && network.available && network.offline
         if (id === "vpn") return !!network && network.available && network.vpn
         if (id === "battery") return !!power && power.percentage >= 0 && !!power.low
