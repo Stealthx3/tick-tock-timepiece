@@ -511,6 +511,17 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - **Two warnings are gone:** `Connections { target: root.home }` and ControlHost's `bindings` now take `null` and `[]` when the host or a test leaves them undefined.
 - **Not reproduced on Debian in the lab:** building a Debian image ran the shared guest out of disk. Lab: Plasma 6.8.3 and Plasma 6.6.7 LTS renderer tests pass, with no warnings.
 
+## The tray schedule on Qt 6.8 (Debian 13): built, in review
+
+- **The cause of the Debian 13 failure (Qt 6.8.2):** the tray settings window edited the schedule's ranges as the controller returned them. On Qt 6.8 that QVariantList comes as a sequence whose elements are copies, so the change to `ranges[i]` was lost: a click on a weekday dot did nothing.
+  - Users on Qt 6.8 were affected as well, not only the test.
+  - Qt 6.12 hands back a plain array, which is why Arch passed.
+- **The fix:** `rangesOf` copies the ranges into plain JavaScript objects before they are edited.
+- tick-tock-timepiece#24's wait for polish was not the cause; it stays, as it is harmless.
+- **Results (2026-11-30):**
+  - Debian 13 (Qt 6.8.2), in a debian:trixie container on the Dell: renderer test 25/25, no warnings;
+  - in the lab, Plasma 6.8.3 and Plasma 6.6.7 LTS: the renderer test and the tray-settings tests pass.
+
 ## Next
 
 - Drop the `OverviewOpen` poll once tick-tock-windows emits `PropertiesChanged` for it.
