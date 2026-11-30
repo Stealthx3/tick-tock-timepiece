@@ -60,14 +60,16 @@ Window {
     }
 
     // An ordinary window (an xdg toplevel), not a layer surface: it can be
-    // moved, raised and closed like any other. PLACEHOLDER title and size.
+    // moved, raised and closed like any other. Title and size from plate
+    // p. 98 (artbook 5.13).
     Window {
         id: traySettingsWindow
         objectName: "traySettings"
         title: "Tray settings"
         transientParent: null
-        width: 560
-        height: 420
+        color: "#171a21"
+        width: 1040
+        height: 640
         visible: false
         TraySettings {
             anchors.fill: parent

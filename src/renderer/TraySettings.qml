@@ -2,17 +2,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // The tray settings (Configure… in the Tray pie, rule 4.15): every tray app,
-// and app by app whether it shows always, only when it needs attention or
-// never, and when: per screen, on a schedule or in full screen. The host puts
-// it in a window of its own.
+// "(not running)" beside a closed one, and app by app:
+//   Shows: Always, When it needs attention, Never;
+//   When: Always, Per screen, On a schedule (one choice; maintainer decision
+//         40), the row opening its screens or its time ranges in place;
+//   In full screen: a switch of its own (rule 4.20).
+// The host puts it in a window of its own, titled "Tray settings".
 //
 // It lists the tray apps running now and those with settings kept from
 // before, by their stable key (Timepiece.trayKey). It reads and writes the
 // Timepiece's trayVisibility, trayFullScreen, trayScreens and traySchedule,
-// which the host saves (maintainer decision 40 for the last two).
+// which the host saves.
 //
-// PLACEHOLDER LOOK: plain Qt Quick Controls in the system style; no plate
-// draws this window, and the wording is a placeholder (open point 41).
+// The layout and wording are plate p. 98's (artbook 5.13; final): columns
+// App, Shows, When, In full screen; time ranges as "09:00 – 17:30" with
+// weekday dots, amber when chosen; screens as chips, amber when chosen;
+// "+ Add a time range". Colours and sizes stay here until tick-tock-themes
+// exposes them. PLACEHOLDER: a new schedule's first range, weekdays 09:00
+// to 17:00 (the plate draws 09:00 to 17:30 as an example only).
 
 import QtQuick
 import QtQuick.Controls
@@ -24,13 +31,40 @@ Pane {
     /// The Timepiece item whose settings these are.
     required property var timepiece
 
+    // Plate p. 98's colours (Ember).
+    readonly property color amber: "#FFB23F"
+    readonly property color panel: "#171a21"
+    readonly property color raised: "#1f232b"
+    readonly property color line: Qt.rgba(1, 1, 1, 0.10)
+    readonly property color ink: "#e8eaf0"
+    readonly property color dim: Qt.rgba(232 / 255, 234 / 255, 240 / 255, 0.55)
+
+    padding: 0
+    background: Rectangle { color: settings.panel }
+    palette.window: panel
+    palette.windowText: ink
+    palette.base: raised
+    palette.alternateBase: raised
+    palette.text: ink
+    palette.button: raised
+    palette.buttonText: ink
+    palette.highlight: amber
+    palette.highlightedText: "#0e1118"
+    palette.mid: line
+    palette.placeholderText: dim
+
     readonly property var visibilities: [
         { value: "always", label: "Always" },
         { value: "attention", label: "When it needs attention" },
         { value: "never", label: "Never" }
     ]
+    readonly property var whens: [
+        { value: "always", label: "Always" },
+        { value: "screens", label: "Per screen" },
+        { value: "schedule", label: "On a schedule" }
+    ]
 
-    /// { key, label, running } for every tray app, running ones first.
+    /// { key, label, icon, running } for every tray app, running ones first.
     readonly property var apps: {
         const out = []
         const seen = {}
@@ -38,14 +72,14 @@ Pane {
             const key = timepiece.trayKey(t)
             if (seen[key]) continue
             seen[key] = true
-            out.push({ key: key, label: t.title || key, running: true })
+            out.push({ key: key, label: t.title || key, icon: t.icon || "", running: true })
         }
         const kept = Object.keys(timepiece.trayVisibility).concat(Object.keys(timepiece.trayFullScreen),
                      Object.keys(timepiece.trayScreens), Object.keys(timepiece.traySchedule)).sort()
         for (const key of kept) {
             if (seen[key]) continue
             seen[key] = true
-            out.push({ key: key, label: key, running: false })
+            out.push({ key: key, label: key, icon: "", running: false })
         }
         return out
     }
@@ -65,6 +99,14 @@ Pane {
         timepiece.trayFullScreen = m
     }
 
+    // ---- When: one of Always, Per screen, On a schedule ----
+    function whenOf(key) { return scheduleOf(key) ? "schedule" : perScreenOf(key) ? "screens" : "always" }
+    function setWhen(key, value) {
+        if (value === whenOf(key)) return
+        setPerScreen(key, value === "screens")
+        setSchedule(key, value === "schedule")
+    }
+
     // ---- Per screen (decision 40) ----
     /// Connected screens, then screens kept in a setting but not connected now.
     function screenNamesFor(key) {
@@ -73,8 +115,18 @@ Pane {
             if (names.indexOf(n) < 0) names.push(n)
         return names
     }
+    /// "Screen 1 · DELL U2720Q" (plate p. 98): its number and model, or its
+    /// connector name when it has no model or is not connected.
+    function screenLabel(name) {
+        const list = Qt.application.screens
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].name === name) return "Screen " + (i + 1) + " · " + (list[i].model || name)
+        }
+        return name
+    }
     function perScreenOf(key) { return timepiece.trayScreens[key] !== undefined }
     function setPerScreen(key, on) {
+        if (on === perScreenOf(key)) return
         const m = Object.assign({}, timepiece.trayScreens)
         if (on) m[key] = Qt.application.screens.map(sc => sc.name) // starts as every connected screen
         else delete m[key]
@@ -90,7 +142,8 @@ Pane {
     }
 
     // ---- On a schedule (decision 40) ----
-    readonly property var dayLabels: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] // PLACEHOLDER wording
+    /// The weekday dots' letters, Monday first (plate p. 98).
+    readonly property var dayLetters: ["M", "T", "W", "T", "F", "S", "S"]
     /// PLACEHOLDER: the range a new schedule starts with.
     readonly property var newRange: ({ days: [1, 2, 3, 4, 5], from: "09:00", to: "17:00" })
     function scheduleOf(key) { return timepiece.traySchedule[key] !== undefined }
@@ -101,6 +154,7 @@ Pane {
         timepiece.traySchedule = m
     }
     function setSchedule(key, on) {
+        if (on === scheduleOf(key)) return
         if (on) {
             setRanges(key, [newRange])
         } else {
@@ -113,7 +167,10 @@ Pane {
         const ranges = rangesOf(key)
         if (index >= ranges.length) ranges.push(Object.assign({}, newRange))
         Object.assign(ranges[index], change)
-        setRanges(key, ranges)
+        // A range left with no weekdays goes (the dots are its only control).
+        if (ranges[index].days.length === 0) ranges.splice(index, 1)
+        if (ranges.length === 0) setSchedule(key, false)
+        else setRanges(key, ranges)
     }
     function removeRange(key, index) {
         const ranges = rangesOf(key)
@@ -122,142 +179,282 @@ Pane {
         else setRanges(key, ranges)
     }
 
+    // Column widths, in the plate's proportions for a 1040 px window (App
+    // takes the rest).
+    readonly property int showsWidth: 240
+    readonly property int whenWidth: 240
+    readonly property int fullWidth: 112
+
     ColumnLayout {
         anchors.fill: parent
-        spacing: 8
+        anchors.margins: 24
+        spacing: 6
 
-        Label {
-            text: "Tray apps" // PLACEHOLDER wording
-            font.bold: true
+        // The column heads.
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 16; Layout.rightMargin: 16
+            spacing: 24
+            Repeater {
+                model: [{ t: "APP", w: -1 }, { t: "SHOWS", w: settings.showsWidth }, { t: "WHEN", w: settings.whenWidth },
+                        { t: "IN FULL SCREEN", w: settings.fullWidth }]
+                delegate: Label {
+                    required property var modelData
+                    text: modelData.t
+                    color: settings.dim
+                    font.pixelSize: 11; font.letterSpacing: 1.5; font.weight: Font.DemiBold
+                    Layout.fillWidth: modelData.w < 0
+                    Layout.preferredWidth: modelData.w < 0 ? -1 : modelData.w
+                    horizontalAlignment: modelData.w === settings.fullWidth ? Text.AlignRight : Text.AlignLeft
+                }
+            }
         }
         Label {
             visible: settings.apps.length === 0
-            text: "No tray apps" // PLACEHOLDER wording
-            opacity: 0.6
+            text: "No tray apps" // PLACEHOLDER wording (the plate has no empty state)
+            color: settings.dim
+            Layout.leftMargin: 16
         }
         ListView {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            spacing: 6
+            spacing: 8
             model: settings.apps
-            delegate: GridLayout {
+            delegate: Rectangle {
                 id: row
                 required property var modelData
-                objectName: "app-" + modelData.key
+                readonly property string key: modelData.key
+                readonly property string when: settings.whenOf(key)
+                objectName: "app-" + key
                 width: ListView.view.width
-                columns: 2
-                Label {
-                    Layout.columnSpan: 2
-                    text: row.modelData.label + (row.modelData.running ? "" : "  (not running)")
-                    font.bold: true
-                    elide: Text.ElideRight
-                    Layout.fillWidth: true
-                }
-                Label { text: "Shows" }
-                ComboBox {
-                    objectName: "visibility"
-                    model: settings.visibilities
-                    textRole: "label"
-                    valueRole: "value"
-                    currentIndex: settings.visibilities.findIndex(v => v.value === settings.visibilityOf(row.modelData.key))
-                    onActivated: (index) => settings.setVisibility(row.modelData.key, settings.visibilities[index].value)
-                }
-                Label { text: "When" }
-                RowLayout {
-                    CheckBox {
-                        objectName: "fullScreen"
-                        text: "In full screen"
-                        checked: settings.fullScreenOf(row.modelData.key)
-                        onToggled: settings.setFullScreen(row.modelData.key, checked)
-                    }
-                    CheckBox {
-                        objectName: "perScreen"
-                        text: "Per screen"
-                        checked: settings.perScreenOf(row.modelData.key)
-                        onToggled: settings.setPerScreen(row.modelData.key, checked)
-                    }
-                    CheckBox {
-                        objectName: "onSchedule"
-                        text: "On a schedule"
-                        checked: settings.scheduleOf(row.modelData.key)
-                        onToggled: settings.setSchedule(row.modelData.key, checked)
-                    }
-                }
-                // Per screen: the screens its icon may show or peek on.
-                Label { text: "Screens"; visible: screens.visible }
-                Flow {
-                    id: screens
-                    objectName: "screens"
-                    visible: settings.perScreenOf(row.modelData.key)
-                    Layout.fillWidth: true
-                    spacing: 6
-                    Repeater {
-                        model: screens.visible ? settings.screenNamesFor(row.modelData.key) : []
-                        delegate: CheckBox {
-                            required property string modelData
-                            objectName: "screen-" + modelData
-                            text: modelData
-                            checked: settings.screenChosen(row.modelData.key, modelData)
-                            onToggled: settings.setScreenChosen(row.modelData.key, modelData, checked)
-                        }
-                    }
-                }
-                // On a schedule: when the visibility above applies; outside
-                // these ranges it is When it needs attention.
-                Label { text: "Schedule"; visible: schedule.visible; Layout.alignment: Qt.AlignTop }
+                height: body.implicitHeight + 24
+                radius: 10
+                // A row with its screens or ranges open stands out (plate p. 98).
+                color: when !== "always" ? settings.raised : "transparent"
+
                 ColumnLayout {
-                    id: schedule
-                    objectName: "schedule"
-                    visible: settings.scheduleOf(row.modelData.key)
-                    Layout.fillWidth: true
-                    Repeater {
-                        model: schedule.visible ? settings.rangesOf(row.modelData.key) : []
-                        delegate: Flow {
-                            id: range
-                            required property var modelData
-                            required property int index
-                            objectName: "range-" + index
+                    id: body
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                    anchors.margins: 12; anchors.leftMargin: 16; anchors.rightMargin: 16
+                    spacing: 12
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 24
+                        // App: its icon on a small tile, its name, "(not running)".
+                        // It takes what the other columns leave, the same in
+                        // every row, so the columns line up.
+                        RowLayout {
                             Layout.fillWidth: true
-                            spacing: 4
-                            Repeater {
-                                model: 7
-                                delegate: CheckBox {
-                                    required property int index
-                                    objectName: "day-" + (index + 1)
-                                    text: settings.dayLabels[index]
-                                    checked: range.modelData.days.indexOf(index + 1) >= 0
-                                    onToggled: settings.editRange(row.modelData.key, range.index,
-                                        { days: checked ? range.modelData.days.concat([index + 1])
-                                                        : range.modelData.days.filter(d => d !== index + 1) })
+                            Layout.preferredWidth: 1
+                            Layout.minimumWidth: 0
+                            clip: true
+                            spacing: 14
+                            Rectangle {
+                                width: 36; height: 36; radius: 8
+                                color: settings.raised
+                                border.color: settings.line
+                                Image {
+                                    id: appIcon
+                                    anchors.centerIn: parent
+                                    width: 20; height: 20
+                                    sourceSize: Qt.size(20, 20)
+                                    source: row.modelData.icon ? "image://icon/" + row.modelData.icon : ""
+                                    visible: status === Image.Ready
+                                }
+                                Label {
+                                    anchors.centerIn: parent
+                                    visible: !appIcon.visible
+                                    text: row.modelData.label.charAt(0)
+                                    color: settings.dim
                                 }
                             }
-                            TextField {
-                                objectName: "from"
-                                text: range.modelData.from
-                                inputMask: "99:99"
-                                implicitWidth: 64
-                                onEditingFinished: if (text !== range.modelData.from) settings.editRange(row.modelData.key, range.index, { from: text })
+                            Label {
+                                text: row.modelData.label
+                                color: row.modelData.running ? settings.ink : settings.dim
+                                font.pixelSize: 17; font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                Layout.maximumWidth: implicitWidth
                             }
-                            Label { text: "to" } // PLACEHOLDER wording
-                            TextField {
-                                objectName: "to"
-                                text: range.modelData.to
-                                inputMask: "99:99"
-                                implicitWidth: 64
-                                onEditingFinished: if (text !== range.modelData.to) settings.editRange(row.modelData.key, range.index, { to: text })
+                            Label {
+                                // Takes the slack, so the name keeps its width.
+                                text: row.modelData.running ? "" : "(not running)"
+                                color: settings.dim
+                                font.pixelSize: 14
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
                             }
-                            Button {
-                                objectName: "removeRange"
-                                text: "Remove" // PLACEHOLDER wording
-                                onClicked: settings.removeRange(row.modelData.key, range.index)
+                        }
+                        ComboBox {
+                            objectName: "visibility"
+                            Layout.preferredWidth: settings.showsWidth
+                            model: settings.visibilities
+                            textRole: "label"
+                            valueRole: "value"
+                            currentIndex: settings.visibilities.findIndex(v => v.value === settings.visibilityOf(row.key))
+                            onActivated: (index) => settings.setVisibility(row.key, settings.visibilities[index].value)
+                        }
+                        ComboBox {
+                            objectName: "when"
+                            Layout.preferredWidth: settings.whenWidth
+                            model: settings.whens
+                            textRole: "label"
+                            valueRole: "value"
+                            currentIndex: settings.whens.findIndex(v => v.value === row.when)
+                            onActivated: (index) => settings.setWhen(row.key, settings.whens[index].value)
+                            // Amber while it narrows when (plate p. 98).
+                            background: Rectangle {
+                                radius: 6
+                                color: row.when !== "always" ? Qt.rgba(1, 0.698, 0.247, 0.12) : settings.raised
+                                border.color: row.when !== "always" ? settings.amber : settings.line
+                            }
+                        }
+                        Item {
+                            Layout.preferredWidth: settings.fullWidth
+                            implicitHeight: full.implicitHeight
+                            Switch {
+                                id: full
+                                objectName: "fullScreen"
+                                anchors.right: parent.right
+                                checked: settings.fullScreenOf(row.key)
+                                onToggled: settings.setFullScreen(row.key, checked)
                             }
                         }
                     }
-                    Button {
-                        objectName: "addRange"
-                        text: "Add a time" // PLACEHOLDER wording
-                        onClicked: settings.editRange(row.modelData.key, settings.rangesOf(row.modelData.key).length, {})
+
+                    // Per screen: its screens as chips, under When.
+                    ColumnLayout {
+                        id: screens
+                        objectName: "screens"
+                        visible: row.when === "screens"
+                        Layout.alignment: Qt.AlignRight
+                        Layout.preferredWidth: settings.whenWidth + 24 + settings.fullWidth
+                        spacing: 8
+                        Label { text: "Screens"; color: settings.dim; font.pixelSize: 13 }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 12
+                            Repeater {
+                                model: screens.visible ? settings.screenNamesFor(row.key) : []
+                                delegate: AbstractButton {
+                                    id: chip
+                                    required property string modelData
+                                    readonly property bool chosen: settings.screenChosen(row.key, modelData)
+                                    objectName: "screen-" + modelData
+                                    checkable: true
+                                    checked: chosen
+                                    padding: 10; leftPadding: 20; rightPadding: 20
+                                    contentItem: Label {
+                                        text: settings.screenLabel(chip.modelData)
+                                        color: chip.chosen ? settings.amber : settings.ink
+                                        font.pixelSize: 13; font.weight: Font.DemiBold
+                                    }
+                                    background: Rectangle {
+                                        radius: height / 2
+                                        color: chip.chosen ? Qt.rgba(1, 0.698, 0.247, 0.12) : settings.raised
+                                        border.color: chip.chosen ? settings.amber : settings.line
+                                    }
+                                    onToggled: settings.setScreenChosen(row.key, modelData, checked)
+                                }
+                            }
+                        }
+                    }
+
+                    // On a schedule: its time ranges with weekday dots, under When.
+                    ColumnLayout {
+                        id: schedule
+                        objectName: "schedule"
+                        visible: row.when === "schedule"
+                        Layout.alignment: Qt.AlignRight
+                        Layout.preferredWidth: settings.whenWidth + 24 + settings.fullWidth
+                        spacing: 8
+                        Label { text: "Time ranges"; color: settings.dim; font.pixelSize: 13 }
+                        Repeater {
+                            model: schedule.visible ? settings.rangesOf(row.key) : []
+                            delegate: RowLayout {
+                                id: range
+                                required property var modelData
+                                required property int index
+                                objectName: "range-" + index
+                                spacing: 22
+                                // The time pill: "09:00 – 17:30", each end editable.
+                                Rectangle {
+                                    implicitWidth: times.implicitWidth + 24
+                                    implicitHeight: 40
+                                    radius: 6
+                                    color: settings.raised
+                                    border.color: settings.line
+                                    RowLayout {
+                                        id: times
+                                        anchors.centerIn: parent
+                                        spacing: 2
+                                        TextField {
+                                            objectName: "from"
+                                            text: range.modelData.from
+                                            inputMask: "99:99"
+                                            color: settings.ink
+                                            background: null
+                                            horizontalAlignment: Text.AlignHCenter
+                                            implicitWidth: 52
+                                            onEditingFinished: if (text !== range.modelData.from) settings.editRange(row.key, range.index, { from: text })
+                                        }
+                                        Label { text: "–"; color: settings.ink }
+                                        TextField {
+                                            objectName: "to"
+                                            text: range.modelData.to
+                                            inputMask: "99:99"
+                                            color: settings.ink
+                                            background: null
+                                            horizontalAlignment: Text.AlignHCenter
+                                            implicitWidth: 52
+                                            onEditingFinished: if (text !== range.modelData.to) settings.editRange(row.key, range.index, { to: text })
+                                        }
+                                    }
+                                }
+                                // The weekday dots, amber when chosen.
+                                Row {
+                                    spacing: 7
+                                    Repeater {
+                                        model: 7
+                                        delegate: AbstractButton {
+                                            id: dot
+                                            required property int index
+                                            readonly property bool chosen: range.modelData.days.indexOf(index + 1) >= 0
+                                            objectName: "day-" + (index + 1)
+                                            width: 28; height: 28
+                                            onClicked: settings.editRange(row.key, range.index,
+                                                { days: chosen ? range.modelData.days.filter(d => d !== index + 1)
+                                                               : range.modelData.days.concat([index + 1]) })
+                                            contentItem: Label {
+                                                text: settings.dayLetters[dot.index]
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                                color: dot.chosen ? "#0e1118" : settings.dim
+                                                font.pixelSize: 12; font.weight: Font.Bold
+                                            }
+                                            background: Rectangle {
+                                                radius: width / 2
+                                                color: dot.chosen ? settings.amber : settings.raised
+                                                border.color: dot.chosen ? settings.amber : settings.line
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        AbstractButton {
+                            objectName: "addRange"
+                            padding: 2
+                            contentItem: Label {
+                                text: "+ Add a time range"
+                                color: settings.amber
+                                font.pixelSize: 14; font.weight: Font.DemiBold
+                            }
+                            background: null
+                            onClicked: settings.editRange(row.key, settings.rangesOf(row.key).length, {})
+                        }
                     }
                 }
             }

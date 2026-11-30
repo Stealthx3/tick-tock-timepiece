@@ -415,7 +415,7 @@ Decision 40. The data model is in `src/core/tray.h`; the look is a placeholder.
   - e2e `trayrules`: Schedule and Screens load from the settings file and hide the test app's icon, which shows again without them.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 22/22; Plasma 6.6.7 LTS: 19/19; no Plasma installed: 4/4.
 
-## Artbook 5.12 and 5.13: covering, Night light's pad, the amber microphone: built, in review
+## Artbook 5.12 and 5.13: covering, Night light's pad, the amber microphone: merged (tick-tock-timepiece#19)
 
 The rules of artbook 5.12 and 5.13 that change behaviour (the looks follow in a second pull request):
 
@@ -439,12 +439,31 @@ The rules of artbook 5.12 and 5.13 that change behaviour (the looks follow in a 
   - e2e `statuspie`: the hold opens `hub-pad` in the real app when the controls desktop module has `NightLight`.
 - **Results in the lab (2026-11-30)**, with tick-tock-controls main: Plasma 6.8.3: 23/23; Plasma 6.6.7 LTS: 21/21 (no `NightLight` there, so the e2e pad check is skipped); no Plasma installed: 4/4.
 
-## Next
+## Artbook 5.13 looks: moving, tray settings, the peek: built, in review
 
-- The looks of artbook 5.13 (second pull request):
-  - moving The Timepiece (plate p. 92): the placement outlines, the lit target, the ring filling during the hold, the 280 ms glide;
-  - the tray settings layout (plate p. 98): columns, the When choice, weekday dots, screen chips;
-  - the peek's glass disc and fade (plate p. 103).
+The plates' values are final (artbook 5.13). They stay in this project's QML until tick-tock-themes exposes them.
+
+- **Moving The Timepiece (rule 4.15, plate p. 92):**
+  - The clock's ring fills in amber during the 600 ms hold (`holdRing`, `holdProgress`).
+  - While it is carried, the ten placements show as faint dashed outlines (400 × 80 px, 80 × 400 on a side edge), at each placement's end of its edge. The nearest is lit amber (`dropTarget`). They stay inside the screen, 8 px from its edges (PLACEHOLDER inset; the plate gives no value).
+  - Let go, it glides into the lit placement in 280 ms (`glideMs`, `gliding`).
+- **Tray settings (rule 4.15, plate p. 98):**
+  - Columns App, Shows, When and In full screen (a switch). Each app has its icon on a tile, its name, and "(not running)" beside a closed one.
+  - When is one choice (Always, Per screen, On a schedule), and the row opens its screens or its time ranges in place. Choosing one clears the other's key.
+  - Time ranges appear as "09:00 – 17:00" pills with editable ends, and weekday dots that are amber when chosen. A range left with no days goes. "+ Add a time range".
+  - Screens appear as chips, "Screen 1 · <model>", amber when chosen.
+  - The window is 1040 × 640, with Ember's dark panel. The combo boxes and switch are still the system style.
+- **The peek (rule 4.20, plate p. 103):**
+  - The icon sits on a glass disc of radius 24 px (fill rgba(14,17,24,0.9), rim rgba(255,255,255,0.22)), with the attention dot (radius 6 px, #FFB23F) on its rim.
+  - It fades in over 280 ms and fades out once attended.
+  - The disc is the surface's input region. `PeekRect` still reports the icon's usual spot (`spots`).
+- **Tests:**
+  - renderer: the ring during the hold; the outlines' sizes and the lit one; the 280 ms glide; the disc's size and centre; the dot; the When choice; weekday dots and screen chips.
+  - The settings tests look rows up afresh after each change, since the list is rebuilt.
+  - With `TICKTOCK_TIMEPIECE_SNAPSHOT` the renderer test also saves the carry, the tray settings and the peek.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 23/23; Plasma 6.6.7 LTS: 21/21; no Plasma installed: 4/4.
+
+## Next
 - Use tick-tock-input's `ticktock-fake-input` (keydown and keyup are in tick-tock-input#7) and drop the copy here.
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
 
@@ -481,9 +500,9 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
   - 38, a dropped bead stays where it lands and opens there, as built.
   - 3, the sliver lies on the edge The Timepiece sat on, as long as it and in its place, as built.
   - 34, 43 and 44: the live values, the lists' wording and choosing a tray app are final as built. Do not disturb and Night light are flip slices; holding Night light opens its pad. Built.
-  - 37, the drag's look: faint dashed outlines of the ten placements (400 × 80 px), the nearest lit amber; the clock's ring fills during the 600 ms hold; a 280 ms glide on release. To build.
-  - 41, the tray settings: the layout of plate p. 98, with columns Shows, When (Always, Per screen or On a schedule: one choice) and In full screen, time ranges with weekday dots, screen chips, and "(not running)". To build.
-  - 46, the peek: a glass disc of radius 24 px (fill rgba(14,17,24,0.9), rim rgba(255,255,255,0.22)), the attention dot (radius 6 px, #FFB23F), a 280 ms fade in, and a fade out once attended. To build.
+  - 37, the drag's look: faint dashed outlines of the ten placements (400 × 80 px), the nearest lit amber; the clock's ring fills during the 600 ms hold; a 280 ms glide on release. Built.
+  - 41, the tray settings: the layout of plate p. 98, with columns Shows, When (Always, Per screen or On a schedule: one choice) and In full screen, time ranges with weekday dots, screen chips, and "(not running)". Built.
+  - 46, the peek: a glass disc of radius 24 px (fill rgba(14,17,24,0.9), rim rgba(255,255,255,0.22)), the attention dot (radius 6 px, #FFB23F), a 280 ms fade in, and a fade out once attended. Built.
   - 32 (amber): the microphone glyph is amber while any app records. Built.
 
 ## Open points
@@ -525,9 +544,8 @@ Questions the design documents do not answer; each has a marked placeholder in c
     - a slice-level glyph per connection type;
     - (GUESS) an app capturing a speaker's monitor, such as a screen recorder taking desktop sound, counts as capturing audio; paused streams and level meters do not.
 33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
-41. **Tray settings wording and window** (decided in artbook 5.13, plate p. 98; to build in the looks pull request; until then PLACEHOLDER): "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "Per screen", "On a schedule", "Screens", "Schedule", the weekday names, "to", "Remove", "Add a time", "(not running)"; also the new schedule's first range, weekdays 09:00 to 17:00. Kept apps that are not running are listed by key, since their title is not known.
+41. **Tray settings wording and window**: decided in artbook 5.13 (plate p. 98) and built. Still PLACEHOLDER: the empty state "No tray apps", and a new schedule's first range. Former placeholder wording: "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "Per screen", "On a schedule", "Screens", "Schedule", the weekday names, "to", "Remove", "Add a time", "(not running)"; also the new schedule's first range, weekdays 09:00 to 17:00. Kept apps that are not running are listed by key, since their title is not known.
 45. **The pie's moment under a Meta-drag:** the pie the press opens shows until the first move past the drag distance, because the surface learns the modifiers only after it has the keyboard. Taking the keyboard on hover, or KWin passing the modifiers with the press, would avoid it.
-46. **The peek's look and fade** (decided in artbook 5.13; to build in the looks pull request): a backing disc behind the icon so it reads over any picture, the amber dot, and the fade time (PLACEHOLDERS). An app that asks for attention again while it fades comes back at once.
 
 ## Interface needs
 

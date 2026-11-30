@@ -449,7 +449,12 @@ private Q_SLOTS:
         const QPoint c = m_view->property("clockRect").toRectF().center().toPoint();
         QTest::mousePress(w, Qt::LeftButton, {}, c);
         QVERIFY(pie->property("open").toBool()); // the press opens the home pie (rule 4.2)
+        // The clock's ring fills during the hold (plate p. 92).
+        QQuickItem *ring = findItem(w->contentItem(), QStringLiteral("holdRing"));
+        QVERIFY(ring);
+        QTRY_VERIFY(ring->isVisible() && m_view->property("holdProgress").toDouble() > 0);
         QTRY_COMPARE(m_view->property("dragging").toString(), QStringLiteral("timepiece"));
+        QVERIFY(!ring->isVisible());
         QVERIFY(!pie->property("open").toBool()); // and the move closes it
         QCOMPARE(m_view->property("inputRegion").toRectF(), QRectF(0, 0, 1280, 800));
         // Carried to the upper left: the clock follows the pointer.
@@ -460,10 +465,31 @@ private Q_SLOTS:
         }
         QCOMPARE(m_view->property("dropPlacement").toString(), QStringLiteral("left-top"));
         QCOMPARE(m_view->property("dragShiftX").toDouble(), double(p.x() - c.x()));
-        QQuickItem *target = m_view->findChild<QQuickItem *>(QStringLiteral("dropTarget"));
+        // The ten placements as outlines, 400 × 80 px (80 × 400 on a side
+        // edge); the nearest is the lit one (plate p. 92).
+        QQuickItem *target = findItem(w->contentItem(), QStringLiteral("dropTarget"));
         QVERIFY(target && target->isVisible());
+        QCOMPARE(QSizeF(target->width(), target->height()), QSizeF(80, 400));
+        QQuickItem *other = findItem(w->contentItem(), QStringLiteral("outline-bottom-center"));
+        QVERIFY(other && other->isVisible());
+        QCOMPARE(QSizeF(other->width(), other->height()), QSizeF(400, 80));
+        for (const char *name : {"bottom-left", "bottom-right", "top-center", "top-left", "top-right", "left-bottom", "right-top", "right-bottom"}) {
+            QVERIFY2(findItem(w->contentItem(), QStringLiteral("outline-") + QLatin1String(name)), name);
+        }
+        QVERIFY(!findItem(w->contentItem(), QStringLiteral("outline-left-top"))); // it is the lit one
+        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
+            QTest::qWait(50);
+            QVERIFY(w->grabWindow().save(QString::fromLocal8Bit(out) + QStringLiteral("-carry.png")));
+        }
+        m_view->setProperty("motionScale", 1.0); // to see the glide's time
         QTest::mouseRelease(w, Qt::LeftButton, {}, p);
         QCOMPARE(m_view->property("dragging").toString(), QString());
+        // It glides there in 280 ms (plate p. 92).
+        QVERIFY(m_view->property("gliding").toBool());
+        QCOMPARE(m_view->property("moveMs").toInt(), 280);
+        QTRY_VERIFY(!m_view->property("gliding").toBool());
+        m_view->setProperty("motionScale", 0.0);
+        QVERIFY(!findItem(w->contentItem(), QStringLiteral("dropTarget")));
         QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("left-top"));
         QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("left-top"));
         QVERIFY(m_controller->property("vertical").toBool());
@@ -926,7 +952,22 @@ private Q_SLOTS:
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("behind"));
         QTRY_COMPARE(peek->property("ids").toStringList(), QStringList{QStringLiteral(":1.9/SNI")});
         QVERIFY(peek->property("active").toBool());
-        QCOMPARE(peek->property("rects").toList().first().toRectF(), shownAt.toRectF()); // its usual spot
+        QCOMPARE(peek->property("spots").toList().first().toRectF(), shownAt.toRectF()); // its usual spot
+        // On a glass disc of radius 24 px centred there, with the amber dot
+        // of radius 6 px (plate p. 103); the disc takes the input.
+        const QRectF disc = peek->property("rects").toList().first().toRectF();
+        QCOMPARE(disc.size(), QSizeF(48, 48));
+        QCOMPARE(disc.center(), shownAt.toRectF().center());
+        auto *pw = qobject_cast<QQuickWindow *>(win.get());
+        QQuickItem *dot = findItem(findItem(pw->contentItem(), QStringLiteral("peek-:1.9/SNI")), QStringLiteral("dot"));
+        QVERIFY(dot);
+        QCOMPARE(dot->width(), 12.0);
+        QCOMPARE(dot->property("color").value<QColor>(), QColor(QStringLiteral("#FFB23F")));
+        QCOMPARE(peek->property("fadeMs").toInt(), 0); // 280 ms times the motion scale (0 here)
+        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
+            QTest::qWait(50);
+            QVERIFY(pw->grabWindow().copy(shownAt.toRect().adjusted(-60, -60, 60, 60)).save(QString::fromLocal8Bit(out) + QStringLiteral("-peek.png")));
+        }
 
         // A click on it activates the app.
         QTest::mouseClick(qobject_cast<QQuickWindow *>(win.get()), Qt::LeftButton, {}, shownAt.toRectF().center().toPoint());
@@ -1010,7 +1051,7 @@ private Q_SLOTS:
             import org.ticktock.timepiece
             Window {
                 id: win
-                width: 560; height: 420; visible: true
+                width: 1040; height: 640; visible: true
                 property alias settings: s
                 required property var timepiece
                 TraySettings { id: s; anchors.fill: parent; timepiece: win.timepiece }
@@ -1032,18 +1073,18 @@ private Q_SLOTS:
         QVariant r;
         QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral(":1.5/StatusNotifierItem")));
         QVERIFY(r.toRectF().isEmpty());
-        QQuickItem *row = findItem(sw->contentItem(), QStringLiteral("app-chat"));
-        QVERIFY(row);
-        QQuickItem *combo = findItem(row, QStringLiteral("visibility"));
-        QVERIFY(combo);
-        QCOMPARE(combo->property("currentValue").toString(), QStringLiteral("attention"));
+        // The rows are rebuilt when the settings change: found afresh each time.
+        const auto row = [&] { return findItem(sw->contentItem(), QStringLiteral("app-chat")); };
+        QVERIFY(row());
+        const auto shows = [&] { return findItem(row(), QStringLiteral("visibility"))->property("currentValue").toString(); };
+        QCOMPARE(shows(), QStringLiteral("attention"));
         QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("always")));
-        QCOMPARE(combo->property("currentValue").toString(), QStringLiteral("always"));
+        QTRY_COMPARE(shows(), QStringLiteral("always"));
         QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral(":1.5/StatusNotifierItem")));
         QVERIFY(!r.toRectF().isEmpty());
 
         // In full screen: a click on its check box.
-        QQuickItem *full = findItem(row, QStringLiteral("fullScreen"));
+        QQuickItem *full = findItem(row(), QStringLiteral("fullScreen"));
         QVERIFY(full);
         const QPointF fc = full->mapToScene(QPointF(full->width() / 2, full->height() / 2));
         QTest::mouseClick(sw, Qt::LeftButton, {}, fc.toPoint());
@@ -1117,7 +1158,7 @@ private Q_SLOTS:
             import org.ticktock.timepiece
             Window {
                 id: win
-                width: 640; height: 600; visible: true
+                width: 1040; height: 640; visible: true
                 property alias settings: s
                 required property var timepiece
                 TraySettings { id: s; anchors.fill: parent; timepiece: win.timepiece }
@@ -1133,41 +1174,55 @@ private Q_SLOTS:
             QTest::mouseClick(sw, Qt::LeftButton, {}, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
         };
         const auto schedule = [&] { return m_view->property("traySchedule").toMap().value(QStringLiteral("chat")).toString(); };
-        QQuickItem *row = findItem(sw->contentItem(), QStringLiteral("app-chat"));
-        QVERIFY(row);
+        // The rows are rebuilt when the settings change: found afresh each time.
+        const auto row = [&] { return findItem(sw->contentItem(), QStringLiteral("app-chat")); };
+        QVERIFY(row());
 
+        // When is one choice (plate p. 98): Always, Per screen, On a schedule.
+        const auto when = [&] { return findItem(row(), QStringLiteral("when"))->property("currentValue").toString(); };
+        QCOMPARE(when(), QStringLiteral("always"));
+        const auto setWhen = [&](const QString &v) {
+            QMetaObject::invokeMethod(settings(win.get()), "setWhen", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, v));
+        };
         // On a schedule starts with weekdays, nine to five (PLACEHOLDER).
-        click(findItem(row, QStringLiteral("onSchedule")));
+        setWhen(QStringLiteral("schedule"));
         QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri 09:00-17:00"));
-        // Saturday too.
-        QTRY_VERIFY(findItem(row, QStringLiteral("range-0")));
-        click(findItem(findItem(row, QStringLiteral("range-0")), QStringLiteral("day-6")));
+        QTRY_COMPARE(when(), QStringLiteral("schedule"));
+        // Saturday too: a click on its dot.
+        QTRY_VERIFY(findItem(row(), QStringLiteral("range-0")));
+        click(findItem(findItem(row(), QStringLiteral("range-0")), QStringLiteral("day-6")));
         QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri,Sat 09:00-17:00"));
         // A second time, then a new end time typed in.
-        click(findItem(row, QStringLiteral("addRange")));
+        click(findItem(row(), QStringLiteral("addRange")));
         QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri,Sat 09:00-17:00; Mon,Tue,Wed,Thu,Fri 09:00-17:00"));
-        QTRY_VERIFY(findItem(findItem(row, QStringLiteral("range-1")), QStringLiteral("to")));
+        QTRY_VERIFY(findItem(findItem(row(), QStringLiteral("range-1")), QStringLiteral("to")));
         const QVariantMap newEnd{{QStringLiteral("to"), QStringLiteral("22:30")}};
         QMetaObject::invokeMethod(settings(win.get()), "editRange", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, 1), Q_ARG(QVariant, newEnd));
         QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri,Sat 09:00-17:00; Mon,Tue,Wed,Thu,Fri 09:00-22:30"));
-        QVERIFY(findItem(findItem(row, QStringLiteral("range-0")), QStringLiteral("removeRange")));
+        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
+            m_view->setProperty("trayFullScreen", QVariantMap{{QStringLiteral("gone-app"), true}}); // a "(not running)" row
+            QTest::qWait(100);
+            QVERIFY(sw->grabWindow().save(QString::fromLocal8Bit(out) + QStringLiteral("-traysettings.png")));
+            m_view->setProperty("trayFullScreen", QVariantMap{});
+        }
         QMetaObject::invokeMethod(settings(win.get()), "removeRange", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, 0));
         QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri 09:00-22:30"));
-        click(findItem(row, QStringLiteral("onSchedule")));
+        // Per screen replaces the schedule: one choice.
+        setWhen(QStringLiteral("screens"));
         QTRY_VERIFY(!m_view->property("traySchedule").toMap().contains(QStringLiteral("chat")));
 
-        // Per screen starts with every connected screen; unticking this one
-        // hides the icon here.
-        click(findItem(row, QStringLiteral("perScreen")));
+        // Per screen starts with every connected screen; a click on this
+        // one's chip hides the icon here.
         QTRY_VERIFY(m_view->property("trayScreens").toMap().value(QStringLiteral("chat")).toStringList().contains(here));
         QVERIFY(shows());
         QQuickItem *box = nullptr;
-        QTRY_VERIFY((box = findItem(row, QStringLiteral("screen-") + here)));
+        QTRY_VERIFY((box = findItem(row(), QStringLiteral("screen-") + here)));
         click(box);
         QTRY_VERIFY(!m_view->property("trayScreens").toMap().value(QStringLiteral("chat")).toStringList().contains(here));
         QVERIFY(!shows());
-        click(findItem(row, QStringLiteral("perScreen")));
+        setWhen(QStringLiteral("always"));
         QTRY_VERIFY(!m_view->property("trayScreens").toMap().contains(QStringLiteral("chat")));
+        QVERIFY(!m_view->property("traySchedule").toMap().contains(QStringLiteral("chat")));
         QVERIFY(shows());
     }
 
