@@ -82,6 +82,11 @@ case "$TT_CASE" in
 show)
     start_app
     check presence placed "$(prop Presence)"
+    # The time comes from Plasma's clock: the session's time, to the minute
+    # (either side of a minute boundary).
+    now=$(date +%H:%M); before=$(date -d '1 minute ago' +%H:%M); shown=$(prop ClockTime)
+    [ "$shown" = "$before" ] && now="$before"
+    check clock-time "$now" "$shown"
     check placement bottom-center "$(prop Placement)"
     check mapped "boolean true" "$(prop Mapped)"
     fp=$(prop Footprint); clock=$(prop ClockRect); band=$(prop StatusBandRect)

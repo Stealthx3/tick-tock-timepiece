@@ -29,8 +29,9 @@ Item {
     /// Effects speed: 1 is the default half-speed look; 0 turns animation off.
     property real motionScale: 1
 
-    /// The time shown. PLACEHOLDER: a minute-aligned timer of its own until
-    /// the host drives it from libclock's AlignedTimer (set ownTimer false).
+    /// The time shown. The host drives it from Plasma's clock and sets
+    /// ownTimer false; standalone (tests, Plasma-free) a minute-aligned timer
+    /// of its own keeps it.
     property date now: new Date()
     property bool ownTimer: true
 
