@@ -142,7 +142,7 @@ Item {
     /// run there) or "placeholder".
     property string homeSource: "placeholder"
     Connections {
-        target: root.home
+        target: root.home || null
         ignoreUnknownSignals: true
         function onSummonFailed() {
             root.homeExternal = false
@@ -806,7 +806,7 @@ Item {
     ControlHost {
         id: controls
         pie: pie
-        bindings: root.bindings
+        bindings: root.bindings || []
     }
 
     // The fan sits under The Timepiece: the clock and the core cover its base (rule 4.2).

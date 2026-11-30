@@ -504,6 +504,12 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - renderer: the button is dimmed without it, a click asks with "timepiece" and opens no pie, and it is lit while the overview is open.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4.
 
+## Renderer tests on Qt 6.8 (Debian 13): built, in review
+
+- **The tray settings tests wait for the window's polish before each click** (`QQuickTest::qWaitForPolish`). A row rebuilt after a settings change is laid out on the next polish. On Qt 6.8.2 (the shell's Debian 13 job) the click on Saturday's dot landed where the dot was first put, and missed it. The renderer test links Qt6::QuickTest for this.
+- **Two warnings are gone:** `Connections { target: root.home }` and ControlHost's `bindings` now take `null` and `[]` when the host or a test leaves them undefined.
+- **Not reproduced on Debian in the lab:** building a Debian image ran the shared guest out of disk. Lab: Plasma 6.8.3 and Plasma 6.6.7 LTS renderer tests pass, with no warnings.
+
 ## Next
 
 - tick-tock-context-pies' locked `updateSlotMemory(path, fn)` for the tray pie's slot memory, when it lands.
