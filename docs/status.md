@@ -284,7 +284,7 @@ Maintainer decision 31 (see the decision log).
     - Bluetooth: the paired devices, switching on, and connecting a device.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 17/17; Plasma 6.6.7 LTS: 16/16; no Plasma installed: 4/4.
 
-## Meta and press-drag moves The Timepiece: built, in review
+## Meta and press-drag moves The Timepiece: merged (tick-tock-timepiece#13)
 
 Maintainer decision 35, way 2.
 
@@ -302,9 +302,37 @@ Maintainer decision 35, way 2.
   - The e2e session now stops the app by its process id and waits for its D-Bus name to go (`stop_app`). On Ubuntu's `sh`, `kill $(jobs -p)` left the first app running, so the second case talked to it.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 18/18; Plasma 6.6.7 LTS: 17/17; no Plasma installed: 4/4.
 
+## The tray peek over full-screen apps: built, in review
+
+Maintainer decision 39, the exception to rule 4.20.
+
+- **When it peeks:** behind a full-screen app, a tray app set to show "in full screen" (tray settings) that needs attention shows only its icon. The rest of The Timepiece stays behind.
+- **Where:** at its usual spot in the band, where it would be with The Timepiece shown at its placement (`usualIconRect`), with its amber dot.
+- **The surface:** a second layer surface on the **overlay layer**, above full-screen windows, the size of the screen.
+  - Its input region is only the icons, and it never takes the keyboard.
+  - It is mapped only while an icon peeks or fades.
+  - The main surface stays unmapped.
+- **A click** on the icon activates the app, as in the band.
+- **When the attention ends**, the icon fades out (760 ms at the default look, PLACEHOLDER: the bead's fold back), and the surface then unmaps.
+  - An app set to Never does not peek, and neither does one without the full-screen setting.
+- **Renderer:** `Timepiece.peekItems` and `TrayPeek.qml`.
+- **Host:** the overlay surface, its input mask, and the test-only state commit now shared by both surfaces (`commitWindowStateForTests`).
+- **D-Bus (tests):** `PeekShowing`, `PeekIcons`, `PeekRect`, `PeekCandidates`. `TrayItems` now also shows each app's key (`[appId]`).
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 19/19; Plasma 6.6.7 LTS: 18/18; no Plasma installed: 4/4.
+- **Found on the way:** a KStatusNotifierItem's `Id` is "<application name>_<item id>" (for example `timepiece-test-trayapp_ticktock-test-tray`), and that is the key its settings are kept under.
+- **Tests:**
+  - renderer `trayPeek`:
+    - no peek while shown;
+    - behind a full-screen window, only the app set to full screen peeks, at its usual spot;
+    - a click activates it;
+    - when its attention ends it goes.
+  - e2e `peek`, new, with the real KStatusNotifierItem test app and a full-screen window in the nested KWin:
+    - The Timepiece goes behind and its surface unmaps;
+    - the overlay surface maps with only that icon, at the spot it had in the band;
+    - a click activates the app, whose attention then ends, and the peek goes.
+
 ## Next
 
-- Maintainer decision 39: the tray peek on an overlay-layer surface (the in-full-screen exception to rule 4.20).
 - The design answers still open (32, 38, 40 and 41), then build them.
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
 - When tick-tock-home lands `Menu()` and `Activate(path)` (decision 42): draw its home menu at the clock and activate through it; keep `SummonAnchored` and then the placeholder as fallbacks. Check both end to end.
@@ -327,7 +355,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
   - Use them when tick-tock-home has them.
   - Fall back to `SummonAnchored` when only that exists, and to the placeholder home menu when neither does.
   - Next, when tick-tock-home lands them.
-- **39, the tray peek** (maintainer decision, 2026-11-30): only that tray icon appears, at its usual spot in the band, on an overlay-layer surface above the full-screen app. It fades after the attention ends. Next.
+- **39, the tray peek** (maintainer decision, 2026-11-30): only that tray icon appears, at its usual spot in the band, on an overlay-layer surface above the full-screen app. It fades after the attention ends. Built.
 
 ## Open points
 
@@ -376,6 +404,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
 43. **Choosing a tray app in the Tray apps list** activates it, as a click on its icon does (rule 4.14). Decision 31 says only that the list opens.
 44. **The Wi-Fi and Bluetooth lists' wording and contents** (PLACEHOLDER): "Connected", the strength in percent, "· password" for a secured network not yet saved, "No networks", "No devices". Hidden networks and unpaired devices (discovery) are left out.
 45. **The pie's moment under a Meta-drag:** the pie the press opens shows until the first move past the drag distance, because the surface learns the modifiers only after it has the keyboard. Taking the keyboard on hover, or KWin passing the modifiers with the press, would avoid it.
+46. **The peek's look and fade:** a backing disc behind the icon so it reads over any picture, the amber dot, and the fade time (PLACEHOLDERS). An app that asks for attention again while it fades comes back at once.
 
 ## Interface needs
 

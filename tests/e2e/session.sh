@@ -356,6 +356,41 @@ traypie)
     check pie-closed "boolean false" "$(prop PieOpen)"
     checkmatch settings-is-a-window "*Tray settings*" "$(prop Windows)"
     ;;
+peek)
+    # Decision 39: the test tray app is set to show in full screen. Behind a
+    # full-screen window only its icon peeks, at its usual spot, on the
+    # overlay layer; a click activates it, its attention ends, and it fades.
+    # (Not `id`: kwin_js sets that.)
+    mkdir -p "$XDG_CONFIG_HOME"
+    # KStatusNotifierItem's Id is "<application name>_<item id>".
+    printf '[TrayApps][timepiece-test-trayapp_ticktock-test-tray]\nFullScreen=true\n' >"$XDG_CONFIG_HOME/ticktock-timepiecerc"
+    start_app
+    "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
+    i=0
+    while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Test tray")" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    trayid=$(ask TrayItemId "string:Test tray")
+    usual=$(ask IconRect "string:$trayid"); info "icon in its band: $usual"
+    check settings-loaded "timepiece-test-trayapp_ticktock-test-tray=attention full-screen" "$(prop TraySettings)"
+    check no-peek-when-shown "boolean false" "$(prop PeekShowing)"
+    window Game
+    win Game "w.fullScreen = true;"
+    waitprop Presence behind
+    check behind behind "$(prop Presence)"
+    check main-surface-unmapped "boolean false" "$(prop Mapped)"
+    info "peek candidates: $(prop PeekCandidates); tray: $(prop TrayItems)"
+    check should-peek "$trayid" "$(prop PeekCandidates)"
+    waitprop PeekShowing "boolean true"
+    check peeks "boolean true" "$(prop PeekShowing)"
+    check only-that-icon "$trayid" "$(prop PeekIcons)"
+    check at-its-usual-spot "$usual" "$(prop PeekRect)"
+    p=$(prop PeekRect)
+    "$TT_FAKE" move "$(cx "$p")" "$(cy "$p")" sleep 150 click left sleep 800
+    checkmatch app-activated "*activated*" "$(cat "$h/trayapp.log" 2>/dev/null | tr '\n' ' ')"
+    waitprop PeekShowing "boolean false" 40
+    check fades-after-the-attention "boolean false" "$(prop PeekShowing)"
+    check still-behind behind "$(prop Presence)"
+    ;;
 modifierdrag)
     # Decision 35, way 2: the modifier with a press-drag moves The Timepiece
     # at once. Meta is the default: KWin's own Meta-drag window move does not

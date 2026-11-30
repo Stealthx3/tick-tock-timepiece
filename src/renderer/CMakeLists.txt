@@ -10,6 +10,6 @@ target_sources(TickTockTimepieceQml PRIVATE
 # Timepiece.qml imports org.ticktock.pieengine (tick-tock-pie-engine's
 # renderer) for its fans and org.ticktock.controls (tick-tock-controls'
 # renderer) for the status pie's controls, at run time.
-ecm_target_qml_sources(TickTockTimepieceQml SOURCES Timepiece.qml ClockFace.qml TraySettings.qml)
+ecm_target_qml_sources(TickTockTimepieceQml SOURCES Timepiece.qml ClockFace.qml TraySettings.qml TrayPeek.qml)
 target_link_libraries(TickTockTimepieceQml PRIVATE Qt6::Qml Qt6::Quick TickTock::TimepieceCore)
 ecm_finalize_qml_module(TickTockTimepieceQml DESTINATION ${KDE_INSTALL_QMLDIR})

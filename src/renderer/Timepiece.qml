@@ -462,6 +462,38 @@ Item {
     }
     function along(r) { return vertical ? r.y + r.height / 2 : r.x + r.width / 2 }
 
+    /// Where a band icon sits when The Timepiece is shown in full at its
+    /// placement, even while it is not (behind a full-screen app).
+    function usualIconRect(id) {
+        const f = controller.footprintAt(controller.placement)
+        for (const [list, name] of [[beforeIcons, "before"], [afterIcons, "after"]]) {
+            const i = list.findIndex(x => x.id === id)
+            if (i < 0) continue
+            let off = 0, len = 0
+            for (const s of segments) {
+                if (s.name === name) { len = s.len; break }
+                off += s.len
+            }
+            const start = vertical ? f.y : f.x
+            const cross = vertical ? f.x + f.width / 2 : f.y + f.height / 2
+            const band = vertical ? Qt.rect(cross - pillThickness / 2, start + off, pillThickness, len)
+                                  : Qt.rect(start + off, cross - pillThickness / 2, len, pillThickness)
+            return vertical ? Qt.rect(band.x + (band.width - iconSize) / 2, band.y + bandPadding + i * iconSize, iconSize, iconSize)
+                            : Qt.rect(band.x + bandPadding + i * iconSize, band.y + (band.height - iconSize) / 2, iconSize, iconSize)
+        }
+        return Qt.rect(0, 0, 0, 0)
+    }
+
+    /// Maintainer decision 39 (the exception to rule 4.20): behind a
+    /// full-screen app, a tray app set to show in full screen that needs
+    /// attention peeks over it: only its icon, at its usual spot in the band.
+    /// The host draws TrayPeek on an overlay-layer surface; it fades once the
+    /// attention ends. Each: { id, icon, glyph, rect }.
+    readonly property var peekItems: presence !== "behind" ? []
+        : trayItems.filter(t => !!trayFullScreen[trayKey(t)] && t.status === "NeedsAttention"
+                                && (trayVisibility[trayKey(t)] || "attention") !== "never")
+            .map(t => ({ id: t.id, icon: t.icon || "", glyph: (t.title || t.id || "?").charAt(0), rect: usualIconRect(t.id) }))
+
     // Move durations: back home is slower than a dodge (motion studies).
     readonly property int moveMs: controller.reason === "default free" ? returnMs : slideMs
 

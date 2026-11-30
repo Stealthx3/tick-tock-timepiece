@@ -96,6 +96,26 @@ public:
 // Where The Timepiece's own settings are kept between sessions: placement
 // (Move), clock face and Always show (rule 4.15). PLACEHOLDER file and keys
 // until the settings of every component are designed (milestone M6).
+/// The test-only state commit (see TimepieceHost::commitStateForTests), for any of its surfaces.
+void commitWindowStateForTests(QWindow *window)
+{
+#ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
+    static const bool on = qEnvironmentVariableIntValue("TICKTOCK_TIMEPIECE_COMMIT_STATE") == 1;
+    if (!on || !window->isVisible()) {
+        return;
+    }
+    auto *native = QGuiApplication::platformNativeInterface();
+    if (auto *surface = static_cast<wl_surface *>(native ? native->nativeResourceForWindow("surface", window) : nullptr)) {
+        wl_surface_commit(surface);
+        if (auto *display = static_cast<wl_display *>(native->nativeResourceForIntegration("wl_display"))) {
+            wl_display_flush(display);
+        }
+    }
+#else
+    Q_UNUSED(window)
+#endif
+}
+
 KConfigGroup settings()
 {
     return KConfigGroup(KSharedConfig::openConfig(u"ticktock-timepiecerc"_s), u"Timepiece"_s);
@@ -151,6 +171,14 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString PowerProfile READ powerProfile)
     /// The last home pie was opened by tick-tock-home (rule 4.2), not here.
     Q_PROPERTY(bool HomeExternal READ homeExternal)
+    /// The tray peek's surface is mapped (decision 39).
+    Q_PROPERTY(bool PeekShowing READ peekShowing)
+    /// The tray ids peeking (not fading), "|"-separated.
+    Q_PROPERTY(QString PeekIcons READ peekIcons)
+    /// The tray apps that should peek now (Timepiece.peekItems), by id, "|"-separated.
+    Q_PROPERTY(QString PeekCandidates READ peekCandidates)
+    /// The first peeking icon's rectangle, "x,y,w,h".
+    Q_PROPERTY(QString PeekRect READ peekRect)
     /// "meta" or "alt": what moves The Timepiece with a press-drag.
     Q_PROPERTY(QString MoveModifier READ moveModifierName)
     /// The time the clock shows, "HH:mm" (tests).
@@ -287,6 +315,30 @@ public:
     bool homeExternal() const
     {
         return m_root->property("homeExternal").toBool();
+    }
+    bool peekShowing() const
+    {
+        const auto *w = m_window->property("peekWindow").value<QWindow *>();
+        return w && w->isVisible();
+    }
+    QString peekIcons() const
+    {
+        const auto *peek = m_window->property("peek").value<QObject *>();
+        return peek ? peek->property("ids").toStringList().join(u'|') : QString();
+    }
+    QString peekCandidates() const
+    {
+        QStringList out;
+        for (const QVariant &v : m_root->property("peekItems").toList()) {
+            out << v.toMap().value(u"id"_s).toString();
+        }
+        return out.join(u'|');
+    }
+    QString peekRect() const
+    {
+        const auto *peek = m_window->property("peek").value<QObject *>();
+        const QVariantList rects = peek ? peek->property("rects").toList() : QVariantList();
+        return rects.isEmpty() ? QString() : rectString(rects.first().toRectF());
     }
     QString moveModifierName() const
     {
@@ -489,18 +541,7 @@ private Q_SLOTS:
     // its own commit).
     void commitStateForTests()
     {
-#ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
-        if (!m_commitState || !m_window->isVisible()) {
-            return;
-        }
-        auto *native = QGuiApplication::platformNativeInterface();
-        if (auto *surface = static_cast<wl_surface *>(native ? native->nativeResourceForWindow("surface", m_window) : nullptr)) {
-            wl_surface_commit(surface);
-            if (auto *display = static_cast<wl_display *>(native->nativeResourceForIntegration("wl_display"))) {
-                wl_display_flush(display);
-            }
-        }
-#endif
+        commitWindowStateForTests(m_window);
     }
 
     void applyPresence()
@@ -602,7 +643,6 @@ private:
         }
     }
     QString m_lastTrayActivated;
-    const bool m_commitState = qEnvironmentVariableIntValue("TICKTOCK_TIMEPIECE_COMMIT_STATE") == 1;
 };
 
 int main(int argc, char **argv)
@@ -677,6 +717,39 @@ int main(int argc, char **argv)
     layer->setExclusiveZone(-1);
     layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
     layer->setScope(u"tick-tock-timepiece"_s);
+
+    // The tray peek's surface (maintainer decision 39): the overlay layer,
+    // above full-screen apps; the whole screen, taking input only on its
+    // icons; never the keyboard.
+    if (auto *peekWindow = window->property("peekWindow").value<QQuickWindow *>()) {
+        peekWindow->setScreen(screen);
+        peekWindow->setGeometry(screen->geometry());
+        auto *peekLayer = LayerShellQt::Window::get(peekWindow);
+        peekLayer->setLayer(LayerShellQt::Window::LayerOverlay);
+        peekLayer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop | LayerShellQt::Window::AnchorBottom
+                                                            | LayerShellQt::Window::AnchorLeft | LayerShellQt::Window::AnchorRight));
+        peekLayer->setExclusiveZone(-1);
+        peekLayer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+        peekLayer->setScope(u"tick-tock-timepiece-peek"_s);
+        QObject *peek = window->property("peek").value<QObject *>();
+        const auto applyMask = [peekWindow, peek] {
+            QRegion region;
+            for (const QVariant &r : peek->property("rects").toList()) {
+                region += r.toRectF().toAlignedRect();
+            }
+            peekWindow->setMask(region.isEmpty() ? QRegion(-1, -1, 1, 1) : region);
+            commitWindowStateForTests(peekWindow);
+        };
+        QObject::connect(peekWindow, &QWindow::visibleChanged, peekWindow, applyMask);
+        // When the icons change (after the event that changed them).
+        auto *notifier = new QTimer(peekWindow);
+        notifier->setSingleShot(true);
+        notifier->setInterval(0);
+        QObject::connect(notifier, &QTimer::timeout, peekWindow, applyMask);
+        const int signal = peek->metaObject()->indexOfSignal("rectsChanged()");
+        QObject::connect(peek, peek->metaObject()->method(signal), notifier, notifier->metaObject()->method(notifier->metaObject()->indexOfSlot("start()")));
+        applyMask();
+    }
 
     MediaWatcher media;
     WindowWatcher watcher(&media);
