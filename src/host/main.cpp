@@ -148,6 +148,8 @@ class TimepieceHost : public QObject
     /// "bindingId=value[ toggled]" per status binding, "; "-separated.
     Q_PROPERTY(QString StatusValues READ statusValues)
     Q_PROPERTY(QString PowerProfile READ powerProfile)
+    /// The time the clock shows, "HH:mm" (tests).
+    Q_PROPERTY(QString ClockTime READ clockTime)
     /// The tray settings window is showing (Configure…, rule 4.15).
     Q_PROPERTY(bool TraySettingsOpen READ traySettingsOpen)
     /// "key=visibility[ full-screen]" per tray app with settings, "; "-separated.
@@ -276,6 +278,10 @@ public:
     {
         const auto *reel = m_controls ? m_controls->property("reel").value<QObject *>() : nullptr;
         return reel ? reel->property("markerLabel").toString() : QString();
+    }
+    QString clockTime() const
+    {
+        return m_root->property("now").toDateTime().toString(u"HH:mm"_s);
     }
     bool traySettingsOpen() const
     {

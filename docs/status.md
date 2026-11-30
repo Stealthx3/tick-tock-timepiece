@@ -216,7 +216,7 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
     - then, as a bead, drag it to the right edge: it stays a bead at that spot, and the default is unchanged.
 - **Results in the lab (2026-11-30, on main with #6):** Plasma 6.8.3: 16/16; Plasma 6.6.7 LTS: 15/15; no Plasma installed: 4/4.
 
-## The tray settings window: built, in review
+## The tray settings window: merged (tick-tock-timepiece#8)
 
 - **Configure… in the Tray pie** is no longer dimmed. It opens the tray settings in an ordinary window (an xdg toplevel, not a layer surface), titled "Tray settings" (rule 4.15).
 - **The window (`TraySettings.qml`)** lists every tray app: those running now, then those with settings kept from before ("not running"). Per app:
@@ -235,6 +235,16 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
   - e2e `traypie`: Configure… opens a real window named "Tray settings" in the nested KWin.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 16/16; Plasma 6.6.7 LTS: 15/15; no Plasma installed: 4/4.
 
+## The time from Plasma's clock: built, in review
+
+- The host drives the clock's time from Plasma's own clock, `org.kde.plasma.clock` `Clock`, the one the digital clock uses. It ships with plasma-workspace (Plasma 6.6 and 6.8 alike).
+  - It ticks on the minute, and on the second while the detailed face shows its second hand (`trackSeconds`).
+  - It follows time zone and system clock changes, such as after a resume.
+- Timepiece.qml keeps its own minute-aligned timer only when standalone (tests, and the Plasma-free build), with `ownTimer`.
+- **D-Bus (tests):** `ClockTime`.
+- **Tests:** e2e `show` checks that the clock shows the session's time, to the minute.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 16/16; Plasma 6.6.7 LTS: 15/15; no Plasma installed: 4/4.
+
 ## Next
 
 - The design answers for open points 31, 32 and 35, then build them.
@@ -242,7 +252,6 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
 - The home pie's menu from tick-tock-home-search.
 - Route an open pie's input through tick-tock-input's `PieInputArea`.
-- Use libclock's `AlignedTimer` for the time.
 
 ## Open points
 
