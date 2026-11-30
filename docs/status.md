@@ -496,12 +496,12 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 ## The overview button, through tick-tock-windows: built, in review
 
 - **The overview button (rule 4.7) opens tick-tock-windows' window overview**: `org.ticktock.Windows /Windows ShowOverview("timepiece")` (tick-tock-windows#3; rule 5.15, every way in opens the same overview).
-- **Lit while the overview is open:** an amber ring, like the recall button's, from `OverviewOpen`. The property has no change signal yet, so `WindowsLink` reads it every 400 ms while the service is there (PLACEHOLDER), and follows `PropertiesChanged` should it come.
+- **Lit while the overview is open:** an amber ring, like the recall button's, from `OverviewOpen`. `WindowsLink` reads it once when the service appears, then follows `PropertiesChanged` (tick-tock-windows#4; the 400 ms poll it replaced is gone).
 - **Feature-checked like HomeLink:** `ShowOverview(s)` and `OverviewOpen` (b) are found by introspection with exact types, again whenever the service's owner changes. Without them the button is dimmed (opacity 0.4, PLACEHOLDER); a click on it then asks for nothing and emits `overviewUnavailable()`.
 - The introspection helper is shared with HomeLink (`src/host/dbusintrospection.h`).
 - `OverviewRect`, `OverviewAvailable` and `OverviewLit` on D-Bus, for tests.
 - **Tests:**
-  - host `windows-link`, with stand-in services: with no service; with the interface as merged (the overview is asked with "timepiece", lit, unlit, the service going away and coming back); with another ShowOverview signature;
+  - host `windows-link`, with stand-in services: with no service; with the interface as merged (the overview is asked with "timepiece", lit and unlit through `PropertiesChanged`, the service going away and coming back); with another ShowOverview signature;
   - renderer: the button is dimmed without it, a click asks with "timepiece" and opens no pie, and it is lit while the overview is open.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4.
 
@@ -524,7 +524,6 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 
 ## Next
 
-- Drop the `OverviewOpen` poll once tick-tock-windows emits `PropertiesChanged` for it.
 - Open point 45 (the pie's moment under a Meta-drag).
 
 ## Decision log

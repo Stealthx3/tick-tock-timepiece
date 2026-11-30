@@ -6,9 +6,8 @@
 //  - ShowOverview(s source) opens the window overview; The Timepiece passes
 //    "timepiece" (rule 5.15: every way in opens the same overview).
 //  - OverviewOpen (b) is true while the overview is open: the button is lit.
-//    The property has no change signal yet, so it is read every
-//    `pollMs` while the service is there (PLACEHOLDER until one exists;
-//    PropertiesChanged is followed too, should it come).
+//    It is read once when the service appears, then followed through
+//    org.freedesktop.DBus.Properties.PropertiesChanged (tick-tock-windows#4).
 // Both are found by introspection with their exact types, again whenever the
 // service's owner changes. Without them the button stays dimmed.
 
@@ -16,7 +15,6 @@
 
 #include <QDBusConnection>
 #include <QObject>
-#include <QTimer>
 
 class WindowsLink : public QObject
 {
@@ -28,8 +26,6 @@ class WindowsLink : public QObject
 
 public:
     explicit WindowsLink(QObject *parent = nullptr, const QDBusConnection &bus = QDBusConnection::sessionBus());
-
-    static constexpr int pollMs = 400;
 
     bool available() const
     {
@@ -49,14 +45,13 @@ Q_SIGNALS:
     void changed();
 
 private Q_SLOTS:
-    void poll();
+    void read();
     void onPropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
 
 private:
     void setState(bool available, bool open);
 
     QDBusConnection m_bus;
-    QTimer m_poll;
     bool m_available = false;
     bool m_open = false;
 };
