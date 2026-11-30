@@ -241,17 +241,20 @@ void PowerStatus::readBattery()
         QDBusPendingReply<QVariantMap> reply = *call;
         int percentage = -1;
         bool charging = false;
+        bool low = false;
         if (!reply.isError()) {
             const QVariantMap p = reply.value();
             if (p.value(u"IsPresent"_s).toBool()) {
                 percentage = qRound(p.value(u"Percentage"_s).toDouble());
                 const uint state = p.value(u"State"_s).toUInt();
                 charging = state == 1 || state == 4; // charging, fully charged
+                low = p.value(u"WarningLevel"_s).toUInt() >= 3; // low, critical, action
             }
         }
-        if (percentage != m_percentage || charging != m_charging) {
+        if (percentage != m_percentage || charging != m_charging || low != m_low) {
             m_percentage = percentage;
             m_charging = charging;
+            m_low = low;
             Q_EMIT changed();
         }
     });

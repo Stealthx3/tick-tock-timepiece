@@ -152,6 +152,9 @@ class PowerStatus : public QObject
     /// The battery's charge in percent, or -1 with no battery.
     Q_PROPERTY(int percentage READ percentage NOTIFY changed)
     Q_PROPERTY(bool charging READ charging NOTIFY changed)
+    /// The battery is low: UPower's own warning level (low, critical or
+    /// action), so the threshold is the system's (rule 4.12).
+    Q_PROPERTY(bool low READ low NOTIFY changed)
 
 public:
     explicit PowerStatus(QObject *parent = nullptr);
@@ -172,6 +175,10 @@ public:
     {
         return m_charging;
     }
+    bool low() const
+    {
+        return m_low;
+    }
 
     Q_INVOKABLE void setProfile(const QString &profile);
 
@@ -189,4 +196,5 @@ private:
     QString m_active;
     int m_percentage = -1;
     bool m_charging = false;
+    bool m_low = false;
 };

@@ -35,11 +35,15 @@ Item {
     property bool ownTimer: true
 
     /// Status glyphs that can show (rule 4.12: only what is off, in use or
-    /// needs attention, plus what people chose to always show). PLACEHOLDER:
-    /// the status sources (network, power) are not built; Volume shows while
-    /// it is in alwaysShown or muted.
+    /// needs attention, plus what people chose to always show): Volume while
+    /// muted, Network while offline, VPN while in use, Battery while low.
+    /// PLACEHOLDER glyphs (letters) and order; the microphone in use is not
+    /// built (open point).
     property var statusItems: [
-        { id: "volume", label: "Volume", glyph: "V" }
+        { id: "volume", label: "Volume", glyph: "V" },
+        { id: "network", label: "Network", glyph: "N" },
+        { id: "vpn", label: "VPN", glyph: "P" },
+        { id: "battery", label: "Battery", glyph: "B" }
     ]
     /// Icons people chose to always show (Always show in the Tray pie, rule
     /// 4.15): status glyph ids and tray app ids. PLACEHOLDER default: Volume.
@@ -74,6 +78,12 @@ Item {
     /// battery), `charging` and `setProfile(name)`. Null: Battery is a
     /// placeholder.
     property var power: null
+    /// NetworkManager, from the host: `available`, `wifiEnabled`, `wifiName`,
+    /// `offline`, `vpn`, `vpnName`. Null: Wi-Fi shows "…".
+    property var network: null
+    /// BlueZ, from the host: `available`, `powered`, `connected` (device
+    /// names). Null: Bluetooth shows "…".
+    property var bluetooth: null
 
     /// The clock face (rule 4.3): minimal, classic, detailed, digital or
     /// wide-digital. PLACEHOLDER default: classic, the one the plates draw.
@@ -122,8 +132,28 @@ Item {
         return name === "power-saver" ? "Power save" : name === "balanced" ? "Balanced"
              : name === "performance" ? "Performance" : name
     }
+    /// Live values of the slices whose choice is not designed yet (open
+    /// point): Wi-Fi, Bluetooth and Tray apps. PLACEHOLDER wording (English).
+    function liveValue(id) {
+        if (id === "wifi") {
+            if (!network || !network.available) return "…"
+            return !network.wifiEnabled ? "Off" : network.wifiName || "Not connected"
+        }
+        if (id === "bluetooth") {
+            if (!bluetooth || !bluetooth.available) return "…"
+            const n = bluetooth.connected.length
+            return !bluetooth.powered ? "Off" : n === 1 ? bluetooth.connected[0] : n > 1 ? n + " connected" : "On"
+        }
+        if (id === "trayapps") {
+            const n = trayItems.length
+            return n === 0 ? "None" : n === 1 ? "1 app" : n + " apps"
+        }
+        return "…"
+    }
     function statusSlice(s) {
-        const placeholder = { id: s.id, label: s.label, description: "…",
+        // PLACEHOLDER (open point): choosing Wi-Fi, Bluetooth or Tray apps is
+        // not designed; it is only reported (status.open).
+        const placeholder = { id: s.id, label: s.label, description: liveValue(s.id),
                               action: { type: "status.open", args: { status: s.id } } }
         if (s.dial) {
             const b = bindingFor(s.dial)
@@ -314,11 +344,17 @@ Item {
     readonly property rect afterBandRect: segmentLength("after") > 0 && shown ? segmentRect("after", pillThickness) : Qt.rect(0, 0, 0, 0)
     /// The recall button, where notifications dock (for the host and tick-tock-notifications).
     readonly property rect recallRect: shown ? segmentRect("recall", buttonSize) : Qt.rect(0, 0, 0, 0)
-    /// Rule 4.12: a status glyph shows while something is off. So far only
-    /// Volume, while muted; the other sources are not built.
+    /// Rule 4.12: a status glyph shows while something is off (muted,
+    /// offline, low battery) or in use (a VPN).
     function statusOff(id) {
-        const b = id === "volume" ? bindingFor("output-volume") : null
-        return !!b && b.available && b.hasToggle && b.toggled
+        if (id === "volume") {
+            const b = bindingFor("output-volume")
+            return !!b && b.available && b.hasToggle && b.toggled
+        }
+        if (id === "network") return !!network && network.available && network.offline
+        if (id === "vpn") return !!network && network.available && network.vpn
+        if (id === "battery") return !!power && power.percentage >= 0 && !!power.low
+        return false
     }
     function hasStatus(list) { return list.some(i => i.kind === "status") }
     /// The first band holding a status glyph (for tests and the host).

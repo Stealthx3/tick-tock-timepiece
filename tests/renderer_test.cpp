@@ -81,6 +81,24 @@ private Q_SLOTS:
                 property alias view: view
                 property alias tray: fakeTray
                 property alias power: fakePower
+                property alias network: fakeNetwork
+                property alias bluetooth: fakeBluetooth
+                // NetworkManager and BlueZ as the host provides them (statussources.h).
+                QtObject {
+                    id: fakeNetwork
+                    property bool available: true
+                    property bool wifiEnabled: true
+                    property string wifiName: "Home"
+                    property bool offline: false
+                    property bool vpn: false
+                    property string vpnName: ""
+                }
+                QtObject {
+                    id: fakeBluetooth
+                    property bool available: true
+                    property bool powered: true
+                    property var connected: ["Headset"]
+                }
                 // The status pie's bindings as the host provides them (main.cpp).
                 property list<QtObject> testBindings: [
                     MemoryBinding { objectName: "volume"; bindingId: "output-volume"; toggleBindingId: "output-mute"; current: 0.5; step: 0.02; page: 0.1; unit: "%"; hasToggle: true },
@@ -95,6 +113,7 @@ private Q_SLOTS:
                     property string activeProfile: "balanced"
                     property int percentage: 81
                     property bool charging: false
+                    property bool low: false
                     function setProfile(p) { activeProfile = p }
                 }
                 TimepieceController { id: tp }
@@ -274,6 +293,67 @@ private Q_SLOTS:
     // Rule 4.13: live values, the dial for Volume and Brightness, flip slices
     // for Do not disturb and Night light, power profiles for Battery
     // (tick-tock-controls' ControlHost between the input and the pie).
+    void statusSourcesShow()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *network = m_root->property("network").value<QObject *>();
+        QObject *bluetooth = m_root->property("bluetooth").value<QObject *>();
+        QObject *power = m_root->property("power").value<QObject *>();
+        m_view->setProperty("network", QVariant::fromValue(network));
+        m_view->setProperty("bluetooth", QVariant::fromValue(bluetooth));
+        m_view->setProperty("power", QVariant::fromValue(power));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const auto descriptions = [&] {
+            QMap<QString, QString> out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out[v.toMap().value(QStringLiteral("id")).toString()] = v.toMap().value(QStringLiteral("description")).toString();
+            }
+            return out;
+        };
+        const auto glyphs = [&] {
+            QStringList out;
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                out << v.toMap().value(QStringLiteral("id")).toString();
+            }
+            return out.join(u'|');
+        };
+
+        // Rule 4.13: every status with its live value.
+        QTest::mouseClick(w, Qt::LeftButton, {}, center(m_view->property("statusBandRect").toRectF()).toPoint());
+        QVERIFY(pie->property("open").toBool());
+        auto d = descriptions();
+        QCOMPARE(d.value(QStringLiteral("wifi")), QStringLiteral("Home"));
+        QCOMPARE(d.value(QStringLiteral("bluetooth")), QStringLiteral("Headset"));
+        QCOMPARE(d.value(QStringLiteral("trayapps")), QStringLiteral("1 app"));
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+
+        network->setProperty("wifiEnabled", false);
+        bluetooth->setProperty("connected", QStringList{QStringLiteral("Headset"), QStringLiteral("Mouse")});
+        QTest::mouseClick(w, Qt::LeftButton, {}, center(m_view->property("statusBandRect").toRectF()).toPoint());
+        d = descriptions();
+        QCOMPARE(d.value(QStringLiteral("wifi")), QStringLiteral("Off"));
+        QCOMPARE(d.value(QStringLiteral("bluetooth")), QStringLiteral("2 connected"));
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+
+        // Rule 4.12: glyphs only while off or in use, plus what always shows.
+        QCOMPARE(glyphs(), QStringLiteral("volume"));
+        network->setProperty("offline", true);
+        QCOMPARE(glyphs(), QStringLiteral("volume|network"));
+        network->setProperty("offline", false);
+        network->setProperty("vpn", true);
+        QCOMPARE(glyphs(), QStringLiteral("volume|vpn"));
+        network->setProperty("vpn", false);
+        power->setProperty("low", true);
+        QCOMPARE(glyphs(), QStringLiteral("volume|battery"));
+        // Always show lists every status glyph (rule 4.15).
+        QStringList always;
+        for (const QVariant &v : m_view->property("alwaysCandidates").toList()) {
+            always << v.toMap().value(QStringLiteral("id")).toString();
+        }
+        QCOMPARE(always.mid(0, 4).join(u'|'), QStringLiteral("volume|network|vpn|battery"));
+    }
+
     void statusPieControls()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());

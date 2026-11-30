@@ -109,6 +109,9 @@ statuspie)
     start_app
     band=$(prop StatusBandRect); x=$(cx "$band"); y=$(cy "$band")
     info "band=$band"
+    # Rule 4.12: with no NetworkManager, BlueZ or UPower here nothing is off
+    # or in use, so only what always shows (Volume).
+    check glyphs-only-always-shown volume "$(prop StatusGlyphs)"
     # Rule 4.13: clicking the status band opens the status pie from the band.
     "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 500
     check status-open "boolean true" "$(prop PieOpen)"
