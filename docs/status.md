@@ -22,7 +22,7 @@ Limits found:
 - Matching a player to its window by process misses players in helper processes (some browsers' media services, Flatpak's D-Bus proxy). `DesktopEntry` against the app id is the fallback. Open point 6.
 - Nothing in the protocol needs a KWin plugin or a patch.
 
-## Milestone M4 (The Timepiece): built, in review
+## Milestone M4 (The Timepiece): merged (tick-tock-timepiece#2, with tick-tock-pie-engine#3)
 
 Branch `m4-timepiece`. Exit check (this project's share of M4): *in the nested session the clock and a band show at bottom center, the status pie opens from the band, and The Timepiece dodges a window placed over it; end-to-end tests cover each.* Result: see "Exit check" below.
 
@@ -83,19 +83,48 @@ Also passed:
 - Behind real games and borderless fullscreen apps, and on a second monitor (a fullscreen app on another screen must not hide it).
 - A real login session, where KWin checks `X-KDE-Wayland-Interfaces` (no `KWIN_WAYLAND_NO_PERMISSION_CHECKS`).
 
+## Tray app pies, the Tray pie and the faces: built, in review
+
+Branch `tray-and-faces`. Needs tick-tock-pie-engine with menu format version 2 (flip slices), now on its `main`.
+
+- **The tray** (rules 4.12, 4.14, 4.16):
+  - Host: `TrayHost` reads StatusNotifierItems. It is a StatusNotifierHost, and serves `org.kde.StatusNotifierWatcher` itself when none runs (in a full Plasma session kded does). No XEmbed.
+  - Bands: tray icons follow the status glyphs in the same split. A tray app shows only while it needs attention, with an amber dot, unless people set Always show; this is the shell settings list's default (`tray.h`).
+  - Icons come from the icon theme (`image://icon/`), else the title's first letter.
+  - A click on a tray icon activates the app (`Activate`).
+  - A right-click opens the app's own menu as a fan from the icon. Its hub names the app and its status (rule 4.14).
+  - The menu is read over DBusMenu (`dbusmenu.h`) and turned into a menu document. Hidden items and separators are left out, mnemonics are removed, disabled items are dimmed in place, check items become flip slices, and a choice goes back as a DBusMenu `Event`.
+- **The Tray pie** (rule 4.15, plate p. 93): a right-click on the clock, or on a band holding only tray icons, opens it. It is a hubless fan of seven: Move, Size, Clock face, Always show, Order, Notifications, Configure….
+  - Move and Clock face are radio groups: the slice shows the current choice, and its options open from it (rule 2.27). Move's ten placements show as a list until the reel is wired.
+  - Always show has one flip slice per icon.
+  - Size, Order, Notifications and Configure… stay dimmed in their slots (PLACEHOLDER: not designed or not built).
+  - Placement, face and Always show are kept in `ticktock-timepiecerc` (PLACEHOLDER file).
+- **The five faces** (rule 4.3, plate p. 85), in `ClockFace.qml` with a placeholder look:
+  - minimal: two hands;
+  - classic: hour ticks;
+  - detailed: minute ticks, numerals, a second hand and the date;
+  - digital: the time, with the minutes as an amber arc that folds into the aim pointer on press;
+  - wide digital: time, day and date in a capsule, longer along the edge, with the clock still in the middle.
+  - Every face keeps the amber hand or pointer.
+- **Tests:**
+  - core `tray`;
+  - renderer: a fake tray's icon, click and menu pie; visibility; the Tray pie with Clock face, Always show and Move; the five faces;
+  - e2e `tray`: a real `KStatusNotifierItem` app. It registers, shows with its attention dot, its menu opens as a fan from its icon with its name in the hub, Open reaches the app, and a click activates it. The app then turns Active, and its icon leaves the band.
+  - e2e `traypie`: a right-click on the clock opens seven slices; Clock face, Digital; Move, Top center; both are saved.
+- **Results in the lab (2026-11-30):**
+  - Plasma 6.8.3: 14/14.
+  - Plasma 6.6 LTS: 8/8. The image has neither Qt private headers nor KF6StatusNotifierItem, so CMake leaves out the e2e cases `show`, `statuspie`, `sliver`, `tray` and `traypie` there.
+  - No Plasma installed: 4/4.
+
 ## Next
 
-- Review and merge this pull request and tick-tock-pie-engine#3. tick-tock-shell then moves both pins.
-- The rest of 5.6, in the order the plan gives:
-  - tray icons from the StatusNotifierWatcher, with their own pies over libdbusmenuqt;
-  - the Tray pie;
-  - drag to move, and dragging the bead to an edge;
-  - the five faces;
-  - wire recall (tick-tock-notifications) and the overview button (tick-tock-windows);
-  - live status values and controls from tick-tock-controls;
-  - the home pie's menu from tick-tock-home-search.
-- Route an open pie's input through tick-tock-input's `PieInputArea`, not straight into the engine's pointer intents.
-- Use libclock's `AlignedTimer` (`org.kde.plasma.clock`, plasma-workspace) for the time in the host instead of the renderer's own minute timer.
+- Live status values and controls in the status pie, through tick-tock-controls' `ControlHost` (merged there): the dial for Volume and Brightness (`output-volume`, `screen-brightness`), flip slices for Do not disturb and Night light, and power profiles for Battery (rule 4.13). Also the status glyphs' sources (rule 4.12).
+- Drag to move The Timepiece, and drag the bead to an edge (rules 4.15, 4.18).
+- The tray settings window (Configure…: per-app visibility per screen, schedule and full screen), and the in-full-screen exception to rule 4.20.
+- Wire the recall button (tick-tock-notifications, which will propose it as a pull request) and the overview button (tick-tock-windows).
+- The home pie's menu from tick-tock-home-search.
+- Route an open pie's input through tick-tock-input's `PieInputArea`.
+- Use libclock's `AlignedTimer` for the time.
 
 ## Open points
 
@@ -120,11 +149,19 @@ Questions the design documents do not answer; each has a marked placeholder in c
 14. **Default clock face:** plan section 10 says the classic face is the one drawn; the placeholder draws two hands. The five faces are not built yet.
 15. **Which screen The Timepiece is on** with several monitors: the primary screen for now.
 16. **Toolchain and names** from M0 still stand (CMake package `TickTockTimepiece`, QML URI `org.ticktock.timepiece`). There is now also a program, `tick-tock-timepiece`, with desktop file `org.ticktock.Timepiece.desktop` and D-Bus name `org.ticktock.Timepiece`.
+17. **Tray icons that send only pixmaps** (`IconPixmap`, no icon name) show their title's first letter for now.
+18. **Radio items in a tray app's menu** are flip slices of their own. DBusMenu does not name a radio group, so they are not one slice with its options in a ring (rule 2.27).
+19. **Always show and the per-app visibility setting:** Always show counts as "always", except when the app is set to "never".
+20. **Which band right-click opens what:** a band holding a status glyph opens the status pie (rule 4.13). A band of tray icons only opens the Tray pie on a right-click (rule 4.15). A tray icon's own right-click opens its app's pie (rule 4.14).
+21. **Fans from a band in a corner placement** are quarter fans, like the clock's (see 10).
+22. **The wide digital face on a side edge** keeps the round clock's length along the edge, and its capsule is wider than the pills there. No plate shows that case.
+23. **A right-click on a tray app's icon reads its menu synchronously** (up to 0.5 s per call) before the fan opens. To make asynchronous if real apps are slow.
 
 ## Interface needs
 
 - **tick-tock-pie-engine:** the anchored, hubless fan. Proposed in [tick-tock-pie-engine#3](https://github.com/Stealthx3/tick-tock-pie-engine/pull/3). It adds no menu-format change.
 - **tick-tock-home-search:** the home pie's menu (a menu document, or a way to open the home pie anchored at the clock), and running what is chosen in it. Until then a placeholder menu with the shell settings list's eight default slices is used, and choices are only logged.
+- **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-controls:** the status pie's live values and controls: the dial for Volume and Brightness, flip slices for Do not disturb and Night light, and power profiles for Battery (rule 4.13). Also the status sources (network, audio, power) for the glyphs (rule 4.12).
 - **tick-tock-notifications:** the recall button's count and what clicking it does. **tick-tock-windows:** the overview button.
 - **tick-tock-input:** how a component other than the summoned pie routes an open pie's input through `PieInputArea`. Also rule 4.21: home opened without a pointer brings a hidden Timepiece back, so it needs a signal saying the home pie opened without a pointer.

@@ -17,6 +17,12 @@ call() { # method [args...]
     m="$1"; shift
     dbus-send --session --print-reply --dest=org.ticktock.Timepiece /Timepiece "org.ticktock.Timepiece.$m" "$@" >/dev/null 2>&1
 }
+ask() { # method [args...]: its string reply
+    m="$1"; shift
+    dbus-send --session --print-reply=literal --dest=org.ticktock.Timepiece /Timepiece "org.ticktock.Timepiece.$m" "$@" 2>/dev/null | sed 's/^ *//; s/ *$//'
+}
+px() { echo "$1" | cut -d, -f1; }
+py() { echo "$1" | cut -d, -f2; }
 check() { # name expected actual
     if [ "$3" = "$2" ]; then echo "check $1 ok $3" >>"$r"; else echo "check $1 FAIL want '$2' got '$3'" >>"$r"; fi
 }
@@ -220,6 +226,73 @@ behind)
     check behind-borderless behind "$(prop Presence)"
     check reason-borderless "borderless fullscreen" "$(prop Reason)"
     check unmapped-borderless "boolean false" "$(prop Mapped)"
+    ;;
+tray)
+    start_app
+    "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
+    i=0
+    while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Test tray")" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    id=$(ask TrayItemId "string:Test tray")
+    info "tray: $(prop TrayItems) id=$id"
+    checkmatch registered "*Test tray NeedsAttention*" "$(prop TrayItems)"
+    icon=$(ask IconRect "string:$id"); info "icon=$icon"
+    check shows-in-a-band yes "$(echo "$icon" | awk -F, '{ print ($3 > 0) ? "yes" : "no" }')"
+    # Rule 4.14: a right-click opens the app's own menu as a fan from the icon, its hub naming the app.
+    "$TT_FAKE" move "$(cx "$icon")" "$(cy "$icon")" sleep 150 click right sleep 600
+    check app-pie-open "boolean true" "$(prop PieOpen)"
+    check which-pie "app:$id" "$(prop OpenPie)"
+    shape=$(prop PieShape); info "app fan: $shape slices: $(prop Slices)"
+    checkmatch fan-from-the-icon "edge-fan 270 $(cx "$icon"),* hub" "$shape"
+    checkmatch its-menu "*Open*Mute*" "$(prop Slices)"
+    check hub-names-the-app "Test tray" "$(prop HubLabel)"
+    call Snapshot "string:$h/tray-app-pie.png"
+    # Choosing Open reaches the app over DBusMenu.
+    p=$(ask SlicePoint "string:Open")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 800
+    checkmatch chose-open "app:$id:*:tray.menu" "$(prop LastActivated)"
+    checkmatch app-got-open "*open*" "$(cat "$h/trayapp.log" 2>/dev/null | tr '\n' ' ')"
+    # A click activates the app. KStatusNotifierItem then turns NeedsAttention
+    # into Active, and by default a tray app shows only while it needs
+    # attention (rule 4.12; shell settings list), so its icon leaves the band.
+    "$TT_FAKE" move "$(cx "$icon")" "$(cy "$icon")" sleep 150 click left sleep 800
+    check click-activates "$id" "$(prop LastTrayActivated)"
+    checkmatch app-was-activated "*activated*" "$(cat "$h/trayapp.log" 2>/dev/null | tr '\n' ' ')"
+    checkmatch now-active "*Test tray Active*" "$(prop TrayItems)"
+    check icon-leaves-the-band 0 "$(ask IconRect "string:$id" | cut -d, -f3)"
+    ;;
+traypie)
+    start_app
+    clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+    # Rule 4.15: a right-click on the clock opens the Tray pie.
+    "$TT_FAKE" move "$x" "$y" sleep 150 click right sleep 600
+    check tray-pie-open "boolean true" "$(prop PieOpen)"
+    check which-pie tray "$(prop OpenPie)"
+    check seven-slices "Move|Size|Clock face|Always show|Order|Notifications|Configure…" "$(prop Slices)"
+    checkmatch from-the-clock "edge-fan 270 $x,* hubless" "$(prop PieShape)"
+    call Snapshot "string:$h/traypie.png"
+    # Clock face opens its options; Digital changes the face (rule 4.3).
+    p=$(ask SlicePoint "string:Clock face")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
+    info "face options: $(prop Slices)"
+    check face-options "Minimal|Classic|Detailed|Digital|Wide digital" "$(prop Slices)"
+    p=$(ask SlicePoint "string:Digital")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
+    check face-is-digital digital "$(prop Face)"
+    check closed "boolean false" "$(prop PieOpen)"
+    # Move: Top center (rule 4.15).
+    "$TT_FAKE" move "$x" "$y" sleep 150 click right sleep 600
+    p=$(ask SlicePoint "string:Move")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
+    info "placements: $(prop Slices) $(prop PieShape)"
+    p=$(ask SlicePoint "string:Top center")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
+    check moved-default top-center "$(prop DefaultPlacement)"
+    waitprop Placement top-center
+    check moved top-center "$(prop Placement)"
+    call Snapshot "string:$h/top-center.png"
+    checkmatch saved "*Placement=top-center*" "$(cat "$XDG_CONFIG_HOME/ticktock-timepiecerc" 2>/dev/null | tr '\n' ' ')"
+    checkmatch saved-face "*Face=digital*" "$(cat "$XDG_CONFIG_HOME/ticktock-timepiecerc" 2>/dev/null | tr '\n' ' ')"
     ;;
 *)
     echo "check case FAIL unknown case $TT_CASE" >>"$r"

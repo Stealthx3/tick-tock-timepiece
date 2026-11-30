@@ -19,6 +19,7 @@
 #include <qqmlregistration.h>
 
 #include <outofway.h>
+#include <tray.h>
 
 class TimepieceController : public QObject
 {
@@ -82,6 +83,13 @@ public:
     Q_INVOKABLE QRectF footprintAt(const QString &placement) const;
     /// The ten placement names.
     Q_INVOKABLE QStringList placements() const;
+    /// Whether a tray app shows in a band (rules 4.12, 4.15): its status
+    /// ("Passive", "Active", "NeedsAttention"), its visibility setting
+    /// ("always", "attention", "never") and whether it is in Always show.
+    Q_INVOKABLE bool trayItemShows(const QString &status, const QString &visibility, bool alwaysShown) const;
+    /// The five face names (rule 4.3) and their labels.
+    Q_INVOKABLE QStringList faces() const;
+    Q_INVOKABLE QString faceLabel(const QString &face) const;
 
     QRectF screen() const;
     void setScreen(const QRectF &screen);

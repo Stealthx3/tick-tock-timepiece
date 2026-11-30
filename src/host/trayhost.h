@@ -1,0 +1,129 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The tray: StatusNotifierItems (rule 4.14). The Timepiece replaces Plasma's
+// System Tray widget rather than reusing it, and leaves out XEmbed (rule
+// 4.16; case study p. 48). It is a StatusNotifierHost; when no
+// StatusNotifierWatcher runs on the session bus (in a full Plasma session
+// kded provides one), it becomes the watcher itself, so items can register.
+//
+// Timepiece.qml reads it as its `tray` object: `items`, `menuJson(id)`,
+// `activate(id, x, y)` and `menuEvent(id, menuItemId)`.
+
+#pragma once
+
+#include <QDBusAbstractAdaptor>
+#include <QDBusContext>
+#include <QObject>
+#include <QStringList>
+#include <QVariantList>
+
+class QDBusServiceWatcher;
+
+/// org.kde.StatusNotifierWatcher, served when no one else does.
+class StatusNotifierWatcher : public QObject, protected QDBusContext
+{
+    Q_OBJECT
+public:
+    explicit StatusNotifierWatcher(QObject *parent = nullptr);
+    bool start(); ///< Registers the service; false if another watcher has it.
+    QStringList items() const
+    {
+        return m_items;
+    }
+    void registerItem(const QString &serviceOrPath);
+    void registerHost(const QString &service);
+
+Q_SIGNALS:
+    void itemRegistered(const QString &item);
+    void itemUnregistered(const QString &item);
+    void hostRegistered();
+
+private:
+    QStringList m_items;
+    QStringList m_hosts;
+    QDBusServiceWatcher *m_watch = nullptr;
+    friend class StatusNotifierWatcherAdaptor;
+};
+
+class StatusNotifierWatcherAdaptor : public QDBusAbstractAdaptor
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.StatusNotifierWatcher")
+    Q_PROPERTY(QStringList RegisteredStatusNotifierItems READ registeredItems)
+    Q_PROPERTY(bool IsStatusNotifierHostRegistered READ isHostRegistered)
+    Q_PROPERTY(int ProtocolVersion READ protocolVersion)
+public:
+    explicit StatusNotifierWatcherAdaptor(StatusNotifierWatcher *watcher);
+    QStringList registeredItems() const;
+    bool isHostRegistered() const;
+    int protocolVersion() const
+    {
+        return 0;
+    }
+public Q_SLOTS:
+    void RegisterStatusNotifierItem(const QString &service);
+    void RegisterStatusNotifierHost(const QString &service);
+Q_SIGNALS:
+    void StatusNotifierItemRegistered(const QString &item);
+    void StatusNotifierItemUnregistered(const QString &item);
+    void StatusNotifierHostRegistered();
+
+private:
+    StatusNotifierWatcher *m_watcher;
+};
+
+class TrayHost : public QObject, protected QDBusContext
+{
+    Q_OBJECT
+    /// One map per tray app: id (its "service/path"), title, icon, status
+    /// ("Passive", "Active", "NeedsAttention"), itemIsMenu, category.
+    Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged)
+    /// Whether this process serves the StatusNotifierWatcher.
+    Q_PROPERTY(bool ownWatcher READ ownWatcher CONSTANT)
+
+public:
+    explicit TrayHost(QObject *parent = nullptr);
+
+    QVariantList items() const;
+    bool ownWatcher() const
+    {
+        return m_ownWatcher != nullptr;
+    }
+
+    /// The app's menu as a menu document, or "".
+    Q_INVOKABLE QString menuJson(const QString &id);
+    /// A click on the icon (global coordinates): the item's Activate.
+    Q_INVOKABLE void activate(const QString &id, int x, int y);
+    /// A menu item was chosen in the app's pie.
+    Q_INVOKABLE void menuEvent(const QString &id, int menuItemId);
+
+    /// "title status" per item, for logs and tests.
+    QStringList describe() const;
+
+Q_SIGNALS:
+    void itemsChanged();
+
+private Q_SLOTS:
+    void onItemChanged();
+    void addItem(const QString &registered);
+    void removeItem(const QString &registered);
+
+private:
+    struct Item {
+        QString id; ///< "service/path"
+        QString service;
+        QString path;
+        QString title;
+        QString icon;
+        QString status;
+        QString category;
+        QString menuPath;
+        bool itemIsMenu = false;
+    };
+    void readItem(const QString &id);
+    Item *find(const QString &id);
+
+    StatusNotifierWatcher *m_ownWatcher = nullptr;
+    QList<Item> m_items;
+};

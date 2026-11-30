@@ -13,6 +13,8 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <cmath>
+
 namespace
 {
 QVariantMap window(const QString &id, QRectF r, bool maximized = false)
@@ -28,6 +30,34 @@ QVariantMap window(const QString &id, QRectF r, bool maximized = false)
 QPointF center(const QRectF &r)
 {
     return r.center();
+}
+// A point that aims the slice named `label` in the newest open level.
+QPoint slicePoint(QObject *pie, const QString &label)
+{
+    const QVariantMap l = pie->property("levels").toList().last().toMap();
+    const QVariantList slices = l.value(QStringLiteral("slices")).toList();
+    for (int i = 0; i < slices.size(); ++i) {
+        const QVariantMap sl = slices.at(i).toMap();
+        if (sl.value(QStringLiteral("label")).toString() != label) {
+            continue;
+        }
+        const double x = l.value(QStringLiteral("x")).toDouble(), y = l.value(QStringLiteral("y")).toDouble();
+        if (l.value(QStringLiteral("form")).toInt() == 3) {
+            return QPoint(int(x + 20), int(y + l.value(QStringLiteral("rowHeight")).toDouble() * (i + 0.5)));
+        }
+        const double r = (l.value(QStringLiteral("innerRadius")).toDouble() + l.value(QStringLiteral("radius")).toDouble()) / 2;
+        const double a = sl.value(QStringLiteral("center")).toDouble() * M_PI / 180;
+        return QPoint(int(x + r * std::sin(a)), int(y - r * std::cos(a)));
+    }
+    return {};
+}
+QStringList labels(QObject *pie)
+{
+    QStringList out;
+    for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+        out << v.toMap().value(QStringLiteral("label")).toString();
+    }
+    return out;
 }
 } // namespace
 
@@ -46,8 +76,23 @@ private Q_SLOTS:
                 width: 1280; height: 800; visible: true
                 property alias controller: tp
                 property alias view: view
+                property alias tray: fakeTray
                 TimepieceController { id: tp }
-                Timepiece { id: view; anchors.fill: parent; controller: tp; motionScale: 0 }
+                Timepiece { id: view; anchors.fill: parent; controller: tp; motionScale: 0; tray: fakeTray }
+                // A tray as the host provides it (trayhost.h), with one app asking for attention.
+                QtObject {
+                    id: fakeTray
+                    property var items: [{ id: "app/StatusNotifierItem", title: "App", icon: "", status: "NeedsAttention", itemIsMenu: false }]
+                    property string lastActivated
+                    property string lastEvent
+                    function menuJson(id) {
+                        return JSON.stringify({ format: "org.ticktock.menu", version: 2, menu: { id: "app", label: "App", description: "Needs attention", items: [
+                            { id: "m1", label: "Open", action: { type: "tray.menu", args: { item: id, id: "1" } } },
+                            { id: "m2", label: "Mute", control: { type: "flip" }, checked: false, action: { type: "tray.menu", args: { item: id, id: "2" } } } ] } })
+                    }
+                    function activate(id, x, y) { lastActivated = id }
+                    function menuEvent(id, menuId) { lastEvent = id + ":" + menuId }
+                }
             }
         )", QUrl(QStringLiteral("file:///timepiece_renderer_test.qml")));
         m_root.reset(m_component->create());
@@ -181,6 +226,141 @@ private Q_SLOTS:
         QTest::mouseClick(w, Qt::LeftButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("open-bead"));
         QTRY_COMPARE_WITH_TIMEOUT(m_controller->property("presence").toString(), QStringLiteral("bead"), 2000);
+    }
+
+    // Rules 4.12 and 4.14: a tray app asking for attention shows with its
+    // icon; a click activates it; a right-click opens its own menu as a fan
+    // from the icon, with a hub naming the app and its status.
+    void trayAppIconAndPie()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QVariant r;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("app/StatusNotifierItem")));
+        const QRectF icon = r.toRectF();
+        QVERIFY(!icon.isEmpty());
+        QVERIFY(m_controller->property("footprint").toRectF().contains(icon));
+        QTest::mouseClick(w, Qt::LeftButton, {}, icon.center().toPoint());
+        QCOMPARE(tray->property("lastActivated").toString(), QStringLiteral("app/StatusNotifierItem"));
+        QVERIFY(!pie->property("open").toBool());
+
+        QTest::mouseClick(w, Qt::RightButton, {}, icon.center().toPoint());
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("app:app/StatusNotifierItem"));
+        const QVariantMap level = pie->property("levels").toList().first().toMap();
+        QVERIFY(!level.value(QStringLiteral("hubless")).toBool());
+        QVERIFY(qAbs(level.value(QStringLiteral("x")).toDouble() - icon.center().x()) < 1);
+        QCOMPARE(pie->property("hubLabel").toString(), QStringLiteral("App"));
+        QCOMPARE(labels(pie), (QStringList{QStringLiteral("Open"), QStringLiteral("Mute")}));
+        const QPoint open = slicePoint(pie, QStringLiteral("Open"));
+        QTest::mouseMove(w, open);
+        QTest::mouseClick(w, Qt::LeftButton, {}, open);
+        QCOMPARE(tray->property("lastEvent").toString(), QStringLiteral("app/StatusNotifierItem:1"));
+        QVERIFY(!pie->property("open").toBool());
+    }
+
+    // A Passive tray app does not show by default; Always show brings it in.
+    void trayVisibility()
+    {
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        tray->setProperty("items", QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("quiet")},
+                                                            {QStringLiteral("title"), QStringLiteral("Quiet")},
+                                                            {QStringLiteral("status"), QStringLiteral("Passive")}}});
+        QVariant r;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("quiet")));
+        QVERIFY(r.toRectF().isEmpty());
+        m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume"), QStringLiteral("quiet")});
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("quiet")));
+        QVERIFY(!r.toRectF().isEmpty());
+    }
+
+    // Rule 4.15: right-clicking the clock opens the Tray pie, seven slices
+    // left to right; Clock face changes the face (rule 4.3); Always show
+    // flips an icon; Move moves The Timepiece.
+    void trayPie()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mouseClick(w, Qt::RightButton, {}, clock);
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("tray"));
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Move|Size|Clock face|Always show|Order|Notifications|Configure…"));
+        QVERIFY(pie->property("levels").toList().first().toMap().value(QStringLiteral("hubless")).toBool());
+
+        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
+            QTest::mouseMove(w, slicePoint(pie, QStringLiteral("Clock face")));
+            QTest::qWait(50);
+            QVERIFY(w->grabWindow().save(QString::fromLocal8Bit(out) + QStringLiteral("-traypie.png")));
+        }
+
+        // Clock face, Wide digital: a longer clock.
+        QPoint p = slicePoint(pie, QStringLiteral("Clock face"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Minimal|Classic|Detailed|Digital|Wide digital"));
+        p = slicePoint(pie, QStringLiteral("Wide digital"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(m_view->property("face").toString(), QStringLiteral("wide-digital"));
+        QVERIFY(m_view->property("clockRect").toRectF().width() > 80);
+        QCOMPARE(m_view->property("clockRect").toRectF().center().x(), 640.0); // still in the middle
+
+        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
+            QTest::mouseMove(w, QPoint(100, 100));
+            QTest::qWait(50);
+            QVERIFY(w->grabWindow().save(QString::fromLocal8Bit(out) + QStringLiteral("-wide.png")));
+        }
+
+        // Always show, Volume: a flip slice; flipping it off removes the band.
+        QTest::mouseClick(w, Qt::RightButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
+        p = slicePoint(pie, QStringLiteral("Always show"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        p = slicePoint(pie, QStringLiteral("Volume"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QVERIFY(!m_view->property("alwaysShown").toStringList().contains(QStringLiteral("volume")));
+        QVERIFY(pie->property("open").toBool()); // a clicked flip leaves the pie open (rule 2.26)
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+
+        // Move, Top left.
+        QTest::mouseClick(w, Qt::RightButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
+        p = slicePoint(pie, QStringLiteral("Move"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(labels(pie).size(), 10);
+        p = slicePoint(pie, QStringLiteral("Top left"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("top-left"));
+        QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("top-left"));
+    }
+
+    // Rule 4.3: every face draws and keeps the amber aim hand or pointer.
+    void fiveFaces()
+    {
+        for (const QString &face : {QStringLiteral("minimal"), QStringLiteral("classic"), QStringLiteral("detailed"),
+                                    QStringLiteral("digital"), QStringLiteral("wide-digital")}) {
+            m_view->setProperty("face", face);
+            QQuickItem *clock = m_view->findChild<QQuickItem *>(QStringLiteral("clock"));
+            QVERIFY(clock);
+            QQuickItem *hand = clock->findChild<QQuickItem *>(QStringLiteral("minuteHand"));
+            QVERIFY2(hand, qPrintable(face));
+            // Analog faces always show the amber hand; the digital ones show
+            // the minutes as an arc that folds into the pointer on press.
+            const bool analog = face == QStringLiteral("minimal") || face == QStringLiteral("classic") || face == QStringLiteral("detailed");
+            QCOMPARE(hand->isVisible(), analog);
+            QVERIFY(hand->height() > 10);
+            if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
+                auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+                QTest::qWait(30);
+                const QRectF r = m_view->property("clockRect").toRectF().adjusted(-4, -4, 4, 4);
+                QVERIFY(w->grabWindow().copy(r.toRect()).scaled(int(r.width() * 3), int(r.height() * 3)).save(
+                    QString::fromLocal8Bit(out) + QStringLiteral("-face-") + face + QStringLiteral(".png")));
+            }
+        }
     }
 
     void cleanup()
