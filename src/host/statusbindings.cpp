@@ -94,15 +94,15 @@ void DoNotDisturbBinding::switchSource(bool on)
 
 // ---- Night light ------------------------------------------------------------
 
-NightLightBinding::NightLightBinding(QObject *parent)
-    : SwitchBinding(u"night-light"_s, u"Night light"_s, parent)
+NightLightSwitch::NightLightSwitch(QObject *parent)
+    : SwitchBinding(u"night-light-on"_s, u"Night light"_s, parent)
 {
     QDBusConnection::sessionBus().connect(nightLightService, nightLightPath, propertiesInterface, u"PropertiesChanged"_s, this,
                                           SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
     read();
 }
 
-void NightLightBinding::read()
+void NightLightSwitch::read()
 {
     QDBusMessage get = QDBusMessage::createMethodCall(nightLightService, nightLightPath, propertiesInterface, u"GetAll"_s);
     get << nightLightService;
@@ -119,7 +119,7 @@ void NightLightBinding::read()
     });
 }
 
-void NightLightBinding::onPropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated)
+void NightLightSwitch::onPropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated)
 {
     Q_UNUSED(invalidated)
     if (interface != nightLightService) {
@@ -135,7 +135,7 @@ void NightLightBinding::onPropertiesChanged(const QString &interface, const QVar
     setState(available, m_enabled && !m_inhibited);
 }
 
-void NightLightBinding::switchSource(bool on)
+void NightLightSwitch::switchSource(bool on)
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!on && !m_holding) {

@@ -161,7 +161,7 @@ bool OutOfWay::isFree(Placement p) const
 {
     const Rect f = footprintAt(p);
     for (const WindowInfo *w : visibleWindows()) {
-        if (w->geometry.intersects(f)) {
+        if (w->geometry.overlapsBy(f, m_config.coverSlack)) {
             return false;
         }
     }

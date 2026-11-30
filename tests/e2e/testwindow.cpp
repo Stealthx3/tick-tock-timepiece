@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// timepiece-test-window <title> [--player]: a plain window for the end-to-end
-// tests. With --player it is also an MPRIS media player
+// timepiece-test-window <title> [--player | --dialog]: a plain window for the
+// end-to-end tests. With --dialog it also opens a dialog, "<title> dialog",
+// transient for it (rule 4.17: a dialog counts as its parent). With --player
+// it is also an MPRIS media player
 // (org.mpris.MediaPlayer2.ticktocktest_<title>), owned by the window's own
 // process, whose PlaybackStatus the test sets over D-Bus:
 //   org.ticktock.TestWindow_<title> /Window org.ticktock.TestWindow.SetPlaying(bool)
@@ -15,6 +17,8 @@
 #include <QGuiApplication>
 #include <QPainter>
 #include <QRasterWindow>
+
+#include <memory>
 
 class Player : public QObject
 {
@@ -151,6 +155,14 @@ int main(int argc, char **argv)
         bus.registerService(QStringLiteral("org.mpris.MediaPlayer2.ticktocktest_") + title);
     }
     w.show();
+    std::unique_ptr<TestWindow> dialog;
+    if (argc > 2 && qstrcmp(argv[2], "--dialog") == 0) {
+        dialog = std::make_unique<TestWindow>(title + QStringLiteral(" dialog"));
+        dialog->setFlag(Qt::Dialog);
+        dialog->setTransientParent(&w);
+        dialog->resize(300, 200);
+        dialog->show();
+    }
     return app.exec();
 }
 

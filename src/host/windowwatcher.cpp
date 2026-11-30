@@ -5,6 +5,7 @@
 #include "mediawatcher.h"
 
 #include <QRect>
+#include <QSet>
 
 #include <taskmanager/abstracttasksmodel.h>
 
@@ -15,12 +16,25 @@ WindowWatcher::WindowWatcher(MediaWatcher *media, QObject *parent)
     : QObject(parent)
     , m_media(media)
 {
-    m_tasks.setGroupMode(TaskManager::TasksModel::GroupDisabled);
+    m_tasks.setSourceModel(&m_windows);
     // Only what is on screen now: the current virtual desktop and activity.
+    // (Plasma 6.6's filter cannot follow the current desktop by itself.)
+    const auto follow = [this] {
+        m_tasks.setVirtualDesktop(m_desktops.currentDesktop());
+        m_tasks.setActivity(m_activities.currentActivity());
+    };
+    follow();
+    connect(&m_desktops, &TaskManager::VirtualDesktopInfo::currentDesktopChanged, this, follow);
+    connect(&m_activities, &TaskManager::ActivityInfo::currentActivityChanged, this, follow);
     m_tasks.setFilterByVirtualDesktop(true);
     m_tasks.setFilterByActivity(true);
     m_tasks.setFilterByScreen(false); // the core compares geometry with its screen
     m_tasks.setFilterMinimized(false); // reported, and ignored by the core
+    // Rule 4.17 (artbook 5.12): skip-taskbar windows do not cover, but a
+    // dialog counts as its parent, and KWin marks dialogs skip-taskbar.
+    // libtaskmanager does not say whose dialog a window is, so windows() keeps
+    // a skip-taskbar window when its process also has an ordinary window.
+    m_tasks.setFilterSkipTaskbar(false);
 
     // Many changes arrive together (a move sends geometry and stacking): one
     // update per event loop pass.
@@ -49,10 +63,22 @@ void WindowWatcher::setOrigin(QPoint origin)
 QVariantList WindowWatcher::windows() const
 {
     QVariantList out;
+    QSet<uint> withOrdinaryWindow;
+    for (int row = 0; row < m_tasks.rowCount(); ++row) {
+        const QModelIndex i = m_tasks.index(row, 0);
+        if (i.data(AbstractTasksModel::IsWindow).toBool() && !i.data(AbstractTasksModel::SkipTaskbar).toBool()) {
+            withOrdinaryWindow.insert(i.data(AbstractTasksModel::AppPid).toUInt());
+        }
+    }
     for (int row = 0; row < m_tasks.rowCount(); ++row) {
         const QModelIndex i = m_tasks.index(row, 0);
         if (!i.data(AbstractTasksModel::IsWindow).toBool()) {
             continue; // launchers and startup notifications
+        }
+        const bool skip = i.data(AbstractTasksModel::SkipTaskbar).toBool();
+        const uint owner = i.data(AbstractTasksModel::AppPid).toUInt();
+        if (skip && (owner == 0 || !withOrdinaryWindow.contains(owner))) {
+            continue; // a skip-taskbar window of its own, not a dialog
         }
         const QRect g = i.data(AbstractTasksModel::Geometry).toRect().translated(-m_origin);
         const uint pid = i.data(AbstractTasksModel::AppPid).toUInt();
