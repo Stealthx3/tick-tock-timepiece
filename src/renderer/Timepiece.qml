@@ -20,6 +20,7 @@
 
 import QtQuick
 import org.ticktock.pieengine
+import org.ticktock.controls
 
 Item {
     id: root
@@ -35,9 +36,8 @@ Item {
 
     /// Status glyphs that can show (rule 4.12: only what is off, in use or
     /// needs attention, plus what people chose to always show). PLACEHOLDER:
-    /// the status sources (network, audio, power) come with
-    /// tick-tock-controls; until then only Volume exists, shown while it is in
-    /// alwaysShown.
+    /// the status sources (network, power) are not built; Volume shows while
+    /// it is in alwaysShown or muted.
     property var statusItems: [
         { id: "volume", label: "Volume", glyph: "V" }
     ]
@@ -55,6 +55,25 @@ Item {
     /// Per tray app id: "always", "attention" or "never" (Configure… in the
     /// Tray pie, rule 4.15); the shell settings list's default is "attention".
     property var trayVisibility: ({})
+
+    /// The status pie's live values (rule 4.13), from the host: bindings with
+    /// tick-tock-controls' interface (docs/bindings.md there), read by
+    /// bindingId: "output-volume" (its switch "output-mute") and
+    /// "screen-brightness" for the dial, "do-not-disturb" and "night-light"
+    /// for the flip slices. A missing one leaves its slice a placeholder.
+    property var bindings: []
+    function bindingFor(id) {
+        for (let i = 0; i < bindings.length; ++i) {
+            if (bindings[i].bindingId === id) return bindings[i]
+        }
+        return null
+    }
+    /// What Battery opens (rule 4.13: power profiles, never power actions),
+    /// from the host: an object with `profiles` (names such as "power-saver",
+    /// "balanced", "performance"), `activeProfile`, `percentage` (-1 with no
+    /// battery), `charging` and `setProfile(name)`. Null: Battery is a
+    /// placeholder.
+    property var power: null
 
     /// The clock face (rule 4.3): minimal, classic, detailed, digital or
     /// wide-digital. PLACEHOLDER default: classic, the one the plates draw.
@@ -78,26 +97,65 @@ Item {
     })
 
     /// The status pie (rule 4.13): eight statuses, left to right as drawn
-    /// along the bottom edge. Live values are PLACEHOLDERS ("…") until the
-    /// controls (the dial for Volume and Brightness, flip slices for Do not
-    /// disturb and Night light, power profiles for Battery) come from
-    /// tick-tock-controls.
+    /// along the bottom edge, Volume and Do not disturb in the two top slots.
+    /// Volume and Brightness open tick-tock-controls' dial in the pie's place;
+    /// Do not disturb and Night light are flip slices; Battery opens the power
+    /// profiles. Wi-Fi, Bluetooth and Tray apps stay PLACEHOLDERS ("…") until
+    /// their sources and pies exist. Live values are read when the pie opens
+    /// (open point).
     readonly property var statusSlices: [
         { id: "wifi", label: "Wi-Fi" },
         { id: "bluetooth", label: "Bluetooth" },
-        { id: "brightness", label: "Brightness" },
-        { id: "volume", label: "Volume" },
-        { id: "dnd", label: "Do not disturb" },
-        { id: "nightlight", label: "Night light" },
+        { id: "brightness", label: "Brightness", dial: "screen-brightness" },
+        { id: "volume", label: "Volume", dial: "output-volume" },
+        { id: "dnd", label: "Do not disturb", flip: "do-not-disturb" },
+        { id: "nightlight", label: "Night light", flip: "night-light" },
         { id: "battery", label: "Battery" },
         { id: "trayapps", label: "Tray apps" }
     ]
-    readonly property string statusMenu: JSON.stringify({
-        format: "org.ticktock.menu", version: 1,
-        menu: { id: "status", label: "Status", items: statusSlices.map(s => ({
-            id: s.id, label: s.label, description: "…",
-            action: { type: "status.open", args: { status: s.id } } })) }
-    })
+    function percentOf(b) {
+        const span = b.maximum - b.minimum
+        return Math.round(span > 0 ? (b.value - b.minimum) / span * 100 : 0) + "%"
+    }
+    /// PLACEHOLDER names for power-profiles-daemon's profiles (English).
+    function profileLabel(name) {
+        return name === "power-saver" ? "Power save" : name === "balanced" ? "Balanced"
+             : name === "performance" ? "Performance" : name
+    }
+    function statusSlice(s) {
+        const placeholder = { id: s.id, label: s.label, description: "…",
+                              action: { type: "status.open", args: { status: s.id } } }
+        if (s.dial) {
+            const b = bindingFor(s.dial)
+            if (!b) return placeholder
+            return { id: s.id, label: s.label, control: { type: "dial", binding: s.dial },
+                     description: !b.available ? "…" : b.hasToggle && b.toggled ? (b.toggleLabel || "Off") : percentOf(b) }
+        }
+        if (s.flip) {
+            const b = bindingFor(s.flip)
+            if (!b) return placeholder
+            return { id: s.id, label: s.label, control: { type: "flip", binding: s.flip },
+                     checked: b.available && b.value >= b.maximum, enabled: b.available,
+                     action: { type: "status.flip", args: { status: s.id } } }
+        }
+        if (s.id === "battery" && power && power.profiles.length > 0) {
+            const charge = power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : ""
+            return { id: s.id, label: s.label, description: charge || profileLabel(power.activeProfile),
+                     items: power.profiles.map(p => ({ id: p, label: profileLabel(p),
+                         description: p === power.activeProfile ? "Current" : "",
+                         action: { type: "timepiece.power-profile", args: { profile: p } } })) }
+        }
+        if (s.id === "battery" && power && power.percentage >= 0) {
+            placeholder.description = power.percentage + "%"
+        }
+        return placeholder
+    }
+    function statusMenuJson() {
+        return JSON.stringify({
+            format: "org.ticktock.menu", version: 2,
+            menu: { id: "status", label: "Status", items: statusSlices.map(s => statusSlice(s)) }
+        })
+    }
 
     /// The Tray pie (rule 4.15, plate p. 93): seven slices, left to right.
     /// Move and Clock face are radio groups: one slice showing the current
@@ -138,6 +196,7 @@ Item {
     /// pie) or "app:<id>" (a tray app's own menu).
     property string openPie: ""
     readonly property alias pie: pie
+    readonly property alias controls: controls
     readonly property bool pieOpen: pie.open
     /// Where The Timepiece takes pointer input: everything while one of its
     /// pies is open (targets reach the screen edge, rule 1.12).
@@ -182,7 +241,7 @@ Item {
     // at the right or bottom end. PLACEHOLDER: the core's two buttons sit one
     // each side of the clock when centered (open point).
     // Status glyphs first, then tray apps; one list split across the bands.
-    readonly property var visibleStatus: statusItems.filter(s => alwaysShown.indexOf(s.id) >= 0)
+    readonly property var visibleStatus: statusItems.filter(s => alwaysShown.indexOf(s.id) >= 0 || statusOff(s.id))
         .map(s => ({ kind: "status", id: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false }))
     readonly property var visibleTray: trayItems.filter(t => controller.trayItemShows(t.status,
             trayVisibility[t.id] || "attention", alwaysShown.indexOf(t.id) >= 0))
@@ -255,6 +314,12 @@ Item {
     readonly property rect afterBandRect: segmentLength("after") > 0 && shown ? segmentRect("after", pillThickness) : Qt.rect(0, 0, 0, 0)
     /// The recall button, where notifications dock (for the host and tick-tock-notifications).
     readonly property rect recallRect: shown ? segmentRect("recall", buttonSize) : Qt.rect(0, 0, 0, 0)
+    /// Rule 4.12: a status glyph shows while something is off. So far only
+    /// Volume, while muted; the other sources are not built.
+    function statusOff(id) {
+        const b = id === "volume" ? bindingFor("output-volume") : null
+        return !!b && b.available && b.hasToggle && b.toggled
+    }
     function hasStatus(list) { return list.some(i => i.kind === "status") }
     /// The first band holding a status glyph (for tests and the host).
     readonly property rect statusBandRect: hasStatus(beforeIcons) ? beforeBandRect : (hasStatus(afterIcons) ? afterBandRect : Qt.rect(0, 0, 0, 0))
@@ -283,7 +348,7 @@ Item {
         const fromClock = r === clockRect || (r.x === clockRect.x && r.y === clockRect.y && r.width === clockRect.width)
         const isApp = kind.startsWith("app:")
         const json = kind === "home" ? homeMenu
-                   : kind === "status" ? statusMenu
+                   : kind === "status" ? statusMenuJson()
                    : kind === "tray" ? trayPieMenu
                    : (tray && isApp ? tray.menuJson(kind.slice(4)) : "")
         if (!json) {
@@ -329,6 +394,8 @@ Item {
             const on = checked === undefined ? alwaysShown.indexOf(args.icon) < 0 : checked
             const rest = alwaysShown.filter(x => x !== args.icon)
             alwaysShown = on ? rest.concat([args.icon]) : rest
+        } else if (actionType === "timepiece.power-profile" && power) {
+            power.setProfile(args.profile) // rule 4.13: Battery's power profiles
         } else if (actionType === "tray.menu" && tray) {
             tray.menuEvent(args.item, parseInt(args.id))
         }
@@ -342,6 +409,15 @@ Item {
         onActivated: (path, actionType, args) => root.runAction(root.openPie, path, actionType, args)
         // Flip slices (rule 2.26): Always show in the Tray pie, check items in a tray app's menu.
         onToggled: (path, checked, binding, actionType, args) => root.runAction(root.openPie, path, actionType, args, checked)
+    }
+
+    // tick-tock-controls between the input and the pie: the dial opens in the
+    // pie's place and runs its own input until a selection or Back (rule 2.7),
+    // and flip slices stay in step with their bindings (rule 2.12).
+    ControlHost {
+        id: controls
+        pie: pie
+        bindings: root.bindings
     }
 
     // The fan sits under The Timepiece: the clock and the core cover its base (rule 4.2).
@@ -412,8 +488,8 @@ Item {
                             mouse.accepted = false
                         }
                     }
-                    onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerMoved(p.x, p.y) } }
-                    onReleased: (mouse) => { if (pie.open && mouse.button === Qt.LeftButton) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerReleased(p.x, p.y) } }
+                    onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerMoved(p.x, p.y) } }
+                    onReleased: (mouse) => { if (pie.open && mouse.button === Qt.LeftButton) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerReleased(p.x, p.y) } }
                 }
                 Grid {
                     anchors.centerIn: parent
@@ -468,8 +544,8 @@ Item {
                                         root.trayActivated(icon.modelData.id)
                                     }
                                 }
-                                onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerMoved(p.x, p.y) } }
-                                onReleased: (mouse) => { if (pie.open && mouse.button === Qt.RightButton) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerReleased(p.x, p.y) } }
+                                onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerMoved(p.x, p.y) } }
+                                onReleased: (mouse) => { if (pie.open && mouse.button === Qt.RightButton) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerReleased(p.x, p.y) } }
                             }
                             // PLACEHOLDER hover look: an amber outline (motion studies, traypie: guess).
                             Rectangle {
@@ -583,8 +659,8 @@ Item {
                         root.openFan("tray", false) // rule 4.15: right-click the clock
                     }
                 }
-                onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerMoved(p.x, p.y) } }
-                onReleased: (mouse) => { if (pie.open && mouse.button === Qt.LeftButton) { const p = mapToItem(root, mouse.x, mouse.y); pie.pointerReleased(p.x, p.y) } }
+                onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerMoved(p.x, p.y) } }
+                onReleased: (mouse) => { if (pie.open && mouse.button === Qt.LeftButton) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerReleased(p.x, p.y) } }
             }
         }
 
@@ -624,6 +700,16 @@ Item {
         }
     }
 
+    // The control open in the pie's place (the dial), over The Timepiece:
+    // near the edge it moves just far enough to stay whole on screen
+    // (tick-tock-controls), so it can cover the bands. PLACEHOLDER look.
+    ControlLayer {
+        anchors.fill: parent
+        host: controls
+        motionScale: root.motionScale
+        z: 1.5
+    }
+
     // While a pie is open, the whole surface takes the pointer and hands it to
     // the engine. PLACEHOLDER: pointer input goes straight to the engine's
     // pointer intents until it is routed through tick-tock-input's
@@ -636,9 +722,9 @@ Item {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         function onTimepiece(x, y, r) { return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height }
-        onPositionChanged: (mouse) => pie.pointerMoved(mouse.x, mouse.y)
+        onPositionChanged: (mouse) => controls.pointerMoved(mouse.x, mouse.y)
         onPressed: (mouse) => {
-            if (mouse.button === Qt.RightButton) { pie.back(); return }
+            if (mouse.button === Qt.RightButton) { controls.back(); return }
             // PLACEHOLDER (open point): a click on the clock or the band whose
             // pie is open closes it, like a Start button; a click on the other
             // one switches to its pie.
@@ -651,12 +737,31 @@ Item {
                 if (!same) root.openFan(kind, true)
                 return
             }
-            pie.pointerPressed(mouse.x, mouse.y)
+            controls.pointerPressed(mouse.x, mouse.y)
         }
-        onReleased: (mouse) => { if (mouse.button === Qt.LeftButton && pie.open) pie.pointerReleased(mouse.x, mouse.y) }
+        onReleased: (mouse) => { if (mouse.button === Qt.LeftButton && pie.open) controls.pointerReleased(mouse.x, mouse.y) }
+        // The wheel turns an open control, one tick a notch (tick-tock-controls'
+        // open point 2), up raising. PLACEHOLDER until PieInputArea routes it.
+        onWheel: (wheel) => {
+            if (controls.controlActive && wheel.angleDelta.y !== 0) controls.turn(wheel.angleDelta.y / 120)
+            else wheel.accepted = false
+        }
     }
 
-    Keys.onEscapePressed: pie.back()
+    // Keys while a pie holds the keyboard (PLACEHOLDER until PieInputArea):
+    // Esc is Back; on an open control Up and Down turn it a tick, Page Up and
+    // Page Down jump, Enter keeps the value.
+    Keys.onEscapePressed: controls.back()
+    Keys.onPressed: (event) => {
+        if (!controls.controlActive) return
+        if (event.key === Qt.Key_Up || event.key === Qt.Key_Right) controls.turn(1)
+        else if (event.key === Qt.Key_Down || event.key === Qt.Key_Left) controls.turn(-1)
+        else if (event.key === Qt.Key_PageUp) controls.jump(1)
+        else if (event.key === Qt.Key_PageDown) controls.jump(-1)
+        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) controls.select()
+        else return
+        event.accepted = true
+    }
 
     Timer {
         running: root.ownTimer

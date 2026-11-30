@@ -17,10 +17,15 @@
 //
 // PLACEHOLDERS: it shows on the primary screen only (one Timepiece per
 // session; which screen it follows is an open point); the chosen slices are
-// logged, not run (the home pie belongs to tick-tock-home-search, the status
-// controls to tick-tock-controls).
+// logged, not run (the home pie belongs to tick-tock-home-search).
+//
+// The status pie's live values (rule 4.13) are bindings: tick-tock-controls'
+// OutputVolume and ScreenBrightness (QML module org.ticktock.controls.desktop,
+// created here when it is installed) and statusbindings.h's Do not disturb
+// and Night light, plus PowerStatus for Battery's power profiles.
 
 #include "mediawatcher.h"
+#include "statusbindings.h"
 #include "trayhost.h"
 #include "windowwatcher.h"
 
@@ -35,6 +40,8 @@
 #include <QQuickImageProvider>
 #include <QLoggingCategory>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRegion>
@@ -120,6 +127,13 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString DefaultPlacement READ defaultPlacement)
     Q_PROPERTY(QString LastTrayActivated READ lastTrayActivated)
     Q_PROPERTY(QString HubLabel READ hubLabel)
+    /// The control open in the pie's place ("dial", "reel"), or "".
+    Q_PROPERTY(QString ActiveControl READ activeControl)
+    /// "bindingId=value[ toggled]" per status binding, "; "-separated.
+    Q_PROPERTY(QString StatusValues READ statusValues)
+    Q_PROPERTY(QString PowerProfile READ powerProfile)
+    /// The name at an open reel's marker, or "".
+    Q_PROPERTY(QString ReelMarker READ reelMarker)
 
 public:
     TimepieceHost(QQuickWindow *window, MediaWatcher *media, WindowWatcher *watcher, TrayHost *tray)
@@ -127,6 +141,7 @@ public:
         , m_root(window->property("timepiece").value<QQuickItem *>())
         , m_controller(window->property("controller").value<QObject *>())
         , m_pie(m_root->property("pie").value<QObject *>())
+        , m_controls(m_root->property("controls").value<QObject *>())
         , m_media(media)
         , m_watcher(watcher)
         , m_tray(tray)
@@ -205,6 +220,36 @@ public:
     {
         return m_pie->property("open").toBool();
     }
+    QString activeControl() const
+    {
+        return m_controls ? m_controls->property("activeType").toString() : QString();
+    }
+    QString statusValues() const
+    {
+        QStringList out;
+        const QQmlListReference bindings(m_controls, "bindings");
+        for (qsizetype i = 0; i < bindings.count(); ++i) {
+            QObject *b = bindings.at(i);
+            QString line = u"%1=%2"_s.arg(b->property("bindingId").toString()).arg(b->property("value").toDouble(), 0, 'f', 2);
+            if (!b->property("available").toBool()) {
+                line += u" unavailable"_s;
+            } else if (b->property("hasToggle").toBool() && b->property("toggled").toBool()) {
+                line += u" toggled"_s;
+            }
+            out << line;
+        }
+        return out.join(u"; "_s);
+    }
+    QString reelMarker() const
+    {
+        const auto *reel = m_controls ? m_controls->property("reel").value<QObject *>() : nullptr;
+        return reel ? reel->property("markerLabel").toString() : QString();
+    }
+    QString powerProfile() const
+    {
+        const auto *power = m_root->property("power").value<QObject *>();
+        return power ? power->property("activeProfile").toString() : QString();
+    }
     QString openPie() const
     {
         return m_root->property("openPie").toString();
@@ -217,9 +262,9 @@ public:
             return {};
         }
         const QVariantMap l = levels.last().toMap();
-        static const char *forms[] = {"full", "edge-fan", "corner-fan", "list"};
+        static const char *forms[] = {"full", "edge-fan", "corner-fan", "list", "reel", "control"};
         const int form = l.value(u"form"_s).toInt();
-        return u"%1 %2 %3,%4 %5"_s.arg(QString::fromLatin1(forms[qBound(0, form, 3)]))
+        return u"%1 %2 %3,%4 %5"_s.arg(QString::fromLatin1(forms[qBound(0, form, 5)]))
             .arg(l.value(u"spanStart"_s).toDouble())
             .arg(qRound(l.value(u"x"_s).toDouble()))
             .arg(qRound(l.value(u"y"_s).toDouble()))
@@ -451,6 +496,7 @@ private:
     QQuickItem *m_root;
     QObject *m_controller;
     QObject *m_pie;
+    QObject *m_controls;
     MediaWatcher *m_media;
     WindowWatcher *m_watcher;
     TrayHost *m_tray;
@@ -490,7 +536,7 @@ int main(int argc, char **argv)
     engine.addImageProvider(u"icon"_s, new IconProvider);
     engine.load(QUrl(u"qrc:/qt/qml/org/ticktock/timepiecehost/TimepieceSurface.qml"_s));
     if (engine.rootObjects().isEmpty()) {
-        qCritical("tick-tock-timepiece: could not load the surface (are org.ticktock.timepiece and org.ticktock.pieengine installed?)");
+        qCritical("tick-tock-timepiece: could not load the surface (are org.ticktock.timepiece, org.ticktock.pieengine and org.ticktock.controls installed?)");
         return 1;
     }
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -528,6 +574,24 @@ int main(int argc, char **argv)
     watcher.setOrigin(screen->geometry().topLeft());
     TrayHost tray;
     timepiece->setProperty("tray", QVariant::fromValue<QObject *>(&tray));
+
+    // The status pie's bindings (rule 4.13).
+    QList<QObject *> bindings;
+    for (const char *type : {"OutputVolume", "ScreenBrightness"}) {
+        QQmlComponent component(&engine);
+        component.setData("import org.ticktock.controls.desktop\n" + QByteArray(type) + " {}\n", QUrl());
+        if (QObject *b = component.create()) {
+            b->setParent(&app);
+            bindings << b;
+        } else {
+            qCWarning(lcTimepiece) << "no" << type << "binding (is org.ticktock.controls.desktop installed?):" << component.errorString().trimmed();
+        }
+    }
+    bindings << new DoNotDisturbBinding(&app) << new NightLightBinding(&app);
+    timepiece->setProperty("bindings", QVariant::fromValue(bindings));
+    PowerStatus power;
+    timepiece->setProperty("power", QVariant::fromValue<QObject *>(&power));
+
     TimepieceHost host(window, &media, &watcher, &tray);
 
     auto bus = QDBusConnection::sessionBus();

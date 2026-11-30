@@ -8,10 +8,12 @@
 
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTest>
+#include <QWheelEvent>
 
 #include <cmath>
 
@@ -72,11 +74,29 @@ private Q_SLOTS:
         m_component->setData(R"(
             import QtQuick
             import org.ticktock.timepiece
+            import org.ticktock.controls
             Window {
                 width: 1280; height: 800; visible: true
                 property alias controller: tp
                 property alias view: view
                 property alias tray: fakeTray
+                property alias power: fakePower
+                // The status pie's bindings as the host provides them (main.cpp).
+                property list<QtObject> testBindings: [
+                    MemoryBinding { objectName: "volume"; bindingId: "output-volume"; toggleBindingId: "output-mute"; current: 0.5; step: 0.02; page: 0.1; unit: "%"; hasToggle: true },
+                    MemoryBinding { objectName: "brightness"; bindingId: "screen-brightness"; current: 0.6; step: 0.05; unit: "%" },
+                    MemoryBinding { objectName: "dnd"; bindingId: "do-not-disturb"; current: 0; step: 1 },
+                    MemoryBinding { objectName: "nightlight"; bindingId: "night-light"; current: 1; step: 1 }
+                ]
+                // Power profiles as the host provides them (statusbindings.h).
+                QtObject {
+                    id: fakePower
+                    property var profiles: ["power-saver", "balanced", "performance"]
+                    property string activeProfile: "balanced"
+                    property int percentage: 81
+                    property bool charging: false
+                    function setProfile(p) { activeProfile = p }
+                }
                 TimepieceController { id: tp }
                 Timepiece { id: view; anchors.fill: parent; controller: tp; motionScale: 0; tray: fakeTray }
                 // A tray as the host provides it (trayhost.h), with one app asking for attention.
@@ -250,6 +270,96 @@ private Q_SLOTS:
 
     // Rules 4.12 and 4.14: a tray app asking for attention shows with its
     // icon; a click activates it; a right-click opens its own menu as a fan
+
+    // Rule 4.13: live values, the dial for Volume and Brightness, flip slices
+    // for Do not disturb and Night light, power profiles for Battery
+    // (tick-tock-controls' ControlHost between the input and the pie).
+    void statusPieControls()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQmlListReference list(m_root.data(), "testBindings");
+        QList<QObject *> bs;
+        for (qsizetype i = 0; i < list.count(); ++i) {
+            bs << list.at(i);
+        }
+        m_view->setProperty("bindings", QVariant::fromValue(bs));
+        m_view->setProperty("power", m_root->property("power"));
+        QCOMPARE(QQmlListReference(m_view->property("controls").value<QObject *>(), "bindings").count(), 4);
+        QCOMPARE(bs.size(), 4);
+        QObject *volume = bs.at(0), *dnd = bs.at(2), *nightlight = bs.at(3);
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QObject *controls = m_view->property("controls").value<QObject *>();
+        QVERIFY(controls);
+
+        const QPointF b = center(m_view->property("statusBandRect").toRectF());
+        QTest::mouseClick(w, Qt::LeftButton, {}, b.toPoint());
+        QVERIFY(pie->property("open").toBool());
+        QVariantMap bySlice;
+        for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+            bySlice[v.toMap().value(QStringLiteral("id")).toString()] = v;
+        }
+        QCOMPARE(bySlice.size(), 8);
+        QCOMPARE(bySlice[QStringLiteral("volume")].toMap().value(QStringLiteral("description")).toString(), QStringLiteral("50%"));
+        QCOMPARE(bySlice[QStringLiteral("brightness")].toMap().value(QStringLiteral("description")).toString(), QStringLiteral("60%"));
+        QCOMPARE(bySlice[QStringLiteral("battery")].toMap().value(QStringLiteral("description")).toString(), QStringLiteral("81%"));
+        QVERIFY(bySlice[QStringLiteral("dnd")].toMap().value(QStringLiteral("flip")).toBool());
+        QVERIFY(!bySlice[QStringLiteral("dnd")].toMap().value(QStringLiteral("checked")).toBool());
+        QVERIFY(bySlice[QStringLiteral("nightlight")].toMap().value(QStringLiteral("checked")).toBool());
+
+        // A click on a flip slice flips its binding and the pie stays open (rule 2.26).
+        QPoint p = slicePoint(pie, QStringLiteral("Do not disturb"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(dnd->property("value").toDouble(), 1.0);
+        QVERIFY(pie->property("open").toBool());
+        p = slicePoint(pie, QStringLiteral("Night light"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(nightlight->property("value").toDouble(), 0.0);
+        // Changed elsewhere, the open slice follows (rule 2.12).
+        dnd->setProperty("current", 0.0);
+        QTRY_VERIFY(!pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList().at(4).toMap().value(QStringLiteral("checked")).toBool());
+
+        // Volume opens the dial in the pie's place; the wheel turns it a tick a notch.
+        p = slicePoint(pie, QStringLiteral("Volume"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(controls->property("activeType").toString(), QStringLiteral("dial"));
+        QCOMPARE(pie->property("levels").toList().last().toMap().value(QStringLiteral("form")).toInt(), 5); // Control
+        const QPointF at(640, 400);
+        for (int i = 0; i < 3; ++i) {
+            QWheelEvent wheel(at, w->mapToGlobal(at), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(w, &wheel);
+        }
+        QTRY_VERIFY(qAbs(volume->property("value").toDouble() - 0.56) < 1e-6);
+        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
+            QTest::qWait(50);
+            QVERIFY(w->grabWindow().save(QString::fromLocal8Bit(out) + QStringLiteral("-dial.png")));
+        }
+        // Back (Esc, or a right-click) restores the status pie.
+        QTest::mouseClick(w, Qt::RightButton, {}, QPoint(640, 300));
+        QTRY_COMPARE(controls->property("activeType").toString(), QString());
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(labels(pie).size(), 8);
+
+        // Battery opens the power profiles, the current one marked (rule 4.13).
+        p = slicePoint(pie, QStringLiteral("Battery"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(labels(pie), (QStringList{QStringLiteral("Power save"), QStringLiteral("Balanced"), QStringLiteral("Performance")}));
+        p = slicePoint(pie, QStringLiteral("Performance"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(m_root->property("power").value<QObject *>()->property("activeProfile").toString(), QStringLiteral("performance"));
+        QVERIFY(!pie->property("open").toBool());
+
+        // Rule 4.12: muted, Volume's glyph shows even when not always shown.
+        m_view->setProperty("alwaysShown", QStringList());
+        QVERIFY(m_view->property("statusBandRect").toRectF().isEmpty());
+        volume->setProperty("on", true);
+        QTRY_VERIFY(!m_view->property("statusBandRect").toRectF().isEmpty());
+    }
     // from the icon, with a hub naming the app and its status.
     void trayAppIconAndPie()
     {
@@ -350,10 +460,18 @@ private Q_SLOTS:
         p = slicePoint(pie, QStringLiteral("Move"));
         QTest::mouseMove(w, p);
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
-        QCOMPARE(labels(pie).size(), 10);
-        p = slicePoint(pie, QStringLiteral("Top left"));
-        QTest::mouseMove(w, p);
-        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        // Ten placements: more than eight, so the A to Z reel opens in the
+        // pie's place (rule 2.15). Turn it to Top left and pick at the marker.
+        QObject *controls = m_view->property("controls").value<QObject *>();
+        QTRY_COMPARE(controls->property("activeType").toString(), QStringLiteral("reel"));
+        QObject *reel = controls->property("reel").value<QObject *>();
+        QCOMPARE(reel->property("count").toInt(), 10);
+        for (int i = 0; i < 12 && reel->property("markerLabel").toString() != QStringLiteral("Top left"); ++i) {
+            QMetaObject::invokeMethod(controls, "turn", Q_ARG(qreal, -1)); // toward Z (open point 8 there)
+            QMetaObject::invokeMethod(reel, "advance", Q_ARG(double, 2000));
+        }
+        QCOMPARE(reel->property("markerLabel").toString(), QStringLiteral("Top left"));
+        QMetaObject::invokeMethod(controls, "select");
         QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("top-left"));
         QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("top-left"));
     }

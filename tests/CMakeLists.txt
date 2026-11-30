@@ -16,15 +16,22 @@ foreach(_test placement outofway tray)
         LINK_LIBRARIES TickTock::TimepieceCore Qt6::Test)
 endforeach()
 
-# The renderer test needs tick-tock-pie-engine's QML module: in the same build
-# (the tick-tock-shell integration build) or at TICKTOCK_PIEENGINE_QML_DIR.
+# The renderer and end-to-end tests need tick-tock-pie-engine's and
+# tick-tock-controls' QML modules: in the same build (the tick-tock-shell
+# integration build) or at TICKTOCK_PIEENGINE_QML_DIR and
+# TICKTOCK_CONTROLS_QML_DIR (each a folder holding the module's folder tree,
+# such as a build's bin). The controls' folder also gives the host
+# org.ticktock.controls.desktop (volume and brightness), when built there.
 set(TICKTOCK_PIEENGINE_QML_DIR "" CACHE PATH "Folder holding the org.ticktock.pieengine QML module, for the renderer and end-to-end tests")
+set(TICKTOCK_CONTROLS_QML_DIR "" CACHE PATH "Folder holding the org.ticktock.controls QML modules, for the renderer and end-to-end tests")
 set(_qml_path "${CMAKE_BINARY_DIR}/bin")
-if(TICKTOCK_PIEENGINE_QML_DIR)
-    set(_qml_path "${_qml_path}:${TICKTOCK_PIEENGINE_QML_DIR}")
-endif()
+foreach(_dir TICKTOCK_PIEENGINE_QML_DIR TICKTOCK_CONTROLS_QML_DIR)
+    if(${_dir})
+        set(_qml_path "${_qml_path}:${${_dir}}")
+    endif()
+endforeach()
 set(_have_engine_qml OFF)
-if(TARGET TickTockPieEngineQml OR TICKTOCK_PIEENGINE_QML_DIR)
+if((TARGET TickTockPieEngineQml OR TICKTOCK_PIEENGINE_QML_DIR) AND (TARGET TickTockControlsQml OR TICKTOCK_CONTROLS_QML_DIR))
     set(_have_engine_qml ON)
 endif()
 
@@ -36,7 +43,7 @@ if(TICKTOCK_BUILD_RENDERER AND _have_engine_qml)
     set_tests_properties(tick-tock-timepiece.renderer.timepiece PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path}")
 elseif(TICKTOCK_BUILD_RENDERER)
-    message(STATUS "tick-tock-timepiece: the renderer test needs the org.ticktock.pieengine QML module; skipped")
+    message(STATUS "tick-tock-timepiece: the renderer test needs the org.ticktock.pieengine and org.ticktock.controls QML modules; skipped")
 endif()
 
 # Milestone M4's exit check, end to end, in a headless nested kwin_wayland.
@@ -92,5 +99,5 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml)
         set_tests_properties(tick-tock-timepiece.e2e.${_case} PROPERTIES LABELS e2e TIMEOUT 180)
     endforeach()
 else()
-    message(STATUS "tick-tock-timepiece: the end-to-end tests need the host layer, kwin_wayland and the org.ticktock.pieengine QML module; skipped")
+    message(STATUS "tick-tock-timepiece: the end-to-end tests need the host layer, kwin_wayland and the org.ticktock.pieengine and org.ticktock.controls QML modules; skipped")
 endif()
