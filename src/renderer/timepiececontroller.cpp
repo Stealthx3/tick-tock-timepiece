@@ -145,6 +145,28 @@ QStringList TimepieceController::placements() const
     return out;
 }
 
+bool TimepieceController::trayItemShows(const QString &status, const QString &visibility, bool alwaysShown) const
+{
+    const auto st = trayStatusNamed(status.toStdString()).value_or(TrayStatus::Passive);
+    const auto vis = trayVisibilityNamed(visibility.toStdString()).value_or(defaultTrayVisibility);
+    return ticktock::timepiece::trayItemShows(st, vis, alwaysShown);
+}
+
+QStringList TimepieceController::faces() const
+{
+    QStringList out;
+    for (ClockFace f : allFaces) {
+        out << q(nameOf(f));
+    }
+    return out;
+}
+
+QString TimepieceController::faceLabel(const QString &face) const
+{
+    const auto f = faceNamed(face.toStdString());
+    return f ? q(labelOf(*f)) : QString();
+}
+
 QRectF TimepieceController::screen() const
 {
     return m_screen;

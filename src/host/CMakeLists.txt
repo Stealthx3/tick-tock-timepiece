@@ -23,13 +23,15 @@ add_executable(tick-tock-timepiece
     main.cpp
     mediawatcher.cpp mediawatcher.h
     windowwatcher.cpp windowwatcher.h
+    trayhost.cpp trayhost.h
+    dbusmenu.cpp dbusmenu.h
 )
 qt_add_resources(tick-tock-timepiece timepiecehost_qml
     PREFIX "/qt/qml/org/ticktock/timepiecehost"
     FILES TimepieceSurface.qml)
 target_link_libraries(tick-tock-timepiece PRIVATE
     Qt6::Gui Qt6::Quick Qt6::Qml Qt6::DBus
-    PW::LibTaskManager LayerShellQt::Interface Wayland::Client)
+    PW::LibTaskManager LayerShellQt::Interface Wayland::Client KF6::ConfigCore)
 if(TARGET Qt6::GuiPrivate)
     target_link_libraries(tick-tock-timepiece PRIVATE Qt6::GuiPrivate)
     target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE=1)

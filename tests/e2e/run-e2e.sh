@@ -17,17 +17,23 @@
 #              the edge brings it back, and it leaves when the pointer goes
 #   behind     a fullscreen window, then a borderless fullscreen one: the
 #              surface is unmapped; windowed again, it returns
+#   tray       a tray app asking for attention shows in a band; a click
+#              activates it; a right-click opens its own menu as a fan with a
+#              hub naming it; choosing Open reaches the app (DBusMenu)
+#   traypie    a right-click on the clock opens the Tray pie (seven slices);
+#              Clock face, Digital changes the face; Move, Top center moves it
 # Windows are moved, maximized and made fullscreen through KWin scripting, and
 # the pointer is driven through KWin's fake-input protocol. The Timepiece's
 # state is read from its D-Bus object (org.ticktock.Timepiece).
 #
 # Usage: run-e2e.sh <case> <tick-tock-timepiece> <qml import path>
 #                   <timepiece-fake-input> <timepiece-test-window> <e2e folder>
+#                   [<timepiece-test-trayapp>]
 # TICKTOCK_TEST_KEEP=<dir> keeps the logs and snapshots there;
 # TICKTOCK_WAYLAND_DEBUG=1 traces the app's Wayland requests into app.log;
 # TICKTOCK_KWIN_LOGGING=<rules> sets KWin's logging rules (kwin.log).
 set -u
-CASE="$1"; APP="$2"; QMLPATH="$3"; FAKE="$4"; TESTWIN="$5"; E2E="$6"
+CASE="$1"; APP="$2"; QMLPATH="$3"; FAKE="$4"; TESTWIN="$5"; E2E="$6"; TRAYAPP="${7:-none}"
 
 if [ -n "${TICKTOCK_TEST_KEEP:-}" ]; then
     home="$TICKTOCK_TEST_KEEP/$CASE"; rm -rf "$home"; mkdir -p "$home"
@@ -37,7 +43,7 @@ fi
 mkdir -p "$home/config" "$home/runtime" "$home/data"
 chmod 700 "$home/runtime"
 
-TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_CASE="$CASE" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" \
+TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_CASE="$CASE" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_TRAYAPP="$TRAYAPP" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_RUNTIME_DIR="$home/runtime" KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
     QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="${TICKTOCK_KWIN_LOGGING:-}" timeout 150 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$E2E/session.sh" >"$home/kwin.log" 2>&1
