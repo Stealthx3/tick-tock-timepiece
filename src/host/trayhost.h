@@ -100,7 +100,7 @@ public:
     /// A menu item was chosen in the app's pie.
     Q_INVOKABLE void menuEvent(const QString &id, int menuItemId);
 
-    /// "title status" per item, for logs and tests.
+    /// "title status [appId]" per item, for logs and tests.
     QStringList describe() const;
 
 Q_SIGNALS:

@@ -21,6 +21,8 @@ Window {
     property alias controller: tp
     property alias timepiece: view
     property alias traySettings: traySettingsWindow
+    property alias peekWindow: peekWindow
+    property alias peek: trayPeek
 
     TimepieceController { id: tp }
     PlasmaClock.Clock {
@@ -38,6 +40,22 @@ Window {
             traySettingsWindow.show()
             traySettingsWindow.raise()
             traySettingsWindow.requestActivate()
+        }
+    }
+
+    // The tray peek (maintainer decision 39): a second layer surface, on the
+    // overlay layer above full-screen apps (main.cpp sets it up), mapped only
+    // while an icon peeks or fades.
+    Window {
+        id: peekWindow
+        objectName: "trayPeek"
+        color: "transparent"
+        flags: Qt.FramelessWindowHint
+        visible: trayPeek.active
+        TrayPeek {
+            id: trayPeek
+            anchors.fill: parent
+            timepiece: view
         }
     }
 

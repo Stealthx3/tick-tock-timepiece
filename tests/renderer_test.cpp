@@ -745,6 +745,66 @@ private Q_SLOTS:
     }
 
     // A Passive tray app does not show by default; Always show brings it in.
+    // Maintainer decision 39 (the exception to rule 4.20): behind a
+    // full-screen app, a tray app set to show in full screen that needs
+    // attention peeks: only its icon, at its usual spot; it fades when the
+    // attention ends. Apps not set to show in full screen do not peek.
+    void trayPeek()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        const auto item = [](const QString &id, const QString &appId, const QString &status) {
+            return QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("appId"), appId}, {QStringLiteral("title"), appId},
+                               {QStringLiteral("status"), status}};
+        };
+        tray->setProperty("items", QVariantList{item(QStringLiteral(":1.9/SNI"), QStringLiteral("chat"), QStringLiteral("NeedsAttention")),
+                                                item(QStringLiteral(":1.8/SNI"), QStringLiteral("mail"), QStringLiteral("NeedsAttention"))});
+        m_view->setProperty("trayFullScreen", QVariantMap{{QStringLiteral("chat"), true}});
+        QVariant shownAt;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, shownAt), Q_ARG(QVariant, QStringLiteral(":1.9/SNI")));
+        QVERIFY(!shownAt.toRectF().isEmpty());
+        QVERIFY(m_view->property("peekItems").toList().isEmpty()); // not behind: no peek
+
+        // The peek's surface content, as the host shows it.
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQuick
+            import org.ticktock.timepiece
+            Window {
+                id: win
+                width: 1280; height: 800; visible: true; color: "transparent"
+                required property var timepiece
+                property alias peek: p
+                TrayPeek { id: p; anchors.fill: parent; timepiece: win.timepiece }
+            }
+        )", QUrl(QStringLiteral("file:///traypeek_test.qml")));
+        std::unique_ptr<QObject> win(c.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
+        QVERIFY2(win, qPrintable(c.errorString()));
+        QObject *peek = win->property("peek").value<QObject *>();
+        QVERIFY(!peek->property("active").toBool());
+
+        // A full-screen app: The Timepiece goes behind it; chat peeks, mail does not.
+        QVariantMap full = window(QStringLiteral("game"), {0, 0, 1280, 800});
+        full[QStringLiteral("fullscreen")] = true;
+        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{full}));
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("behind"));
+        QTRY_COMPARE(peek->property("ids").toStringList(), QStringList{QStringLiteral(":1.9/SNI")});
+        QVERIFY(peek->property("active").toBool());
+        QCOMPARE(peek->property("rects").toList().first().toRectF(), shownAt.toRectF()); // its usual spot
+
+        // A click on it activates the app.
+        QTest::mouseClick(qobject_cast<QQuickWindow *>(win.get()), Qt::LeftButton, {}, shownAt.toRectF().center().toPoint());
+        QCOMPARE(tray->property("lastActivated").toString(), QStringLiteral(":1.9/SNI"));
+
+        // The attention ends: it fades and goes (no animation here).
+        tray->setProperty("items", QVariantList{item(QStringLiteral(":1.9/SNI"), QStringLiteral("chat"), QStringLiteral("Active")),
+                                                item(QStringLiteral(":1.8/SNI"), QStringLiteral("mail"), QStringLiteral("NeedsAttention"))});
+        QTRY_VERIFY(!peek->property("active").toBool());
+        QVERIFY(peek->property("ids").toStringList().isEmpty());
+        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
+    }
+
     void trayVisibility()
     {
         QObject *tray = m_root->property("tray").value<QObject *>();

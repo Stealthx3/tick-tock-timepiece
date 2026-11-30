@@ -170,7 +170,7 @@ QStringList TrayHost::describe() const
 {
     QStringList out;
     for (const Item &i : m_items) {
-        out << u"%1 %2"_s.arg(i.title.isEmpty() ? i.id : i.title, i.status);
+        out << u"%1 %2 [%3]"_s.arg(i.title.isEmpty() ? i.id : i.title, i.status, i.appId);
     }
     return out;
 }
