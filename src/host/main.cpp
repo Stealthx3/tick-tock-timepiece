@@ -353,8 +353,9 @@ public:
     QString peekRect() const
     {
         const auto *peek = m_window->property("peek").value<QObject *>();
-        const QVariantList rects = peek ? peek->property("rects").toList() : QVariantList();
-        return rects.isEmpty() ? QString() : rectString(rects.first().toRectF());
+        // The icon's spot in the band (the disc is centred on it).
+        const QVariantList spots = peek ? peek->property("spots").toList() : QVariantList();
+        return spots.isEmpty() ? QString() : rectString(spots.first().toRectF());
     }
     QString moveModifierName() const
     {
