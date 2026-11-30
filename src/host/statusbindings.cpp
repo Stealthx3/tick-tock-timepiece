@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "statusbindings.h"
+#include "statussources.h"
 
 #include <KConfigGroup>
 #include <QDBusConnection>
@@ -166,6 +167,40 @@ void NightLightBinding::switchSource(bool on)
         qCInfo(lcStatus) << "night light: nothing to lift (enabled" << m_enabled << "inhibited" << m_inhibited << ")";
         read();
     }
+}
+
+// ---- Wi-Fi and Bluetooth ----------------------------------------------------
+
+WifiBinding::WifiBinding(NetworkStatus *network, QObject *parent)
+    : SwitchBinding(u"wifi"_s, u"Wi-Fi"_s, parent)
+    , m_network(network)
+{
+    const auto follow = [this] {
+        setState(m_network->available() && m_network->hasWifi(), m_network->wifiEnabled());
+    };
+    connect(m_network, &NetworkStatus::changed, this, follow);
+    follow();
+}
+
+void WifiBinding::switchSource(bool on)
+{
+    m_network->setWifiEnabled(on);
+}
+
+BluetoothBinding::BluetoothBinding(BluetoothStatus *bluetooth, QObject *parent)
+    : SwitchBinding(u"bluetooth"_s, u"Bluetooth"_s, parent)
+    , m_bluetooth(bluetooth)
+{
+    const auto follow = [this] {
+        setState(m_bluetooth->available(), m_bluetooth->powered());
+    };
+    connect(m_bluetooth, &BluetoothStatus::changed, this, follow);
+    follow();
+}
+
+void BluetoothBinding::switchSource(bool on)
+{
+    m_bluetooth->setPowered(on);
 }
 
 // ---- Power profiles and the battery -----------------------------------------

@@ -31,6 +31,8 @@ class NetworkStatus : public QObject
     Q_PROPERTY(bool vpn READ vpn NOTIFY changed)
     /// Its name, or "".
     Q_PROPERTY(QString vpnName READ vpnName NOTIFY changed)
+    /// A Wi-Fi device exists.
+    Q_PROPERTY(bool hasWifi READ hasWifi NOTIFY changed)
 
 public:
     explicit NetworkStatus(QObject *parent = nullptr, const QDBusConnection &bus = QDBusConnection::systemBus());
@@ -59,6 +61,22 @@ public:
     {
         return m_vpnName;
     }
+    bool hasWifi() const
+    {
+        return !m_wifiDevice.isEmpty();
+    }
+
+    /// The Wi-Fi networks in range, strongest first, one per name: maps of
+    /// ssid, strength (0 to 100), secured, active, known (a saved
+    /// connection exists). Read when asked (the hold on Wi-Fi, decision 31);
+    /// it also asks for a new scan, for the next time.
+    Q_INVOKABLE QVariantList networks();
+    /// Switches Wi-Fi on or off (NetworkManager's WirelessEnabled).
+    Q_INVOKABLE void setWifiEnabled(bool on);
+    /// Connects to the network named `ssid`: its saved connection, or a new
+    /// one (NetworkManager asks for the password through the session's
+    /// secret agent).
+    Q_INVOKABLE void connectTo(const QString &ssid);
 
 public Q_SLOTS:
     void read();
@@ -70,7 +88,11 @@ private Q_SLOTS:
     void scheduleRead();
 
 private:
+    QString savedConnectionFor(const QByteArray &ssid);
+    QString accessPointFor(const QByteArray &ssid);
+
     QDBusConnection m_bus;
+    QString m_wifiDevice; ///< The first Wi-Fi device's path.
     bool m_available = false;
     bool m_wifiEnabled = false;
     QString m_wifiName;
@@ -89,6 +111,8 @@ class BluetoothStatus : public QObject
     Q_PROPERTY(bool powered READ powered NOTIFY changed)
     /// Names of the connected devices.
     Q_PROPERTY(QStringList connected READ connected NOTIFY changed)
+    /// The paired devices: maps of path, name, connected; by name.
+    Q_PROPERTY(QVariantList devices READ devices NOTIFY changed)
 
 public:
     explicit BluetoothStatus(QObject *parent = nullptr, const QDBusConnection &bus = QDBusConnection::systemBus());
@@ -105,6 +129,15 @@ public:
     {
         return m_connected;
     }
+    QVariantList devices() const
+    {
+        return m_devices;
+    }
+
+    /// Switches every adapter on or off (org.bluez.Adapter1 Powered).
+    Q_INVOKABLE void setPowered(bool on);
+    /// Connects a paired device, or disconnects it when it is connected.
+    Q_INVOKABLE void toggleDevice(const QString &path);
 
 public Q_SLOTS:
     void read();
@@ -120,6 +153,8 @@ private:
     bool m_available = false;
     bool m_powered = false;
     QStringList m_connected;
+    QVariantList m_devices;
+    QStringList m_adapters;
     bool m_readPending = false;
     QSet<QString> m_watched;
 };

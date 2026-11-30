@@ -109,12 +109,20 @@ private Q_SLOTS:
                     property bool offline: false
                     property bool vpn: false
                     property string vpnName: ""
+                    property string lastConnect
+                    function networks() { return [{ ssid: "Home", strength: 80, secured: true, active: true, known: true },
+                                                  { ssid: "Cafe", strength: 40, secured: false, active: false, known: false }] }
+                    function connectTo(ssid) { lastConnect = ssid }
                 }
                 QtObject {
                     id: fakeBluetooth
                     property bool available: true
                     property bool powered: true
                     property var connected: ["Headset"]
+                    property var devices: [{ path: "/org/bluez/hci0/dev_1", name: "Headset", connected: true },
+                                           { path: "/org/bluez/hci0/dev_2", name: "Mouse", connected: false }]
+                    property string lastToggled
+                    function toggleDevice(path) { lastToggled = path }
                 }
                 // The status pie's bindings as the host provides them (main.cpp).
                 property list<QtObject> testBindings: [
@@ -484,6 +492,102 @@ private Q_SLOTS:
             always << v.toMap().value(QStringLiteral("id")).toString();
         }
         QCOMPARE(always.mid(0, 4).join(u'|'), QStringLiteral("volume|network|vpn|battery"));
+    }
+
+    // Maintainer decision 31: Wi-Fi and Bluetooth are flip slices, and holding
+    // one opens its list of networks or devices; Tray apps lists every tray
+    // app, hidden ones included.
+    void statusFlipsAndLists()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQml
+            import org.ticktock.controls
+            QtObject {
+                property list<QtObject> all: [
+                    MemoryBinding { bindingId: "wifi"; current: 1; step: 1 },
+                    MemoryBinding { bindingId: "bluetooth"; current: 0; step: 1 }
+                ]
+            }
+        )", QUrl(QStringLiteral("file:///flips.qml")));
+        std::unique_ptr<QObject> holder(c.create());
+        QVERIFY2(holder, qPrintable(c.errorString()));
+        QQmlListReference list(holder.get(), "all");
+        QList<QObject *> bs{list.at(0), list.at(1)};
+        m_view->setProperty("bindings", QVariant::fromValue(bs));
+        QObject *network = m_root->property("network").value<QObject *>();
+        QObject *bluetooth = m_root->property("bluetooth").value<QObject *>();
+        m_view->setProperty("network", QVariant::fromValue(network));
+        m_view->setProperty("bluetooth", QVariant::fromValue(bluetooth));
+        m_view->setProperty("holdMs", 150);
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const auto slice = [&](const QString &id) {
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                if (v.toMap().value(QStringLiteral("id")).toString() == id) {
+                    return v.toMap();
+                }
+            }
+            return QVariantMap();
+        };
+
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QVERIFY(slice(QStringLiteral("wifi")).value(QStringLiteral("flip")).toBool());
+        QVERIFY(slice(QStringLiteral("wifi")).value(QStringLiteral("checked")).toBool());
+        QVERIFY(!slice(QStringLiteral("bluetooth")).value(QStringLiteral("checked")).toBool());
+        // A click flips Wi-Fi off; the pie stays open.
+        QPoint p = slicePoint(pie, QStringLiteral("Wi-Fi"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(bs.at(0)->property("value").toDouble(), 0.0);
+        QVERIFY(pie->property("open").toBool());
+
+        // Holding Bluetooth opens the paired devices in the pie's place,
+        // and does not flip it.
+        p = slicePoint(pie, QStringLiteral("Bluetooth"));
+        QTest::mouseMove(w, p);
+        QTest::mousePress(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("list:bluetooth"));
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        QCOMPARE(bs.at(1)->property("value").toDouble(), 0.0);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Headset|Mouse"));
+        p = slicePoint(pie, QStringLiteral("Mouse"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(bluetooth->property("lastToggled").toString(), QStringLiteral("/org/bluez/hci0/dev_2"));
+
+        // Holding Wi-Fi opens the networks, the connected one first.
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        p = slicePoint(pie, QStringLiteral("Wi-Fi"));
+        QTest::mouseMove(w, p);
+        QTest::mousePress(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("list:wifi"));
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Home|Cafe"));
+        p = slicePoint(pie, QStringLiteral("Cafe"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(network->property("lastConnect").toString(), QStringLiteral("Cafe"));
+
+        // Tray apps: every tray app, the hidden ones too; choosing one
+        // activates it.
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        tray->setProperty("items", QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("quiet/StatusNotifierItem")},
+                                                            {QStringLiteral("title"), QStringLiteral("Quiet")},
+                                                            {QStringLiteral("status"), QStringLiteral("Passive")}}});
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QCOMPARE(slice(QStringLiteral("trayapps")).value(QStringLiteral("description")).toString(), QStringLiteral("1 app"));
+        p = slicePoint(pie, QStringLiteral("Tray apps"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Quiet"));
+        p = slicePoint(pie, QStringLiteral("Quiet"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(tray->property("lastActivated").toString(), QStringLiteral("quiet/StatusNotifierItem"));
+        m_view->setProperty("bindings", QVariant());
     }
 
     void statusPieControls()

@@ -134,8 +134,8 @@ int orderDirection(Placement p);
 
 /// Where a dragged Timepiece lands (rule 4.15, "by dragging it to any
 /// spot"): the placement whose clock spot is nearest to where the clock was
-/// dropped. PLACEHOLDER reading of "any spot" (open point): one of the ten
-/// placements of rule 4.8, not a free position.
+/// dropped. "Any spot" is one of the ten placements of rule 4.8, not a free
+/// position (maintainer decision 36, 2026-11-30).
 Placement nearestPlacement(Point droppedClock, const Extent &e, double clockLength, const Rect &screen, double margin = defaultMargin);
 
 /// The screen edge nearest to a point.

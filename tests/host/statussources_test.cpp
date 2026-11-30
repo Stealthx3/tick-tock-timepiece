@@ -39,6 +39,8 @@ public:
     QMutex lock;
     QMap<QString, QMap<QString, QVariantMap>> properties; // path -> interface -> properties
     ManagedObjects objects;
+    QMap<QString, InterfaceMap> connectionSettings; // saved connection path -> settings
+    QStringList calls; // "Member path [args]"
 
     QString introspect(const QString &) const override
     {
@@ -58,6 +60,54 @@ public:
         }
         if (message.member() == u"GetManagedObjects"_s) {
             connection.send(message.createReply(QVariant::fromValue(objects)));
+            return true;
+        }
+        if (message.member() == u"Set"_s) {
+            const QString interface = message.arguments().value(0).toString();
+            const QString name = message.arguments().value(1).toString();
+            const QVariant value = message.arguments().value(2).value<QDBusVariant>().variant();
+            calls << u"Set %1 %2=%3"_s.arg(message.path(), name, value.toString());
+            if (properties.contains(message.path())) {
+                properties[message.path()][interface][name] = value;
+            }
+            for (auto it = objects.begin(); it != objects.end(); ++it) {
+                if (it.key().path() == message.path() && it.value().contains(interface)) {
+                    it.value()[interface][name] = value;
+                }
+            }
+            connection.send(message.createReply());
+            return true;
+        }
+        if (message.member() == u"ListConnections"_s) {
+            QList<QDBusObjectPath> list;
+            for (const QString &p : connectionSettings.keys()) {
+                list << QDBusObjectPath(p);
+            }
+            connection.send(message.createReply(QVariant::fromValue(list)));
+            return true;
+        }
+        if (message.member() == u"GetSettings"_s) {
+            connection.send(message.createReply(QVariant::fromValue(connectionSettings.value(message.path()))));
+            return true;
+        }
+        if (message.member() == u"ActivateConnection"_s) {
+            calls << u"ActivateConnection %1 %2"_s.arg(qdbus_cast<QDBusObjectPath>(message.arguments().value(0)).path(),
+                                                     qdbus_cast<QDBusObjectPath>(message.arguments().value(2)).path());
+            connection.send(message.createReply(QVariant::fromValue(QDBusObjectPath(u"/active/9"_s))));
+            return true;
+        }
+        if (message.member() == u"AddAndActivateConnection"_s) {
+            const InterfaceMap settings = qdbus_cast<InterfaceMap>(message.arguments().value(0));
+            calls << u"AddAndActivateConnection %1 %2"_s.arg(QString::fromUtf8(settings.value(u"802-11-wireless"_s).value(u"ssid"_s).toByteArray()),
+                                                           qdbus_cast<QDBusObjectPath>(message.arguments().value(2)).path());
+            QDBusMessage r = message.createReply();
+            r << QVariant::fromValue(QDBusObjectPath(u"/conn/new"_s)) << QVariant::fromValue(QDBusObjectPath(u"/active/10"_s));
+            connection.send(r);
+            return true;
+        }
+        if (message.member() == u"RequestScan"_s || message.member() == u"Connect"_s || message.member() == u"Disconnect"_s) {
+            calls << message.member() + u' ' + message.path();
+            connection.send(message.createReply());
             return true;
         }
         return false;
@@ -174,6 +224,62 @@ private Q_SLOTS:
         thread.wait();
     }
 
+    // Maintainer decision 31: Wi-Fi's list of networks and its switch, and
+    // connecting to a saved or a new network.
+    void wifiNetworksAndConnect()
+    {
+        Service nm(u"org.freedesktop.NetworkManager"_s, nmPath);
+        const QString device = nmPath + u"/Devices/3"_s;
+        const QString ap1 = nmPath + u"/AccessPoint/1"_s, ap2 = nmPath + u"/AccessPoint/2"_s, ap3 = nmPath + u"/AccessPoint/3"_s;
+        const QString apInterface = u"org.freedesktop.NetworkManager.AccessPoint"_s;
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            nm.standIn.properties[nmPath][u"org.freedesktop.NetworkManager"_s] = {
+                {u"WirelessEnabled"_s, true}, {u"State"_s, 70u},
+                {u"Devices"_s, QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(device)})},
+                {u"ActiveConnections"_s, QVariant::fromValue(QList<QDBusObjectPath>{})}};
+            nm.standIn.properties[device][u"org.freedesktop.NetworkManager.Device"_s] = {{u"DeviceType"_s, 2u}};
+            nm.standIn.properties[device][u"org.freedesktop.NetworkManager.Device.Wireless"_s] = {
+                {u"AccessPoints"_s, QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(ap1), QDBusObjectPath(ap2), QDBusObjectPath(ap3)})},
+                {u"ActiveAccessPoint"_s, QVariant::fromValue(QDBusObjectPath(ap2))}};
+            nm.standIn.properties[ap1][apInterface] = {{u"Ssid"_s, QByteArray("Cafe")}, {u"Strength"_s, QVariant::fromValue(uchar(70))}, {u"WpaFlags"_s, 0u}, {u"RsnFlags"_s, 0u}, {u"Flags"_s, 0u}};
+            nm.standIn.properties[ap2][apInterface] = {{u"Ssid"_s, QByteArray("Home")}, {u"Strength"_s, QVariant::fromValue(uchar(40))}, {u"WpaFlags"_s, 0u}, {u"RsnFlags"_s, 8u}, {u"Flags"_s, 1u}};
+            nm.standIn.properties[ap3][apInterface] = {{u"Ssid"_s, QByteArray("Cafe")}, {u"Strength"_s, QVariant::fromValue(uchar(20))}, {u"WpaFlags"_s, 0u}, {u"RsnFlags"_s, 0u}, {u"Flags"_s, 0u}};
+            nm.standIn.properties[nmPath + u"/Settings"_s][u"org.freedesktop.NetworkManager.Settings"_s] = {};
+            InterfaceMap home;
+            home[u"802-11-wireless"_s] = QVariantMap{{u"ssid"_s, QByteArray("Home")}};
+            nm.standIn.connectionSettings[nmPath + u"/Settings/5"_s] = home;
+        }
+        QThread thread;
+        run(&nm, &thread);
+
+        NetworkStatus network(nullptr, QDBusConnection::sessionBus());
+        QTRY_VERIFY(network.available());
+        QVERIFY(network.hasWifi());
+        const QVariantList list = network.networks();
+        QCOMPARE(list.size(), 2); // one per name
+        QCOMPARE(list.at(0).toMap().value(u"ssid"_s).toString(), u"Home"_s); // connected first
+        QVERIFY(list.at(0).toMap().value(u"active"_s).toBool());
+        QVERIFY(list.at(0).toMap().value(u"known"_s).toBool());
+        QVERIFY(list.at(0).toMap().value(u"secured"_s).toBool());
+        QCOMPARE(list.at(1).toMap().value(u"ssid"_s).toString(), u"Cafe"_s);
+        QCOMPARE(list.at(1).toMap().value(u"strength"_s).toInt(), 70); // the strongest of the two
+        QVERIFY(!list.at(1).toMap().value(u"known"_s).toBool());
+        QTRY_VERIFY(nm.standIn.calls.contains(u"RequestScan "_s + device));
+
+        network.connectTo(u"Home"_s); // saved: its connection
+        QTRY_VERIFY(nm.standIn.calls.contains(u"ActivateConnection "_s + nmPath + u"/Settings/5 "_s + ap2));
+        network.connectTo(u"Cafe"_s); // new: added, on the strongest access point
+        QTRY_VERIFY(nm.standIn.calls.contains(u"AddAndActivateConnection Cafe "_s + ap1));
+
+        network.setWifiEnabled(false);
+        QTRY_VERIFY(nm.standIn.calls.contains(u"Set "_s + nmPath + u" WirelessEnabled=false"_s));
+        QTRY_VERIFY(!network.wifiEnabled());
+
+        thread.quit();
+        thread.wait();
+    }
+
     void blueZ()
     {
         Service bluez(u"org.bluez"_s, u"/"_s);
@@ -202,6 +308,19 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(&bluez, "changed", Q_ARG(QString, adapter), Q_ARG(QString, u"org.bluez.Adapter1"_s));
         QTRY_VERIFY(!bluetooth.powered());
         QVERIFY(bluetooth.connected().isEmpty());
+
+        // Decision 31: the switch and the paired devices.
+        {
+            QMutexLocker l(&bluez.standIn.lock);
+            bluez.standIn.objects[QDBusObjectPath(headset)][u"org.bluez.Device1"_s][u"Paired"_s] = true;
+        }
+        QMetaObject::invokeMethod(&bluez, "changed", Q_ARG(QString, headset), Q_ARG(QString, u"org.bluez.Device1"_s));
+        QTRY_COMPARE(bluetooth.devices().size(), 1);
+        QCOMPARE(bluetooth.devices().first().toMap().value(u"name"_s).toString(), u"Headset"_s);
+        bluetooth.setPowered(true);
+        QTRY_VERIFY(bluetooth.powered());
+        bluetooth.toggleDevice(headset); // not connected: connect
+        QTRY_VERIFY(bluez.standIn.calls.contains(u"Connect "_s + headset));
 
         thread.quit();
         thread.wait();
