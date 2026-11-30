@@ -330,6 +330,14 @@ traypie)
     call Snapshot "string:$h/top-center.png"
     checkmatch saved "*Placement=top-center*" "$(cat "$XDG_CONFIG_HOME/ticktock-timepiecerc" 2>/dev/null | tr '\n' ' ')"
     checkmatch saved-face "*Face=digital*" "$(cat "$XDG_CONFIG_HOME/ticktock-timepiecerc" 2>/dev/null | tr '\n' ' ')"
+    # Configure… opens the tray settings in an ordinary window (rule 4.15).
+    clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+    "$TT_FAKE" move "$x" "$y" sleep 150 click right sleep 600
+    p=$(ask SlicePoint "string:Configure…")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 1000
+    check settings-open "boolean true" "$(prop TraySettingsOpen)"
+    check pie-closed "boolean false" "$(prop PieOpen)"
+    checkmatch settings-is-a-window "*Tray settings*" "$(prop Windows)"
     ;;
 drag)
     start_app

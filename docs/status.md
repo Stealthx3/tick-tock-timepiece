@@ -191,7 +191,7 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
   - e2e `statuspie`: with no NetworkManager, BlueZ or UPower in the nested session, only the always-shown glyph shows.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 15/15; Plasma 6.6.7 LTS: 14/14; no Plasma installed: 4/4.
 
-## Dragging The Timepiece and the bead: built, in review
+## Dragging The Timepiece and the bead: merged (tick-tock-timepiece#7)
 
 - **The Timepiece (rule 4.15, "moves by dragging it to any spot"):**
   - Press and hold the clock or a band without moving (600 ms), then drag.
@@ -216,10 +216,29 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
     - then, as a bead, drag it to the right edge: it stays a bead at that spot, and the default is unchanged.
 - **Results in the lab (2026-11-30, on main with #6):** Plasma 6.8.3: 16/16; Plasma 6.6.7 LTS: 15/15; no Plasma installed: 4/4.
 
+## The tray settings window: built, in review
+
+- **Configure… in the Tray pie** is no longer dimmed. It opens the tray settings in an ordinary window (an xdg toplevel, not a layer surface), titled "Tray settings" (rule 4.15).
+- **The window (`TraySettings.qml`)** lists every tray app: those running now, then those with settings kept from before ("not running"). Per app:
+  - **Shows:** Always, When it needs attention (the default) or Never.
+  - **When:** In full screen. Per screen and On a schedule are shown dimmed (open point 40).
+  - PLACEHOLDER look: plain Qt Quick Controls; no plate draws this window.
+- **Settings are kept by the tray app's own `Id`** (the StatusNotifierItem property), not by its `service/path`.
+  - Before, Always show for a tray app was lost whenever the app restarted: KStatusNotifierItem registers under a bus name that holds its process id.
+  - `TrayHost` items now carry `appId`, and `Timepiece.trayKey` picks the key.
+- **Saved** in `ticktock-timepiecerc`, `[TrayApps][<key>]`: `Visibility` (left out for the default) and `FullScreen`. They are loaded at start.
+- **In full screen is kept but not acted on yet:** the tray app peeking over full-screen apps (the exception to rule 4.20) is next.
+- **D-Bus (tests):** `TraySettingsOpen`, `TraySettings`.
+- **Tests:**
+  - renderer `traySettingsKeepTheAppId`: still always shown after a restart under a new bus name, and hidden when set to Never;
+  - renderer `traySettingsWindow`: Configure… asks for the window; it lists the running app and a kept one; Always makes a Passive app show; a click on In full screen keeps it; and going back to the default removes the entry;
+  - e2e `traypie`: Configure… opens a real window named "Tray settings" in the nested KWin.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 16/16; Plasma 6.6.7 LTS: 15/15; no Plasma installed: 4/4.
+
 ## Next
 
 - The design answers for open points 31, 32 and 35, then build them.
-- The tray settings window (Configure…: per-app visibility per screen, schedule and full screen), and the in-full-screen exception to rule 4.20.
+- The in-full-screen exception to rule 4.20: a tray app set to show in full screen peeks over full-screen apps while the rest of The Timepiece stays behind (open point 39).
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
 - The home pie's menu from tick-tock-home-search.
 - Route an open pie's input through tick-tock-input's `PieInputArea`.
@@ -271,11 +290,14 @@ Questions the design documents do not answer; each has a marked placeholder in c
 36. **"Any spot" is read as the nearest of the ten placements** (rule 4.8), not a free position.
 37. **The drag's look** (PLACEHOLDER): the whole Timepiece follows the pointer without turning; an outline of the target placement. On release it glides there in the move time (600 ms; returning home 1280 ms), and the bead takes the same time to settle (the motion studies guess 160 ms, doubled to 320). Turning to a side edge is a jump.
 38. **Where a dropped bead opens:** at its spot, along its edge, laid out as for the placement on that edge nearest to it.
+39. **How a tray app peeks over a full-screen app** (rule 4.20's exception): which part shows (the icon alone, or a band with it), where (its spot in the band, or a corner), and on which layer. A layer-shell surface on the top layer sits under full-screen windows in KWin, so this needs the overlay layer, or a second surface for the peeking icon.
+40. **"Per screen" and "on a schedule"** in the tray settings: The Timepiece is on one screen (open point 15), and no schedule format is designed. Shown dimmed.
+41. **Tray settings wording and window** (PLACEHOLDER): "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "(not running)". Kept apps that are not running are listed by key, since their title is not known.
 
 ## Interface needs
 
 - **tick-tock-pie-engine:** the anchored, hubless fan. Proposed in [tick-tock-pie-engine#3](https://github.com/Stealthx3/tick-tock-pie-engine/pull/3). It adds no menu-format change.
-- **tick-tock-home-search:** the home pie's menu (a menu document, or a way to open the home pie anchored at the clock), and running what is chosen in it. Until then a placeholder menu with the shell settings list's eight default slices is used, and choices are only logged.
+- **tick-tock-home-search:** the home pie's menu (a menu document, or a way to open the home pie anchored at the clock), and running what is chosen in it. Until then a placeholder menu with the shell settings list's eight default slices is used, and choices are only logged. `org.ticktock.Home` now has `HomeMenu()` (a test hook) but no way for another component to run a chosen item. Wanted: a supported `Menu()` and `Activate(path, type, args)`, or `SummonAnchored(x, y, form, spanStart, deadRadius, held)` so tick-tock-home opens the home pie as the clock's fan itself.
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged. The microphone-in-use glyph (open point 32) could use its PipeWire code, or a binding of its own.
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).

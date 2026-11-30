@@ -50,15 +50,25 @@ Item {
     property var alwaysShown: ["volume"]
 
     /// The tray (rule 4.14), from the host: an object with `items` (a list of
-    /// { id, title, icon, status ("Passive", "Active", "NeedsAttention"),
-    /// itemIsMenu }), `menuJson(id)` (the app's own menu as a menu document,
+    /// { id, appId, title, icon, status ("Passive", "Active",
+    /// "NeedsAttention"), itemIsMenu }), `menuJson(id)` (the app's own menu as a menu document,
     /// or "" without one), `activate(id, x, y)` (global coordinates) and
     /// `menuEvent(id, menuItemId)`. Null: no tray.
     property var tray: null
     readonly property var trayItems: tray ? tray.items : []
-    /// Per tray app id: "always", "attention" or "never" (Configure… in the
+    /// What settings keep a tray app by: its own Id (appId), which stays the
+    /// same when it restarts; its "service/path" only when it has none.
+    function trayKey(t) { return t.appId || t.id }
+    /// Per tray app key: "always", "attention" or "never" (Configure… in the
     /// Tray pie, rule 4.15); the shell settings list's default is "attention".
     property var trayVisibility: ({})
+    /// Per tray app key: true when it peeks over full-screen apps (rule 4.15,
+    /// "in full screen"; the exception to rule 4.20). Kept, not acted on yet
+    /// (open point).
+    property var trayFullScreen: ({})
+    /// Configure… was chosen in the Tray pie: the host opens the tray
+    /// settings window (rule 4.15).
+    signal configureRequested()
 
     /// The status pie's live values (rule 4.13), from the host: bindings with
     /// tick-tock-controls' interface (docs/bindings.md there), read by
@@ -190,16 +200,16 @@ Item {
     /// The Tray pie (rule 4.15, plate p. 93): seven slices, left to right.
     /// Move and Clock face are radio groups: one slice showing the current
     /// choice, its options opening from it (rule 2.27). Always show holds one
-    /// flip slice per icon. PLACEHOLDERS, dimmed in their slots (rule 2.30):
-    /// Size (no sizes are defined), Order (no reordering is designed), and
-    /// Notifications and Configure… (tick-tock-notifications and the tray
-    /// settings window are not built).
+    /// flip slice per icon. Configure… opens the tray settings window
+    /// (configureRequested). PLACEHOLDERS, dimmed in their slots (rule 2.30):
+    /// Size (no sizes are defined), Order (no reordering is designed) and
+    /// Notifications (tick-tock-notifications).
     function placementLabel(name) {
         const t = name.replace("-", " ")
         return t.charAt(0).toUpperCase() + t.slice(1)
     }
     readonly property var alwaysCandidates: statusItems.map(s => ({ id: s.id, label: s.label }))
-        .concat(trayItems.map(t => ({ id: t.id, label: t.title || t.id })))
+        .concat(trayItems.map(t => ({ id: trayKey(t), label: t.title || t.id })))
     readonly property string trayPieMenu: JSON.stringify({
         format: "org.ticktock.menu", version: 2,
         menu: { id: "tray", label: "Tray", items: [
@@ -218,7 +228,7 @@ Item {
                   action: { type: "timepiece.always-show", args: { icon: c.id } } })) },
             { id: "order", label: "Order", enabled: false, action: { type: "timepiece.order", args: {} } },
             { id: "notifications", label: "Notifications", enabled: false, action: { type: "timepiece.notifications", args: {} } },
-            { id: "configure", label: "Configure…", enabled: false, action: { type: "timepiece.configure", args: {} } }
+            { id: "configure", label: "Configure…", action: { type: "timepiece.configure", args: {} } }
         ] }
     })
 
@@ -274,7 +284,7 @@ Item {
     readonly property var visibleStatus: statusItems.filter(s => alwaysShown.indexOf(s.id) >= 0 || statusOff(s.id))
         .map(s => ({ kind: "status", id: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false }))
     readonly property var visibleTray: trayItems.filter(t => controller.trayItemShows(t.status,
-            trayVisibility[t.id] || "attention", alwaysShown.indexOf(t.id) >= 0))
+            trayVisibility[trayKey(t)] || "attention", alwaysShown.indexOf(trayKey(t)) >= 0))
         .map(t => ({ kind: "tray", id: t.id, label: t.title || t.id, glyph: (t.title || t.id || "?").charAt(0),
                      icon: t.icon || "", attention: t.status === "NeedsAttention", itemIsMenu: !!t.itemIsMenu }))
     readonly property var icons: visibleStatus.concat(visibleTray)
@@ -521,6 +531,8 @@ Item {
             const on = checked === undefined ? alwaysShown.indexOf(args.icon) < 0 : checked
             const rest = alwaysShown.filter(x => x !== args.icon)
             alwaysShown = on ? rest.concat([args.icon]) : rest
+        } else if (actionType === "timepiece.configure") {
+            configureRequested() // rule 4.15: Configure…
         } else if (actionType === "timepiece.power-profile" && power) {
             power.setProfile(args.profile) // rule 4.13: Battery's power profiles
         } else if (actionType === "tray.menu" && tray) {

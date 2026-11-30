@@ -16,6 +16,7 @@
 #include <QWheelEvent>
 
 #include <cmath>
+#include <memory>
 
 namespace
 {
@@ -52,6 +53,22 @@ QPoint slicePoint(QObject *pie, const QString &label)
         return QPoint(int(x + r * std::sin(a)), int(y - r * std::cos(a)));
     }
     return {};
+}
+// An item by objectName in the visual tree (delegates are not QObject children).
+QQuickItem *findItem(QQuickItem *root, const QString &name)
+{
+    if (!root) {
+        return nullptr;
+    }
+    if (root->objectName() == name) {
+        return root;
+    }
+    for (QQuickItem *child : root->childItems()) {
+        if (QQuickItem *found = findItem(child, name)) {
+            return found;
+        }
+    }
+    return nullptr;
 }
 QStringList labels(QObject *pie)
 {
@@ -554,6 +571,106 @@ private Q_SLOTS:
         m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume"), QStringLiteral("quiet")});
         QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("quiet")));
         QVERIFY(!r.toRectF().isEmpty());
+    }
+
+    // Settings are kept by a tray app's own Id, which survives a restart,
+    // not by its "service/path", which does not.
+    void traySettingsKeepTheAppId()
+    {
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        const auto item = [](const QString &id) {
+            return QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("appId"), QStringLiteral("quiet-app")},
+                               {QStringLiteral("title"), QStringLiteral("Quiet")}, {QStringLiteral("status"), QStringLiteral("Passive")}};
+        };
+        tray->setProperty("items", QVariantList{item(QStringLiteral(":1.40/StatusNotifierItem"))});
+        m_view->setProperty("alwaysShown", QStringList{QStringLiteral("quiet-app")});
+        QVariant r;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral(":1.40/StatusNotifierItem")));
+        QVERIFY(!r.toRectF().isEmpty());
+        // The app restarts under another bus name: still always shown.
+        tray->setProperty("items", QVariantList{item(QStringLiteral(":1.77/StatusNotifierItem"))});
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral(":1.77/StatusNotifierItem")));
+        QVERIFY(!r.toRectF().isEmpty());
+        // Set to never, it does not show even when always shown (open point 19).
+        m_view->setProperty("trayVisibility", QVariantMap{{QStringLiteral("quiet-app"), QStringLiteral("never")}});
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral(":1.77/StatusNotifierItem")));
+        QVERIFY(r.toRectF().isEmpty());
+    }
+
+    // Rule 4.15: Configure… opens the tray settings, which list every tray
+    // app and set, app by app, whether it shows always, only when it needs
+    // attention or never, and whether it shows in full screen.
+    void traySettingsWindow()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        tray->setProperty("items", QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral(":1.5/StatusNotifierItem")},
+                                                            {QStringLiteral("appId"), QStringLiteral("chat")},
+                                                            {QStringLiteral("title"), QStringLiteral("Chat")},
+                                                            {QStringLiteral("status"), QStringLiteral("Passive")}}});
+        // A setting kept for an app that is not running is listed too.
+        m_view->setProperty("trayFullScreen", QVariantMap{{QStringLiteral("player"), true}});
+
+        // Configure… in the Tray pie asks for the window.
+        QSignalSpy configure(m_view, SIGNAL(configureRequested()));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QTest::mouseClick(w, Qt::RightButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
+        const QPoint p = slicePoint(pie, QStringLiteral("Configure…"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(configure.size(), 1);
+        QVERIFY(!pie->property("open").toBool());
+
+        // The window's content, in a window of its own as the host does.
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQuick
+            import org.ticktock.timepiece
+            Window {
+                id: win
+                width: 560; height: 420; visible: true
+                property alias settings: s
+                required property var timepiece
+                TraySettings { id: s; anchors.fill: parent; timepiece: win.timepiece }
+            }
+        )", QUrl(QStringLiteral("file:///traysettings_test.qml")));
+        std::unique_ptr<QObject> win(c.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
+        QVERIFY2(win, qPrintable(c.errorString()));
+        auto *sw = qobject_cast<QQuickWindow *>(win.get());
+        QVERIFY(QTest::qWaitForWindowExposed(sw));
+        QObject *settings = win->property("settings").value<QObject *>();
+        QStringList keys;
+        for (const QVariant &v : settings->property("apps").toList()) {
+            keys << v.toMap().value(QStringLiteral("key")).toString() + (v.toMap().value(QStringLiteral("running")).toBool() ? QString() : QStringLiteral("*"));
+        }
+        QCOMPARE(keys.join(u'|'), QStringLiteral("chat|player*"));
+
+        // Chat shows only when it needs attention by default; set to Always,
+        // it shows in its band.
+        QVariant r;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral(":1.5/StatusNotifierItem")));
+        QVERIFY(r.toRectF().isEmpty());
+        QQuickItem *row = findItem(sw->contentItem(), QStringLiteral("app-chat"));
+        QVERIFY(row);
+        QQuickItem *combo = findItem(row, QStringLiteral("visibility"));
+        QVERIFY(combo);
+        QCOMPARE(combo->property("currentValue").toString(), QStringLiteral("attention"));
+        QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("always")));
+        QCOMPARE(combo->property("currentValue").toString(), QStringLiteral("always"));
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral(":1.5/StatusNotifierItem")));
+        QVERIFY(!r.toRectF().isEmpty());
+
+        // In full screen: a click on its check box.
+        QQuickItem *full = findItem(row, QStringLiteral("fullScreen"));
+        QVERIFY(full);
+        const QPointF fc = full->mapToScene(QPointF(full->width() / 2, full->height() / 2));
+        QTest::mouseClick(sw, Qt::LeftButton, {}, fc.toPoint());
+        QTRY_VERIFY(m_view->property("trayFullScreen").toMap().value(QStringLiteral("chat")).toBool());
+        QVERIFY(m_view->property("trayFullScreen").toMap().value(QStringLiteral("player")).toBool());
+        // Back to the default removes the entry.
+        QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("attention")));
+        QVERIFY(!m_view->property("trayVisibility").toMap().contains(QStringLiteral("chat")));
     }
 
     // Rule 4.15: right-clicking the clock opens the Tray pie, seven slices

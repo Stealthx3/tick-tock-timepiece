@@ -38,6 +38,7 @@
 #include <QDBusServiceWatcher>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QJSValue>
 #include <QQuickImageProvider>
 #include <QLoggingCategory>
 #include <QQmlApplicationEngine>
@@ -98,6 +99,20 @@ KConfigGroup settings()
 {
     return KConfigGroup(KSharedConfig::openConfig(u"ticktock-timepiecerc"_s), u"Timepiece"_s);
 }
+
+/// Per tray app (rule 4.15): [TrayApps][<key>] Visibility and FullScreen,
+/// by the app's stable key (Timepiece.trayKey). PLACEHOLDER file layout.
+KConfigGroup traySettings()
+{
+    return KConfigGroup(KSharedConfig::openConfig(u"ticktock-timepiecerc"_s), u"TrayApps"_s);
+}
+
+/// A QML `var` property as a map.
+QVariantMap mapProperty(const QObject *o, const char *name)
+{
+    const QVariant v = o->property(name);
+    return v.canConvert<QJSValue>() && !v.canConvert<QVariantMap>() ? v.value<QJSValue>().toVariant().toMap() : v.toMap();
+}
 } // namespace
 
 class TimepieceHost : public QObject
@@ -133,6 +148,10 @@ class TimepieceHost : public QObject
     /// "bindingId=value[ toggled]" per status binding, "; "-separated.
     Q_PROPERTY(QString StatusValues READ statusValues)
     Q_PROPERTY(QString PowerProfile READ powerProfile)
+    /// The tray settings window is showing (Configure…, rule 4.15).
+    Q_PROPERTY(bool TraySettingsOpen READ traySettingsOpen)
+    /// "key=visibility[ full-screen]" per tray app with settings, "; "-separated.
+    Q_PROPERTY(QString TraySettings READ traySettingsText)
     /// The status glyphs showing, by id, "|"-separated (rule 4.12).
     Q_PROPERTY(QString StatusGlyphs READ statusGlyphs)
     /// The name at an open reel's marker, or "".
@@ -153,6 +172,8 @@ public:
         // Keep what people chose (rule 4.15).
         connect(m_root, SIGNAL(faceChanged()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(alwaysShownChanged()), this, SLOT(saveSettings()));
+        connect(m_root, SIGNAL(trayVisibilityChanged()), this, SLOT(saveTraySettings()));
+        connect(m_root, SIGNAL(trayFullScreenChanged()), this, SLOT(saveTraySettings()));
         connect(m_controller, SIGNAL(changed()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(inputRegionChanged()), this, SLOT(applyInputRegion()));
         connect(m_controller, SIGNAL(changed()), this, SLOT(applyPresence()));
@@ -255,6 +276,24 @@ public:
     {
         const auto *reel = m_controls ? m_controls->property("reel").value<QObject *>() : nullptr;
         return reel ? reel->property("markerLabel").toString() : QString();
+    }
+    bool traySettingsOpen() const
+    {
+        const auto *w = m_window->property("traySettings").value<QWindow *>();
+        return w && w->isVisible();
+    }
+    QString traySettingsText() const
+    {
+        const QVariantMap visibility = mapProperty(m_root, "trayVisibility");
+        const QVariantMap fullScreen = mapProperty(m_root, "trayFullScreen");
+        QStringList keys = visibility.keys() + fullScreen.keys();
+        keys.removeDuplicates();
+        keys.sort();
+        QStringList out;
+        for (const QString &k : keys) {
+            out << k + u'=' + visibility.value(k, u"attention"_s).toString() + (fullScreen.value(k).toBool() ? u" full-screen"_s : QString());
+        }
+        return out.join(u"; "_s);
     }
     QString powerProfile() const
     {
@@ -495,6 +534,25 @@ private Q_SLOTS:
         cfg.sync();
     }
 
+    void saveTraySettings()
+    {
+        const QVariantMap visibility = mapProperty(m_root, "trayVisibility");
+        const QVariantMap fullScreen = mapProperty(m_root, "trayFullScreen");
+        KConfigGroup tray = traySettings();
+        for (const QString &key : tray.groupList()) {
+            tray.deleteGroup(key);
+        }
+        for (auto it = visibility.cbegin(); it != visibility.cend(); ++it) {
+            tray.group(it.key()).writeEntry("Visibility", it.value().toString());
+        }
+        for (auto it = fullScreen.cbegin(); it != fullScreen.cend(); ++it) {
+            if (it.value().toBool()) {
+                tray.group(it.key()).writeEntry("FullScreen", true);
+            }
+        }
+        tray.sync();
+    }
+
     void onActivated(const QString &pie, const QVariant &path, const QString &actionType, const QVariant &args)
     {
         // PLACEHOLDER: logged, not run.
@@ -562,6 +620,19 @@ int main(int argc, char **argv)
         if (cfg.hasKey("AlwaysShow")) {
             timepiece->setProperty("alwaysShown", cfg.readEntry("AlwaysShow", QStringList()));
         }
+        QVariantMap visibility, fullScreen;
+        const KConfigGroup tray = traySettings();
+        for (const QString &key : tray.groupList()) {
+            const KConfigGroup app = tray.group(key);
+            if (app.hasKey("Visibility")) {
+                visibility[key] = app.readEntry("Visibility");
+            }
+            if (app.readEntry("FullScreen", false)) {
+                fullScreen[key] = true;
+            }
+        }
+        timepiece->setProperty("trayVisibility", visibility);
+        timepiece->setProperty("trayFullScreen", fullScreen);
     }
     if (parser.isSet(rebead)) {
         controller->setProperty("rebeadDelay", parser.value(rebead).toInt());
