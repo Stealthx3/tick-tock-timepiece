@@ -158,6 +158,11 @@ Rule 4.13's status pie now shows live values and works, through tick-tock-contro
     - Volume opens the dial (form `control`);
     - Esc brings back the eight statuses, and Esc again closes the pie.
   - e2e `traypie`: Move opens the reel; Down turns it to Top center; Enter moves The Timepiece there.
+- **Results in the lab (2026-11-30):**
+  - Plasma 6.8.3: 14/14.
+  - Plasma 6.6.7 LTS: 13/13. The rebuilt image has Qt's private headers and KF6StatusNotifierItem, so every e2e case runs there now.
+  - No Plasma installed: 4/4.
+  - tick-tock-controls' host layer does not configure on the Ubuntu image (`qt_add_resources` is unknown in `src/host/demo`), so it was built there without it. With no volume binding there, `statuspie` checks Volume as a placeholder slice.
 
 ## Next
 
