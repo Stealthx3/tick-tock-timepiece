@@ -126,6 +126,22 @@ private Q_SLOTS:
     }
 
     // Plate p. 95: a maximized editor covers every placement: the bead.
+    // Rule 4.17 (artbook 5.12): an overlap of 8 px or less does not cover.
+    void aSmallOverlapDoesNotCover()
+    {
+        OutOfWay o = make();
+        const Rect f = o.state().footprint;
+        // Reaching 8 px into the footprint from above: stays.
+        o.setWindows({window("a", {f.x, f.y - 400, f.width, 408})});
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+        // Nine: covers, and it dodges.
+        o.setWindows({window("a", {f.x, f.y - 400, f.width, 409})});
+        QVERIFY(o.state().placement != Placement::BottomCenter);
+        // Across the whole height but only 8 px along: stays.
+        o.setWindows({window("a", {f.right() - 8, 0, 600, 1080})});
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+    }
+
     void beadWhenThereIsNoRoom()
     {
         OutOfWay o = make();

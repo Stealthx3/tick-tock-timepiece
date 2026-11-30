@@ -143,7 +143,7 @@ private Q_SLOTS:
                     MemoryBinding { objectName: "volume"; bindingId: "output-volume"; toggleBindingId: "output-mute"; current: 0.5; step: 0.02; page: 0.1; unit: "%"; hasToggle: true },
                     MemoryBinding { objectName: "brightness"; bindingId: "screen-brightness"; current: 0.6; step: 0.05; unit: "%" },
                     MemoryBinding { objectName: "dnd"; bindingId: "do-not-disturb"; current: 0; step: 1 },
-                    MemoryBinding { objectName: "nightlight"; bindingId: "night-light"; current: 1; step: 1 }
+                    MemoryBinding { objectName: "nightlight"; bindingId: "night-light-on"; current: 1; step: 1 }
                 ]
                 // Power profiles as the host provides them (statusbindings.h).
                 QtObject {
@@ -614,6 +614,17 @@ private Q_SLOTS:
         microphone->setProperty("inUse", true);
         microphone->setProperty("apps", QStringList{QStringLiteral("Recorder")});
         QCOMPARE(glyphs(), QStringLiteral("volume|microphone"));
+        // Amber while recording (rule 4.12, artbook 5.13); Volume is not.
+        const auto live = [&](const QString &id) {
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                if (v.toMap().value(QStringLiteral("id")).toString() == id) {
+                    return v.toMap().value(QStringLiteral("live")).toBool();
+                }
+            }
+            return false;
+        };
+        QVERIFY(live(QStringLiteral("microphone")));
+        QVERIFY(!live(QStringLiteral("volume")));
         network->setProperty("offline", true);
         QCOMPARE(glyphs(), QStringLiteral("volume|microphone|network"));
         network->setProperty("offline", false);
@@ -645,14 +656,17 @@ private Q_SLOTS:
             QtObject {
                 property list<QtObject> all: [
                     MemoryBinding { bindingId: "wifi"; current: 1; step: 1 },
-                    MemoryBinding { bindingId: "bluetooth"; current: 0; step: 1 }
+                    MemoryBinding { bindingId: "bluetooth"; current: 0; step: 1 },
+                    MemoryBinding { bindingId: "night-light-on"; current: 1; step: 1 },
+                    // tick-tock-controls' NightLight: brightness and warmth.
+                    MemoryBinding { bindingId: "night-light"; kind: "pair"; current: 0.8; current2: 0.3; step: 0.05 }
                 ]
             }
         )", QUrl(QStringLiteral("file:///flips.qml")));
         std::unique_ptr<QObject> holder(c.create());
         QVERIFY2(holder, qPrintable(c.errorString()));
         QQmlListReference list(holder.get(), "all");
-        QList<QObject *> bs{list.at(0), list.at(1)};
+        QList<QObject *> bs{list.at(0), list.at(1), list.at(2), list.at(3)};
         m_view->setProperty("bindings", QVariant::fromValue(bs));
         QObject *network = m_root->property("network").value<QObject *>();
         QObject *bluetooth = m_root->property("bluetooth").value<QObject *>();
@@ -694,6 +708,28 @@ private Q_SLOTS:
         QTest::mouseMove(w, p);
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
         QCOMPARE(bluetooth->property("lastToggled").toString(), QStringLiteral("/org/bluez/hci0/dev_2"));
+
+        // Holding Night light opens its hub pad in the pie's place (rule
+        // 4.13, artbook 5.12), and does not flip it.
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        p = slicePoint(pie, QStringLiteral("Night light"));
+        QTest::mouseMove(w, p);
+        QTest::mousePress(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("pad:nightlight"));
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        QObject *controls = m_view->property("controls").value<QObject *>();
+        QTRY_COMPARE(controls->property("activeType").toString(), QStringLiteral("hub-pad"));
+        QVERIFY(controls->property("hubPad").value<QObject *>());
+        QCOMPARE(bs.at(2)->property("value").toDouble(), 1.0);
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        // A click still flips it.
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        p = slicePoint(pie, QStringLiteral("Night light"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(bs.at(2)->property("value").toDouble(), 0.0);
+        pie->metaObject()->invokeMethod(pie, "dismiss");
 
         // Holding Wi-Fi opens the networks, the connected one first.
         QTest::mouseClick(w, Qt::LeftButton, {}, band);

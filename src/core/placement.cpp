@@ -14,6 +14,16 @@ bool Rect::intersects(const Rect &o) const
     return !isEmpty() && !o.isEmpty() && x < o.right() && o.x < right() && y < o.bottom() && o.y < bottom();
 }
 
+bool Rect::overlapsBy(const Rect &o, double slack) const
+{
+    if (isEmpty() || o.isEmpty()) {
+        return false;
+    }
+    const double w = std::min(right(), o.right()) - std::max(x, o.x);
+    const double h = std::min(bottom(), o.bottom()) - std::max(y, o.y);
+    return w > slack && h > slack;
+}
+
 bool Rect::contains(const Rect &o) const
 {
     return o.x >= x && o.y >= y && o.right() <= right() && o.bottom() <= bottom();

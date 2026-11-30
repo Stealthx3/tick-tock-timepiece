@@ -49,6 +49,8 @@ struct Rect {
     }
     /// True when the two overlap by a positive area (touching edges do not count).
     bool intersects(const Rect &o) const;
+    /// True when the two overlap by more than `slack` both across and along.
+    bool overlapsBy(const Rect &o, double slack) const;
     /// True when `o` lies wholly inside this rectangle.
     bool contains(const Rect &o) const;
     bool contains(Point p) const;
