@@ -100,8 +100,10 @@ Item {
     /// The status pie's live values (rule 4.13), from the host: bindings with
     /// tick-tock-controls' interface (docs/bindings.md there), read by
     /// bindingId: "output-volume" (its switch "output-mute") and
-    /// "screen-brightness" for the dial, "do-not-disturb" and "night-light"
-    /// for the flip slices. A missing one leaves its slice a placeholder.
+    /// "screen-brightness" for the dial, "do-not-disturb" and "night-light-on"
+    /// for the flip slices, and "night-light" (tick-tock-controls' NightLight
+    /// pair) for Night light's pad. A missing one leaves its slice a
+    /// placeholder (a missing pad: the hold does nothing).
     property var bindings: []
     function bindingFor(id) {
         for (let i = 0; i < bindings.length; ++i) {
@@ -171,17 +173,18 @@ Item {
     /// The status pie (rule 4.13): eight statuses, left to right as drawn
     /// along the bottom edge, Volume and Do not disturb in the two top slots.
     /// Volume and Brightness open tick-tock-controls' dial in the pie's place;
-    /// Do not disturb and Night light are flip slices; Battery opens the power
-    /// profiles. Wi-Fi, Bluetooth and Tray apps stay PLACEHOLDERS ("…") until
-    /// their sources and pies exist. Live values are read when the pie opens
-    /// (open point).
+    /// Wi-Fi, Bluetooth, Do not disturb and Night light are flip slices;
+    /// holding Wi-Fi or Bluetooth opens its list, holding Night light its hub
+    /// pad (rule 4.13, artbook 5.12); Battery opens the power profiles; Tray
+    /// apps lists every tray app. Live values are read when the pie opens
+    /// (open point 24).
     readonly property var statusSlices: [
         { id: "wifi", label: "Wi-Fi", flip: "wifi", list: true },
         { id: "bluetooth", label: "Bluetooth", flip: "bluetooth", list: true },
         { id: "brightness", label: "Brightness", dial: "screen-brightness" },
         { id: "volume", label: "Volume", dial: "output-volume" },
         { id: "dnd", label: "Do not disturb", flip: "do-not-disturb" },
-        { id: "nightlight", label: "Night light", flip: "night-light" },
+        { id: "nightlight", label: "Night light", flip: "night-light-on", pad: "night-light" },
         { id: "battery", label: "Battery" },
         { id: "trayapps", label: "Tray apps" }
     ]
@@ -194,8 +197,8 @@ Item {
         return name === "power-saver" ? "Power save" : name === "balanced" ? "Balanced"
              : name === "performance" ? "Performance" : name
     }
-    /// Live values of the slices whose choice is not designed yet (open
-    /// point): Wi-Fi, Bluetooth and Tray apps. PLACEHOLDER wording (English).
+    /// Live values of Wi-Fi, Bluetooth and Tray apps: the wording of rule 4.13
+    /// (artbook 5.12; final). "…" while a source is missing.
     function liveValue(id) {
         if (id === "wifi") {
             if (!network || !network.available) return "…"
@@ -256,7 +259,7 @@ Item {
     /// The list a hold on Wi-Fi or Bluetooth opens in the status pie's place
     /// (maintainer decision 31): networks in range, or paired devices.
     /// Choosing one connects to it (a connected device: disconnects).
-    /// PLACEHOLDER wording.
+    /// Wording of rule 4.13 and plate p. 95 (artbook 5.12; final).
     function listMenuJson(which) {
         let items = []
         let label = ""
@@ -278,8 +281,24 @@ Item {
         return JSON.stringify({ format: "org.ticktock.menu", version: 2, menu: { id: which, label: label, items: items } })
     }
 
-    // Holding still on the Wi-Fi or Bluetooth slice opens its list (decision
-    // 31); a click or a stroke still flips it. TEMPORARY: The Timepiece
+    /// Holding Night light opens its hub pad (rule 4.13, artbook 5.12):
+    /// tick-tock-controls' NightLight pair binding (brightness up, warmth
+    /// right, its four presets), in the status pie's place. Opened as a fan
+    /// of that one control slice, chosen at once.
+    function padMenuJson(which) {
+        const s = statusSlices.find(x => x.id === which)
+        if (!s || !s.pad || !bindingFor(s.pad)) return ""
+        return JSON.stringify({ format: "org.ticktock.menu", version: 2, menu: { id: "pad-" + which, label: s.label,
+            items: [{ id: which, label: s.label, control: { type: "hub-pad", binding: s.pad } }] } })
+    }
+    function openPad(which) {
+        if (!openFan("pad:" + which, false, statusBandRect)) return false
+        pie.chooseItem(0)
+        return true
+    }
+
+    // Holding still on the Wi-Fi, Bluetooth or Night light slice opens its
+    // list or pad (decision 31, rule 4.13); a click or a stroke still flips it. TEMPORARY: The Timepiece
     // detects the hold itself (the same 600 ms as the drag). The menu format
     // change "a flip slice may carry items, which open on hold" is accepted
     // in principle (integration, 2026-11-30) and on tick-tock-pie-engine's
@@ -295,7 +314,8 @@ Item {
             root.listHoldFired = true
             const which = root.listHoldSlice
             pie.dismiss()
-            root.openFan("list:" + which, false, root.statusBandRect)
+            if (which === "nightlight") root.openPad("nightlight")
+            else root.openFan("list:" + which, false, root.statusBandRect)
         }
     }
     function aimedSliceId() {
@@ -388,6 +408,9 @@ Item {
 
     SystemPalette { id: palette; colorGroup: SystemPalette.Active }
     readonly property color amber: "#f2a516" // PLACEHOLDER shade (rule 4.1: the amber aim hand)
+    /// The attention dot's amber (artbook 5.13, plate p. 103; final). The
+    /// themes thread will expose it; kept here until then.
+    readonly property color attentionAmber: "#FFB23F"
 
     // ---- Layout along the edge (rule 4.8) --------------------------------
     // Centered: [band][recall][clock][overview][band], the icons split evenly
@@ -397,7 +420,9 @@ Item {
     // each side of the clock when centered (open point).
     // Status glyphs first, then tray apps; one list split across the bands.
     readonly property var visibleStatus: statusItems.filter(s => alwaysShown.indexOf(s.id) >= 0 || statusOff(s.id))
-        .map(s => ({ kind: "status", id: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false }))
+        .map(s => ({ kind: "status", id: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false,
+                     // Rule 4.12 (artbook 5.13): the microphone is amber while any app records.
+                     live: s.id === "microphone" && statusOff(s.id) }))
     readonly property var visibleTray: trayItems.filter(t => trayOnThisScreen(trayKey(t))
             && controller.trayItemShows(t.status, trayVisibilityNow(trayKey(t)), alwaysShown.indexOf(trayKey(t)) >= 0))
         .map(t => ({ kind: "tray", id: t.id, label: t.title || t.id, glyph: (t.title || t.id || "?").charAt(0),
@@ -565,6 +590,7 @@ Item {
                    : kind === "status" ? statusMenuJson()
                    : kind === "tray" ? trayPieMenu
                    : kind.startsWith("list:") ? listMenuJson(kind.slice(5))
+                   : kind.startsWith("pad:") ? padMenuJson(kind.slice(4))
                    : (tray && isApp ? tray.menuJson(kind.slice(4)) : "")
         if (!json) {
             console.info("Timepiece: nothing to open for", kind)
@@ -844,6 +870,15 @@ Item {
                             required property var modelData
                             objectName: "icon-" + modelData.id
                             width: root.iconSize; height: root.iconSize
+                            // In use (the microphone, rule 4.12): an amber disc
+                            // under a dark glyph (plate p. 103).
+                            Rectangle {
+                                objectName: "live"
+                                visible: !!icon.modelData.live
+                                anchors.centerIn: parent
+                                width: root.iconSize; height: root.iconSize; radius: width / 2
+                                color: root.attentionAmber
+                            }
                             Image {
                                 id: image
                                 anchors.centerIn: parent
@@ -857,7 +892,7 @@ Item {
                                 anchors.centerIn: parent
                                 visible: !image.visible
                                 text: icon.modelData.glyph
-                                color: palette.windowText
+                                color: icon.modelData.live ? "#0e1118" : palette.windowText
                                 font.pixelSize: 14
                             }
                             // A tray app asking for attention: its icon with an amber dot (rule 4.12).
@@ -866,7 +901,7 @@ Item {
                                 width: 7; height: 7; radius: 3.5
                                 anchors.right: parent.right; anchors.top: parent.top
                                 anchors.margins: 2
-                                color: root.amber
+                                color: root.attentionAmber
                             }
                             // Tray apps (rule 4.14): a click activates the app; a
                             // right-click opens its own menu as a fan from the icon.
@@ -1124,7 +1159,7 @@ Item {
             // the pie (listHold).
             root.listHoldFired = false
             const aimed = root.openPie === "status" && pie.levels.length === 1 && !controls.controlActive ? root.aimedSliceId() : ""
-            if (aimed === "wifi" || aimed === "bluetooth") {
+            if (aimed === "wifi" || aimed === "bluetooth" || aimed === "nightlight") {
                 root.listHoldSlice = aimed
                 root.listHoldAt = Qt.point(mouse.x, mouse.y)
                 listHold.restart()

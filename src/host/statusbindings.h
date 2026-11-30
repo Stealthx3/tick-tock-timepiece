@@ -112,17 +112,19 @@ private:
     KConfigWatcher::Ptr m_watcher;
 };
 
-/// `night-light`: KWin's night light (org.kde.KWin.NightLight). On is
+/// `night-light-on`: KWin's night light (org.kde.KWin.NightLight), the
+/// status pie's Night light flip slice. (`night-light` is tick-tock-controls'
+/// NightLight pair binding, the pad a hold opens, rule 4.13.) On is
 /// "enabled and not inhibited"; the flip inhibits it and lifts this process's
 /// inhibition, as Plasma's Night Light applet does. KWin drops an inhibition
 /// when its holder leaves the bus.
 /// PLACEHOLDER (open point): with night light off in System Settings, the
 /// flip shows off and turning it on does nothing.
-class NightLightBinding : public SwitchBinding
+class NightLightSwitch : public SwitchBinding
 {
     Q_OBJECT
 public:
-    explicit NightLightBinding(QObject *parent = nullptr);
+    explicit NightLightSwitch(QObject *parent = nullptr);
 
 protected:
     void switchSource(bool on) override;

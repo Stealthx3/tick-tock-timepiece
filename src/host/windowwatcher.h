@@ -15,7 +15,10 @@
 #include <QTimer>
 #include <QVariantList>
 
-#include <taskmanager/tasksmodel.h>
+#include <taskmanager/activityinfo.h>
+#include <taskmanager/taskfilterproxymodel.h>
+#include <taskmanager/virtualdesktopinfo.h>
+#include <taskmanager/windowtasksmodel.h>
 
 class MediaWatcher;
 
@@ -39,7 +42,12 @@ Q_SIGNALS:
 
 private:
     MediaWatcher *m_media;
-    TaskManager::TasksModel m_tasks;
+    // A filter over the window tasks, not TasksModel: TasksModel always
+    // leaves out skip-taskbar windows, and dialogs are among them (rule 4.17).
+    TaskManager::WindowTasksModel m_windows;
+    TaskManager::TaskFilterProxyModel m_tasks;
+    TaskManager::VirtualDesktopInfo m_desktops;
+    TaskManager::ActivityInfo m_activities;
     QPoint m_origin;
     QTimer m_settle;
 };

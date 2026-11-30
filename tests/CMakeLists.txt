@@ -105,7 +105,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml)
     # show, statuspie and sliver change the surface's input region or
     # keyboard mode after its first frame, which needs the host's test-only
     # state commit while the lab's nested KWin cannot composite (docs/status.md).
-    set(_cases dodge bead behind)
+    set(_cases dodge covering bead behind)
     if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
         list(PREPEND _cases show statuspie sliver)
     else()

@@ -804,7 +804,8 @@ int main(int argc, char **argv)
 
     // The status pie's bindings (rule 4.13).
     QList<QObject *> bindings;
-    for (const char *type : {"OutputVolume", "ScreenBrightness"}) {
+    // NightLight: the pair binding for Night light's pad (rule 4.13).
+    for (const char *type : {"OutputVolume", "ScreenBrightness", "NightLight"}) {
         QQmlComponent component(&engine);
         component.setData("import org.ticktock.controls.desktop\n" + QByteArray(type) + " {}\n", QUrl());
         if (QObject *b = component.create()) {
@@ -814,7 +815,7 @@ int main(int argc, char **argv)
             qCWarning(lcTimepiece) << "no" << type << "binding (is org.ticktock.controls.desktop installed?):" << component.errorString().trimmed();
         }
     }
-    bindings << new DoNotDisturbBinding(&app) << new NightLightBinding(&app);
+    bindings << new DoNotDisturbBinding(&app) << new NightLightSwitch(&app);
     PowerStatus power;
     timepiece->setProperty("power", QVariant::fromValue<QObject *>(&power));
     NetworkStatus network;

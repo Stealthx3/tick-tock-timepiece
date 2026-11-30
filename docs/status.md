@@ -415,9 +415,37 @@ Decision 40. The data model is in `src/core/tray.h`; the look is a placeholder.
   - e2e `trayrules`: Schedule and Screens load from the settings file and hide the test app's icon, which shows again without them.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 22/22; Plasma 6.6.7 LTS: 19/19; no Plasma installed: 4/4.
 
+## Artbook 5.12 and 5.13: covering, Night light's pad, the amber microphone: built, in review
+
+The rules of artbook 5.12 and 5.13 that change behaviour (the looks follow in a second pull request):
+
+- **Covering (rule 4.17):**
+  - Only application windows on the same screen and desktop cover.
+  - A dialog counts as its parent. libtaskmanager does not name a window's parent, and KWin marks dialogs skip-taskbar. So `WindowWatcher` now reads a `TaskFilterProxyModel` over the window tasks (`TasksModel` always drops skip-taskbar windows), and keeps a skip-taskbar window only when its process also has an ordinary window.
+  - Other skip-taskbar windows don't count. Nor do menus, tooltips, notifications and shell surfaces, which are not windows in the model.
+  - Overlaps of 8 px or less, across or along, don't count (core: `Rect::overlapsBy`, `Config::coverSlack`).
+  - Following the current desktop and activity is done here, since Plasma 6.6's filter cannot follow the current desktop.
+- **The bead (rule 4.18) and the sliver (rule 4.19):** already as decided. The 6 s fold-back is fixed (`--rebead-ms` is for tests only). A dropped bead stays and opens where it lands. The sliver lies on the edge The Timepiece sat on, as long as it and in its place.
+- **Night light (rule 4.13):** a flip slice, and holding it opens its hub pad in the pie's place.
+  - The pad is tick-tock-controls' `NightLight` pair binding (`night-light`), which the host now loads with `OutputVolume` and `ScreenBrightness`.
+  - The flip's own binding is renamed `night-light-on` (class `NightLightSwitch`).
+  - The pad opens as a fan of that one `hub-pad` slice, chosen at once.
+- **The microphone glyph is amber while any app records (rule 4.12):** an amber disc under a dark glyph (plate p. 103). The attention dot's amber is #FFB23F (final, kept in the QML until tick-tock-themes exposes it).
+- **Wording:** the live values and the list wording are final (rule 4.13, plate p. 95), and choosing a tray app in the Tray apps list activates it.
+- **Tests:**
+  - core: 8 px overlap;
+  - renderer: Night light's hold opens the pad and its click still flips; the amber flag;
+  - e2e `covering` (new): a test window's dialog over the spot makes it dodge; an 8 px overlap does not, 20 px does;
+  - e2e `statuspie`: the hold opens `hub-pad` in the real app when the controls desktop module has `NightLight`.
+- **Results in the lab (2026-11-30)**, with tick-tock-controls main: Plasma 6.8.3: 23/23; Plasma 6.6.7 LTS: 21/21 (no `NightLight` there, so the e2e pad check is skipped); no Plasma installed: 4/4.
+
 ## Next
 
-- The design answers still open (38, 41, 43 to 46).
+- The looks of artbook 5.13 (second pull request):
+  - moving The Timepiece (plate p. 92): the placement outlines, the lit target, the ring filling during the hold, the 280 ms glide;
+  - the tray settings layout (plate p. 98): columns, the When choice, weekday dots, screen chips;
+  - the peek's glass disc and fade (plate p. 103).
+- Use tick-tock-input's `ticktock-fake-input` (keydown and keyup are in tick-tock-input#7) and drop the copy here.
 - Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
 
 ## Decision log
@@ -446,17 +474,25 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
   - The window stays a marked placeholder with plain controls; the data model is kept simple and documented.
   - Built (see its section).
 
+- **Artbook 5.12 and 5.13** (approved by the maintainer as final, 2026-11-30):
+  - 1, dodge ties: counterclockwise, as built.
+  - 4, covering: application windows on the same screen and desktop; a dialog counts as its parent; skip-taskbar windows, menus, tooltips, notifications, shell surfaces and overlaps of 8 px or less don't count. Built.
+  - 7, the re-bead delay: 6 s, fixed, not a setting.
+  - 38, a dropped bead stays where it lands and opens there, as built.
+  - 3, the sliver lies on the edge The Timepiece sat on, as long as it and in its place, as built.
+  - 34, 43 and 44: the live values, the lists' wording and choosing a tray app are final as built. Do not disturb and Night light are flip slices; holding Night light opens its pad. Built.
+  - 37, the drag's look: faint dashed outlines of the ten placements (400 × 80 px), the nearest lit amber; the clock's ring fills during the 600 ms hold; a 280 ms glide on release. To build.
+  - 41, the tray settings: the layout of plate p. 98, with columns Shows, When (Always, Per screen or On a schedule: one choice) and In full screen, time ranges with weekday dots, screen chips, and "(not running)". To build.
+  - 46, the peek: a glass disc of radius 24 px (fill rgba(14,17,24,0.9), rim rgba(255,255,255,0.22)), the attention dot (radius 6 px, #FFB23F), a 280 ms fade in, and a fade out once attended. To build.
+  - 32 (amber): the microphone glyph is amber while any app records. Built.
+
 ## Open points
 
 Questions the design documents do not answer; each has a marked placeholder in code (`PLACEHOLDER` or `GUESS` comments).
 
-1. **Dodge ties: the plate and the motion studies disagree.** Plate p. 94 checks bottom right before moving to bottom left, which is counterclockwise first. The dodge study's guess says "clockwise first on a tie", which from bottom center is bottom left first. The plate is followed (`defaultTieBreak` in `placement.h`); route to the artbook and motion owners.
 2. **"Nearest" is measured between the clock's spots round the screen's perimeter.** The study says only "nearest first along the edges". From a corner, the side placement in the same corner is nearest.
-3. **The sliver's "single window":** read as "the topmost window on The Timepiece's screen is fully maximized and its app is playing". Not covered: two maximized windows; media in a window that is not on top; audio from an app with no window. Also open: **which edge** the sliver sits on. It keeps the placement it had: the default one, or wherever it had dodged or beaded.
-4. **What counts as covering a window:** any overlap of The Timepiece's footprint with a window that is not minimized and is on the current desktop and activity. Undecided: skip-taskbar windows (libtaskmanager leaves them out), dialogs, and a small overlap.
 5. **While one of its pies is open, The Timepiece holds still** (no dodge or bead under the pointer); it decides again when the pie closes.
 6. **Media matching:** an MPRIS player belongs to a window by process id, or by `DesktopEntry` against the window's app id (see the check above).
-7. **The re-bead delay: 6 s** (shell settings list guess; case study p. 49). Whether it is a setting is open (plan section 10).
 8. **Layout of the core and bands** (plan section 10: "icon order and odd-icon side"):
    - Centered: the recall button sits left of the clock and the overview button right of it, then the bands outside. The status and tray icons are one list, split evenly, with the extra one on the left.
    - Aligned: clock, recall, overview, then one band, mirrored at the right or bottom end.
@@ -489,13 +525,9 @@ Questions the design documents do not answer; each has a marked placeholder in c
     - a slice-level glyph per connection type;
     - (GUESS) an app capturing a speaker's monitor, such as a screen recorder taking desktop sound, counts as capturing audio; paused streams and level meters do not.
 33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
-34. **Wording** of the live values (PLACEHOLDER, English): "Not connected", "Off", "On", "N connected", "N apps", "None".
-38. **Where a dropped bead opens:** at its spot, along its edge, laid out as for the placement on that edge nearest to it.
-41. **Tray settings wording and window** (PLACEHOLDER): "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "Per screen", "On a schedule", "Screens", "Schedule", the weekday names, "to", "Remove", "Add a time", "(not running)"; also the new schedule's first range, weekdays 09:00 to 17:00. Kept apps that are not running are listed by key, since their title is not known.
-43. **Choosing a tray app in the Tray apps list** activates it, as a click on its icon does (rule 4.14). Decision 31 says only that the list opens.
-44. **The Wi-Fi and Bluetooth lists' wording and contents** (PLACEHOLDER): "Connected", the strength in percent, "· password" for a secured network not yet saved, "No networks", "No devices". Hidden networks and unpaired devices (discovery) are left out.
+41. **Tray settings wording and window** (decided in artbook 5.13, plate p. 98; to build in the looks pull request; until then PLACEHOLDER): "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "Per screen", "On a schedule", "Screens", "Schedule", the weekday names, "to", "Remove", "Add a time", "(not running)"; also the new schedule's first range, weekdays 09:00 to 17:00. Kept apps that are not running are listed by key, since their title is not known.
 45. **The pie's moment under a Meta-drag:** the pie the press opens shows until the first move past the drag distance, because the surface learns the modifiers only after it has the keyboard. Taking the keyboard on hover, or KWin passing the modifiers with the press, would avoid it.
-46. **The peek's look and fade:** a backing disc behind the icon so it reads over any picture, the amber dot, and the fade time (PLACEHOLDERS). An app that asks for attention again while it fades comes back at once.
+46. **The peek's look and fade** (decided in artbook 5.13; to build in the looks pull request): a backing disc behind the icon so it reads over any picture, the amber dot, and the fade time (PLACEHOLDERS). An app that asks for attention again while it fades comes back at once.
 
 ## Interface needs
 

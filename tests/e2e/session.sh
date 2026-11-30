@@ -172,6 +172,21 @@ statuspie)
         checkmatch chose-volume "status:volume:status.open" "$(prop LastActivated)"
         ;;
     esac
+    # Rule 4.13 (artbook 5.12): holding Night light opens its hub pad, the
+    # NightLight pair binding of tick-tock-controls, in the pie's place.
+    case "$(prop StatusValues)" in
+    *night-light=*)
+        "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 500
+        p=$(ask SlicePoint "string:Night light")
+        "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 down left sleep 900 up left sleep 400
+        check night-light-hold-opens-the-pad hub-pad "$(prop ActiveControl)"
+        call Snapshot "string:$h/statuspie-pad.png"
+        "$TT_FAKE" key 1 sleep 500
+        ;;
+    *)
+        info "no night-light pair binding: the hold has no pad to open"
+        ;;
+    esac
     ;;
 dodge)
     window Alpha; window Beta
@@ -206,6 +221,30 @@ dodge)
     waitprop Placement bottom-center 60
     check returns bottom-center "$(prop Placement)"
     check reason-home "default free" "$(prop Reason)"
+    ;;
+covering)
+    # Rule 4.17 (artbook 5.12): a dialog counts as its parent window; an
+    # overlap of 8 px or less does not cover.
+    window Alpha --dialog
+    start_app
+    clear_spot Alpha 60; clear_spot "Alpha dialog" 700
+    waitprop Placement bottom-center
+    info "windows: $(prop Windows)"
+    check rests bottom-center "$(prop Placement)"
+    win "Alpha dialog" "w.frameGeometry = {x: 500, y: 600, width: 300, height: 190};"
+    waitprop Placement bottom-right
+    info "windows: $(prop Windows)"
+    check dialog-covers bottom-right "$(prop Placement)"
+    clear_spot "Alpha dialog" 700
+    waitprop Placement bottom-center 60
+    check back bottom-center "$(prop Placement)"
+    f=$(prop Footprint); fy=$(echo "$f" | cut -d, -f2)
+    win Alpha "w.frameGeometry = {x: 400, y: $((fy + 8 - 300)), width: 480, height: 300};"
+    sleep 1
+    check eight-px-does-not-cover bottom-center "$(prop Placement)"
+    win Alpha "w.frameGeometry = {x: 400, y: $((fy + 20 - 300)), width: 480, height: 300};"
+    waitprop Placement bottom-right
+    check more-covers bottom-right "$(prop Placement)"
     ;;
 bead)
     window Alpha

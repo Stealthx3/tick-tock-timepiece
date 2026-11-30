@@ -76,9 +76,12 @@ public:
         Placement defaultPlacement = Placement::BottomCenter; ///< Shell settings: bottom center (rules 4.8, 4.15).
         TieBreak tieBreak = defaultTieBreak;
         double margin = defaultMargin;
-        /// GUESS (shell settings list, "Re-bead delay"; case study p. 49): an
-        /// opened bead with no free placement folds back after 6 seconds left alone.
+        /// Rule 4.18 (artbook 5.12): an opened bead with no free placement
+        /// folds back after 6 seconds left alone; fixed, not a setting.
         double rebeadDelayMs = 6000;
+        /// Rule 4.17 (artbook 5.12): an overlap of this much or less, across
+        /// or along, does not cover.
+        double coverSlack = 8;
         /// PLACEHOLDER: thickness of the sliver line; no document sets it.
         double sliverThickness = 3;
     };
