@@ -101,6 +101,9 @@ show)
     "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 500
     check home-open "boolean true" "$(prop PieOpen)"
     check which-pie home "$(prop OpenPie)"
+    # No tick-tock-home here (or not yet with SummonAnchored): the placeholder
+    # home pie opens in The Timepiece itself.
+    check home-pie-here "boolean false" "$(prop HomeExternal)"
     shape=$(prop PieShape); info "home fan: $shape"
     checkmatch fan-from-the-clock "edge-fan 270 $x,*" "$shape"
     "$TT_FAKE" move $((x - 60)) $((y - 160)) sleep 300

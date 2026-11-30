@@ -46,7 +46,8 @@ elseif(TICKTOCK_BUILD_RENDERER)
     message(STATUS "tick-tock-timepiece: the renderer test needs the org.ticktock.pieengine and org.ticktock.controls QML modules; skipped")
 endif()
 
-# Host: the status sources against stand-in NetworkManager and BlueZ services
+# Host: the status sources against stand-in NetworkManager and BlueZ services,
+# and the link to tick-tock-home against stand-in org.ticktock.Home services,
 # on a private session bus.
 find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session)
 if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
@@ -56,6 +57,11 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_statussources_test PRIVATE Qt6::DBus Qt6::Test)
     add_test(NAME tick-tock-timepiece.host.status-sources
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_statussources_test>)
+    add_executable(timepiece_homelink_test host/homelink_test.cpp ${PROJECT_SOURCE_DIR}/src/host/homelink.cpp)
+    target_include_directories(timepiece_homelink_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_homelink_test PRIVATE Qt6::DBus Qt6::Test)
+    add_test(NAME tick-tock-timepiece.host.home-link
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_homelink_test>)
 elseif(TICKTOCK_BUILD_HOST)
     message(STATUS "tick-tock-timepiece: the status sources test needs dbus-run-session; skipped")
 endif()
