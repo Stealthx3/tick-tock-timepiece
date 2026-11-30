@@ -76,8 +76,10 @@ private:
 class TrayHost : public QObject, protected QDBusContext
 {
     Q_OBJECT
-    /// One map per tray app: id (its "service/path"), title, icon, status
-    /// ("Passive", "Active", "NeedsAttention"), itemIsMenu, category.
+    /// One map per tray app: id (its "service/path", which changes when the
+    /// app restarts), appId (the item's own Id, stable: settings are kept by
+    /// it), title, icon, status ("Passive", "Active", "NeedsAttention"),
+    /// itemIsMenu, category.
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged)
     /// Whether this process serves the StatusNotifierWatcher.
     Q_PROPERTY(bool ownWatcher READ ownWatcher CONSTANT)
@@ -112,6 +114,7 @@ private Q_SLOTS:
 private:
     struct Item {
         QString id; ///< "service/path"
+        QString appId; ///< The item's Id property.
         QString service;
         QString path;
         QString title;

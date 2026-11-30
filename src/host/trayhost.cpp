@@ -156,6 +156,7 @@ QVariantList TrayHost::items() const
     QVariantList out;
     for (const Item &i : m_items) {
         out << QVariantMap{{u"id"_s, i.id},
+                           {u"appId"_s, i.appId},
                            {u"title"_s, i.title},
                            {u"icon"_s, i.icon},
                            {u"status"_s, i.status},
@@ -245,6 +246,7 @@ void TrayHost::readItem(const QString &id)
             return;
         }
         const QVariantMap p = reply.value();
+        i->appId = p.value(u"Id"_s).toString();
         i->title = p.value(u"Title"_s).toString();
         if (i->title.isEmpty()) {
             i->title = p.value(u"Id"_s).toString();
