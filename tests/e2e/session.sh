@@ -420,6 +420,36 @@ peek)
     check fades-after-the-attention "boolean false" "$(prop PeekShowing)"
     check still-behind behind "$(prop Presence)"
     ;;
+trayrules)
+    # Decision 40: Schedule and Screens load from ticktock-timepiecerc and
+    # govern the band. The test tray app asks for attention throughout.
+    mkdir -p "$XDG_CONFIG_HOME"
+    key=timepiece-test-trayapp_ticktock-test-tray
+    "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
+    # 1. Never, on a schedule that covers every day all day: hidden.
+    printf '[TrayApps][%s]\nVisibility=never\nSchedule=Mon-Sun 00:00-00:00\n' "$key" >"$XDG_CONFIG_HOME/ticktock-timepiecerc"
+    start_app
+    i=0
+    while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Test tray")" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    trayid=$(ask TrayItemId "string:Test tray")
+    check schedule-loaded "$key=never schedule[Mon-Sun 00:00-00:00]" "$(prop TraySettings)"
+    check never-in-its-hours 0 "$(ask IconRect "string:$trayid" | cut -d, -f3)"
+    stop_app
+    # 2. Only on a screen that is not this one: hidden, though it needs attention.
+    printf '[TrayApps][%s]\nScreens=nowhere\n' "$key" >"$XDG_CONFIG_HOME/ticktock-timepiecerc"
+    start_app
+    sleep 1
+    check screens-loaded "$key=attention screens[nowhere]" "$(prop TraySettings)"
+    check not-on-this-screen 0 "$(ask IconRect "string:$trayid" | cut -d, -f3)"
+    stop_app
+    # 3. With neither: it shows, as it needs attention.
+    printf '[TrayApps][%s]\nFullScreen=true\n' "$key" >"$XDG_CONFIG_HOME/ticktock-timepiecerc"
+    start_app
+    sleep 1
+    icon=$(ask IconRect "string:$trayid"); info "icon=$icon"
+    check shows-without-them yes "$(echo "$icon" | awk -F, '{ print ($3 > 0) ? "yes" : "no" }')"
+    ;;
 modifierdrag)
     # Decision 35, way 2: the modifier with a press-drag moves The Timepiece
     # at once. Meta is the default: KWin's own Meta-drag window move does not

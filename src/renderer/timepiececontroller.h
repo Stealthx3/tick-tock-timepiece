@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QObject>
 #include <QPointF>
@@ -93,6 +94,20 @@ public:
     /// ("Passive", "Active", "NeedsAttention"), its visibility setting
     /// ("always", "attention", "never") and whether it is in Always show.
     Q_INVOKABLE bool trayItemShows(const QString &status, const QString &visibility, bool alwaysShown) const;
+    /// Maintainer decision 40, "On a schedule": the visibility in effect at
+    /// `when` for an app set to `visibility` with `schedule` in its stored
+    /// form (tray.h, parseTraySchedule). No schedule, or one that does not
+    /// parse: `visibility` itself.
+    Q_INVOKABLE QString effectiveTrayVisibility(const QString &visibility, const QString &schedule, const QDateTime &when) const;
+    /// A schedule in its stored form as a list of { days: [1..7] (ISO
+    /// weekdays), from: "HH:MM", to: "HH:MM" }, for the settings window;
+    /// empty when it does not parse.
+    Q_INVOKABLE QVariantList trayScheduleRanges(const QString &schedule) const;
+    /// The other way: ranges to the stored form. Ranges with no days, or a
+    /// time that is not "HH:MM", are left out.
+    Q_INVOKABLE QString trayScheduleText(const QVariantList &ranges) const;
+    /// Whether a schedule's text parses.
+    Q_INVOKABLE bool trayScheduleValid(const QString &schedule) const;
     /// The five face names (rule 4.3) and their labels.
     Q_INVOKABLE QStringList faces() const;
     Q_INVOKABLE QString faceLabel(const QString &face) const;

@@ -54,6 +54,12 @@ QPoint slicePoint(QObject *pie, const QString &label)
     }
     return {};
 }
+/// The TraySettings pane of a test window.
+QObject *settings(QObject *win)
+{
+    return win->property("settings").value<QObject *>();
+}
+
 // An item by objectName in the visual tree (delegates are not QObject children).
 QQuickItem *findItem(QQuickItem *root, const QString &name)
 {
@@ -1010,6 +1016,123 @@ private Q_SLOTS:
         // Back to the default removes the entry.
         QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("attention")));
         QVERIFY(!m_view->property("trayVisibility").toMap().contains(QStringLiteral("chat")));
+    }
+
+    // Maintainer decision 40: On a schedule (the chosen visibility applies
+    // inside the ranges, the default outside) and Per screen (the screens its
+    // icon may show on), and the settings window's controls for both.
+    void trayScheduleAndScreens()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        const auto setStatus = [&](const QString &status) {
+            tray->setProperty("items", QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral(":1.5/StatusNotifierItem")},
+                                                                {QStringLiteral("appId"), QStringLiteral("chat")},
+                                                                {QStringLiteral("title"), QStringLiteral("Chat")},
+                                                                {QStringLiteral("status"), status}}});
+        };
+        const auto shows = [&] {
+            QVariant r;
+            QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral(":1.5/StatusNotifierItem")));
+            return !r.toRectF().isEmpty();
+        };
+        const auto at = [&](int day, int hour) { // 2026-11-30 is a Monday
+            m_view->setProperty("now", QDateTime(QDate(2026, 11, 29).addDays(day), QTime(hour, 0)));
+        };
+        m_view->setProperty("ownTimer", false);
+        setStatus(QStringLiteral("Passive"));
+
+        // Always, on weekdays from nine to five; When it needs attention otherwise.
+        m_view->setProperty("trayVisibility", QVariantMap{{QStringLiteral("chat"), QStringLiteral("always")}});
+        m_view->setProperty("traySchedule", QVariantMap{{QStringLiteral("chat"), QStringLiteral("Mon-Fri 09:00-17:00")}});
+        at(2, 10);
+        QVERIFY(shows());
+        at(2, 18);
+        QVERIFY(!shows());
+        at(6, 10);
+        QVERIFY(!shows());
+        // Never in working hours: hidden then even when it needs attention,
+        // and back to the default after.
+        setStatus(QStringLiteral("NeedsAttention"));
+        m_view->setProperty("trayVisibility", QVariantMap{{QStringLiteral("chat"), QStringLiteral("never")}});
+        at(2, 10);
+        QVERIFY(!shows());
+        at(2, 18);
+        QVERIFY(shows());
+        m_view->setProperty("traySchedule", QVariantMap{});
+        m_view->setProperty("trayVisibility", QVariantMap{});
+
+        // Per screen: only on the screens listed; none listed, every screen.
+        const QString here = m_view->property("screenName").toString();
+        m_view->setProperty("trayScreens", QVariantMap{{QStringLiteral("chat"), QStringList{QStringLiteral("elsewhere")}}});
+        QVERIFY(!shows());
+        m_view->setProperty("trayScreens", QVariantMap{{QStringLiteral("chat"), QStringList{QStringLiteral("elsewhere"), here}}});
+        QVERIFY(shows());
+        m_view->setProperty("trayScreens", QVariantMap{{QStringLiteral("chat"), QStringList{}}});
+        QVERIFY(!shows());
+        m_view->setProperty("trayScreens", QVariantMap{});
+        QVERIFY(shows());
+
+        // The settings window: plain controls (PLACEHOLDER look).
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQuick
+            import org.ticktock.timepiece
+            Window {
+                id: win
+                width: 640; height: 600; visible: true
+                property alias settings: s
+                required property var timepiece
+                TraySettings { id: s; anchors.fill: parent; timepiece: win.timepiece }
+            }
+        )", QUrl(QStringLiteral("file:///traysettings2_test.qml")));
+        std::unique_ptr<QObject> win(c.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
+        QVERIFY2(win, qPrintable(c.errorString()));
+        auto *sw = qobject_cast<QQuickWindow *>(win.get());
+        QVERIFY(QTest::qWaitForWindowExposed(sw));
+        const auto click = [&](QQuickItem *item) {
+            QVERIFY(item);
+            QVERIFY(item->isVisible());
+            QTest::mouseClick(sw, Qt::LeftButton, {}, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+        };
+        const auto schedule = [&] { return m_view->property("traySchedule").toMap().value(QStringLiteral("chat")).toString(); };
+        QQuickItem *row = findItem(sw->contentItem(), QStringLiteral("app-chat"));
+        QVERIFY(row);
+
+        // On a schedule starts with weekdays, nine to five (PLACEHOLDER).
+        click(findItem(row, QStringLiteral("onSchedule")));
+        QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri 09:00-17:00"));
+        // Saturday too.
+        QTRY_VERIFY(findItem(row, QStringLiteral("range-0")));
+        click(findItem(findItem(row, QStringLiteral("range-0")), QStringLiteral("day-6")));
+        QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri,Sat 09:00-17:00"));
+        // A second time, then a new end time typed in.
+        click(findItem(row, QStringLiteral("addRange")));
+        QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri,Sat 09:00-17:00; Mon,Tue,Wed,Thu,Fri 09:00-17:00"));
+        QTRY_VERIFY(findItem(findItem(row, QStringLiteral("range-1")), QStringLiteral("to")));
+        const QVariantMap newEnd{{QStringLiteral("to"), QStringLiteral("22:30")}};
+        QMetaObject::invokeMethod(settings(win.get()), "editRange", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, 1), Q_ARG(QVariant, newEnd));
+        QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri,Sat 09:00-17:00; Mon,Tue,Wed,Thu,Fri 09:00-22:30"));
+        QVERIFY(findItem(findItem(row, QStringLiteral("range-0")), QStringLiteral("removeRange")));
+        QMetaObject::invokeMethod(settings(win.get()), "removeRange", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, 0));
+        QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri 09:00-22:30"));
+        click(findItem(row, QStringLiteral("onSchedule")));
+        QTRY_VERIFY(!m_view->property("traySchedule").toMap().contains(QStringLiteral("chat")));
+
+        // Per screen starts with every connected screen; unticking this one
+        // hides the icon here.
+        click(findItem(row, QStringLiteral("perScreen")));
+        QTRY_VERIFY(m_view->property("trayScreens").toMap().value(QStringLiteral("chat")).toStringList().contains(here));
+        QVERIFY(shows());
+        QQuickItem *box = nullptr;
+        QTRY_VERIFY((box = findItem(row, QStringLiteral("screen-") + here)));
+        click(box);
+        QTRY_VERIFY(!m_view->property("trayScreens").toMap().value(QStringLiteral("chat")).toStringList().contains(here));
+        QVERIFY(!shows());
+        click(findItem(row, QStringLiteral("perScreen")));
+        QTRY_VERIFY(!m_view->property("trayScreens").toMap().contains(QStringLiteral("chat")));
+        QVERIFY(shows());
     }
 
     // Rule 4.15: right-clicking the clock opens the Tray pie, seven slices

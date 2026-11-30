@@ -32,6 +32,62 @@ private Q_SLOTS:
         QVERIFY(!trayItemShows(TrayStatus::Passive, TrayVisibility::Never, true));
     }
 
+    // Maintainer decision 40: "On a schedule".
+    void scheduleParsesAndWrites()
+    {
+        const auto s = parseTraySchedule("Mon-Fri 09:00-17:00; Sat, Sun 22:00-02:00");
+        QVERIFY(s);
+        QCOMPARE(s->size(), size_t(2));
+        QCOMPARE((*s)[0], (TrayScheduleRange{0x1f, 9 * 60, 17 * 60}));
+        QCOMPARE((*s)[1], (TrayScheduleRange{0x60, 22 * 60, 2 * 60}));
+        QCOMPARE(formatTraySchedule(*s), std::string("Mon,Tue,Wed,Thu,Fri 09:00-17:00; Sat,Sun 22:00-02:00"));
+        QCOMPARE(parseTraySchedule(formatTraySchedule(*s)), s);
+        // A span round the week's end, and 24:00 as the end of the day.
+        QCOMPARE(parseTraySchedule("Sat-Mon 08:00-24:00")->front(), (TrayScheduleRange{0x61, 8 * 60, 0}));
+        QVERIFY(parseTraySchedule("")->empty());
+        QVERIFY(!parseTraySchedule("Mon 9:00-17:00"));
+        QVERIFY(!parseTraySchedule("Someday 09:00-17:00"));
+        QVERIFY(!parseTraySchedule("Mon 09:00"));
+        QVERIFY(!parseTraySchedule("Mon 09:60-10:00"));
+    }
+
+    void scheduleActive()
+    {
+        const TraySchedule work = *parseTraySchedule("Mon-Fri 09:00-17:00");
+        QVERIFY(trayScheduleActive(work, 1, 9 * 60));
+        QVERIFY(trayScheduleActive(work, 5, 17 * 60 - 1));
+        QVERIFY(!trayScheduleActive(work, 5, 17 * 60));
+        QVERIFY(!trayScheduleActive(work, 6, 12 * 60));
+        // Past midnight: Friday 22:00 to Saturday 02:00, not Friday 01:00.
+        const TraySchedule night = *parseTraySchedule("Fri 22:00-02:00");
+        QVERIFY(trayScheduleActive(night, 5, 23 * 60));
+        QVERIFY(trayScheduleActive(night, 6, 60));
+        QVERIFY(!trayScheduleActive(night, 5, 60));
+        QVERIFY(!trayScheduleActive(night, 6, 2 * 60));
+        // Sunday night runs into Monday.
+        QVERIFY(trayScheduleActive(*parseTraySchedule("Sun 23:00-01:00"), 1, 30));
+        // The whole day.
+        QVERIFY(trayScheduleActive(*parseTraySchedule("Wed 00:00-00:00"), 3, 23 * 60 + 59));
+        QVERIFY(!trayScheduleActive({}, 3, 600));
+    }
+
+    void scheduleFallsBackToTheDefault()
+    {
+        const TraySchedule work = *parseTraySchedule("Mon-Fri 09:00-17:00");
+        QCOMPARE(effectiveTrayVisibility(TrayVisibility::Never, work, 2, 10 * 60), TrayVisibility::Never);
+        QCOMPARE(effectiveTrayVisibility(TrayVisibility::Never, work, 2, 18 * 60), defaultTrayVisibility);
+        QCOMPARE(effectiveTrayVisibility(TrayVisibility::Always, {}, 7, 0), TrayVisibility::Always);
+    }
+
+    // Maintainer decision 40: "Per screen".
+    void perScreen()
+    {
+        QVERIFY(trayShowsOnScreen(true, {}, "DP-1"));
+        QVERIFY(trayShowsOnScreen(false, {"eDP-1", "DP-1"}, "DP-1"));
+        QVERIFY(!trayShowsOnScreen(false, {"eDP-1"}, "DP-1"));
+        QVERIFY(!trayShowsOnScreen(false, {}, "DP-1"));
+    }
+
     void names()
     {
         QCOMPARE(trayStatusNamed("NeedsAttention").value(), TrayStatus::NeedsAttention);

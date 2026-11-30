@@ -69,6 +69,30 @@ Item {
     /// "in full screen"; the exception to rule 4.20). Kept, not acted on yet
     /// (open point).
     property var trayFullScreen: ({})
+    /// Per tray app key (maintainer decision 40, "On a schedule"): when its
+    /// visibility applies, in the stored form of tray.h's parseTraySchedule,
+    /// such as "Mon,Tue,Wed,Thu,Fri 09:00-17:00; Sat 10:00-12:00". Outside
+    /// the ranges the default (When it needs attention) applies. No key: no
+    /// schedule.
+    property var traySchedule: ({})
+    /// Per tray app key (maintainer decision 40, "Per screen"): the screens
+    /// (connector names, such as "DP-1") on which its icon may show or peek.
+    /// No key: every screen. An empty list: none.
+    property var trayScreens: ({})
+    /// The screen The Timepiece is on (open point 15: the primary one), by
+    /// connector name.
+    property string screenName: Screen.name
+    /// The visibility in effect for a tray app now (its schedule applied).
+    function trayVisibilityNow(key) {
+        const v = trayVisibility[key] || "attention"
+        const s = traySchedule[key]
+        return s ? controller.effectiveTrayVisibility(v, s, now) : v
+    }
+    /// Whether a tray app may show or peek on The Timepiece's screen.
+    function trayOnThisScreen(key) {
+        const list = trayScreens[key]
+        return list === undefined || list.indexOf(screenName) >= 0
+    }
     /// Configure… was chosen in the Tray pie: the host opens the tray
     /// settings window (rule 4.15).
     signal configureRequested()
@@ -374,8 +398,8 @@ Item {
     // Status glyphs first, then tray apps; one list split across the bands.
     readonly property var visibleStatus: statusItems.filter(s => alwaysShown.indexOf(s.id) >= 0 || statusOff(s.id))
         .map(s => ({ kind: "status", id: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false }))
-    readonly property var visibleTray: trayItems.filter(t => controller.trayItemShows(t.status,
-            trayVisibility[trayKey(t)] || "attention", alwaysShown.indexOf(trayKey(t)) >= 0))
+    readonly property var visibleTray: trayItems.filter(t => trayOnThisScreen(trayKey(t))
+            && controller.trayItemShows(t.status, trayVisibilityNow(trayKey(t)), alwaysShown.indexOf(trayKey(t)) >= 0))
         .map(t => ({ kind: "tray", id: t.id, label: t.title || t.id, glyph: (t.title || t.id || "?").charAt(0),
                      icon: t.icon || "", attention: t.status === "NeedsAttention", itemIsMenu: !!t.itemIsMenu }))
     readonly property var icons: visibleStatus.concat(visibleTray)
@@ -503,7 +527,7 @@ Item {
     /// attention ends. Each: { id, icon, glyph, rect }.
     readonly property var peekItems: presence !== "behind" ? []
         : trayItems.filter(t => !!trayFullScreen[trayKey(t)] && t.status === "NeedsAttention"
-                                && (trayVisibility[trayKey(t)] || "attention") !== "never")
+                                && trayVisibilityNow(trayKey(t)) !== "never" && trayOnThisScreen(trayKey(t)))
             .map(t => ({ id: t.id, icon: t.icon || "", glyph: (t.title || t.id || "?").charAt(0), rect: usualIconRect(t.id) }))
 
     // Move durations: back home is slower than a dodge (motion studies).
