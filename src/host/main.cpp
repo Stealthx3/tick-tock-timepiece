@@ -26,6 +26,7 @@
 
 #include "mediawatcher.h"
 #include "statusbindings.h"
+#include "statussources.h"
 #include "trayhost.h"
 #include "windowwatcher.h"
 
@@ -132,6 +133,8 @@ class TimepieceHost : public QObject
     /// "bindingId=value[ toggled]" per status binding, "; "-separated.
     Q_PROPERTY(QString StatusValues READ statusValues)
     Q_PROPERTY(QString PowerProfile READ powerProfile)
+    /// The status glyphs showing, by id, "|"-separated (rule 4.12).
+    Q_PROPERTY(QString StatusGlyphs READ statusGlyphs)
     /// The name at an open reel's marker, or "".
     Q_PROPERTY(QString ReelMarker READ reelMarker)
 
@@ -239,6 +242,14 @@ public:
             out << line;
         }
         return out.join(u"; "_s);
+    }
+    QString statusGlyphs() const
+    {
+        QStringList out;
+        for (const QVariant &v : m_root->property("visibleStatus").toList()) {
+            out << v.toMap().value(u"id"_s).toString();
+        }
+        return out.join(u'|');
     }
     QString reelMarker() const
     {
@@ -591,6 +602,10 @@ int main(int argc, char **argv)
     timepiece->setProperty("bindings", QVariant::fromValue(bindings));
     PowerStatus power;
     timepiece->setProperty("power", QVariant::fromValue<QObject *>(&power));
+    NetworkStatus network;
+    timepiece->setProperty("network", QVariant::fromValue<QObject *>(&network));
+    BluetoothStatus bluetooth;
+    timepiece->setProperty("bluetooth", QVariant::fromValue<QObject *>(&bluetooth));
 
     TimepieceHost host(window, &media, &watcher, &tray);
 

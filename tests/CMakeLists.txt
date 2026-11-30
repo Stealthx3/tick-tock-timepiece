@@ -46,6 +46,20 @@ elseif(TICKTOCK_BUILD_RENDERER)
     message(STATUS "tick-tock-timepiece: the renderer test needs the org.ticktock.pieengine and org.ticktock.controls QML modules; skipped")
 endif()
 
+# Host: the status sources against stand-in NetworkManager and BlueZ services
+# on a private session bus.
+find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session)
+if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS DBus)
+    add_executable(timepiece_statussources_test host/statussources_test.cpp ${PROJECT_SOURCE_DIR}/src/host/statussources.cpp)
+    target_include_directories(timepiece_statussources_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_statussources_test PRIVATE Qt6::DBus Qt6::Test)
+    add_test(NAME tick-tock-timepiece.host.status-sources
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_statussources_test>)
+elseif(TICKTOCK_BUILD_HOST)
+    message(STATUS "tick-tock-timepiece: the status sources test needs dbus-run-session; skipped")
+endif()
+
 # Milestone M4's exit check, end to end, in a headless nested kwin_wayland.
 find_program(KWIN_WAYLAND_EXECUTABLE kwin_wayland)
 if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml)

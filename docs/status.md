@@ -116,7 +116,7 @@ Branch `tray-and-faces`. Needs tick-tock-pie-engine with menu format version 2 (
   - Plasma 6.6 LTS: 8/8. The image has neither Qt private headers nor KF6StatusNotifierItem, so CMake leaves out the e2e cases `show`, `statuspie`, `sliver`, `tray` and `traypie` there.
   - No Plasma installed: 4/4.
 
-## Live status pie controls: built, in review
+## Live status pie controls: merged (tick-tock-timepiece#5)
 
 Rule 4.13's status pie now shows live values and works, through tick-tock-controls' `ControlHost`. It sits between the pointer and keys and the engine's `PieController`. A control opens in the pie's place and runs its own input until a selection or Back. Flip slices stay in step with their bound values.
 
@@ -164,9 +164,36 @@ Rule 4.13's status pie now shows live values and works, through tick-tock-contro
   - No Plasma installed: 4/4.
   - tick-tock-controls' host layer does not configure on the Ubuntu image (`qt_add_resources` is unknown in `src/host/demo`), so it was built there without it. With no volume binding there, `statuspie` checks Volume as a placeholder slice.
 
+## Status sources and the last three live values: built, in review
+
+Every status pie slice now shows its live value (rule 4.13), and the status glyphs show when something is off or in use (rule 4.12).
+
+- **Sources (host, `statussources.h`)**, read over D-Bus on the system bus. While a service is missing, its source is unavailable and its slice shows "…".
+  - `NetworkStatus`: NetworkManager. It reads whether Wi-Fi is on, the active Wi-Fi connection's name, whether the machine is offline, and an active VPN or WireGuard connection. It re-reads on `PropertiesChanged` and when the service's owner changes.
+  - `BluetoothStatus`: BlueZ, through its object manager. It reads whether an adapter is powered and the names of connected devices, and re-reads on objects added or removed and property changes.
+  - `PowerStatus` gains `low`: UPower's own warning level (low, critical or action), so the threshold is the system's.
+- **Live values:**
+  - **Wi-Fi:** the network's name, "Not connected", or "Off".
+  - **Bluetooth:** the connected device's name, "2 connected", "On", or "Off".
+  - **Tray apps:** "None", "1 app" or "3 apps".
+  - Choosing any of these three is still only reported (open point 31).
+- **Glyphs (rule 4.12):**
+  - Volume, while muted;
+  - Network, while offline;
+  - VPN, while in use;
+  - Battery, while low;
+  - each also when set to always show.
+  - Always show in the Tray pie now lists all four.
+- **D-Bus (tests):** `StatusGlyphs`.
+- **Tests:**
+  - host `status-sources`: both sources against stand-in NetworkManager and BlueZ services on a private bus. It covers Wi-Fi on and named, a WireGuard connection coming up, offline with Wi-Fi off, and Bluetooth powered with one device and then switched off.
+  - renderer `statusSourcesShow`: the three live values, and each glyph showing and hiding.
+  - e2e `statuspie`: with no NetworkManager, BlueZ or UPower in the nested session, only the always-shown glyph shows.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 15/15; Plasma 6.6.7 LTS: 14/14; no Plasma installed: 4/4.
+
 ## Next
 
-- The status glyphs' sources (rule 4.12): network, Bluetooth, battery and the microphone, and Wi-Fi's and Bluetooth's slices in the status pie.
+- The design answers for open points 31 and 32, then build them.
 - Drag to move The Timepiece, and drag the bead to an edge (rules 4.15, 4.18).
 - The tray settings window (Configure…: per-app visibility per screen, schedule and full screen), and the in-full-screen exception to rule 4.20.
 - Wire the recall button (tick-tock-notifications, which will propose it as a pull request) and the overview button (tick-tock-windows).
@@ -212,13 +239,17 @@ Questions the design documents do not answer; each has a marked placeholder in c
 28. **Do not disturb is stored in tick-tock-notifications' settings file**, which both programs write. A D-Bus change signal from tick-tock-notifications would be the alternative (interface needs).
 29. **The wheel and keys on an open control** are routed by Timepiece.qml directly (one tick a notch, wheel up raises; Up and Right raise). They move to tick-tock-input's `PieInputArea` with the pointer (see Next).
 30. **Move as a reel:** ten placements are more than eight, so Move opens as the A to Z reel (rule 2.15), not as a radio ring (rule 2.27). Plate p. 93 does not show Move open.
+31. **What choosing Wi-Fi, Bluetooth or Tray apps does** in the status pie. The artbook, the case study and the decision log list these slices and say they show live values, but not what choosing them does. For example: Wi-Fi as a flip slice or a list of networks; Bluetooth as a flip slice or a list of devices; Tray apps as a list of every tray app, hidden ones included. To be routed to the artbook owner. Until then, choosing one is only reported (`status.open`), as before.
+32. **Which status glyphs exist, and their order** (rule 4.12 names muted, offline, low battery, microphone and VPN). Built: Volume, Network, VPN, Battery, in that order. **The microphone in use** is not built. It needs PipeWire's capture streams; WirePlumber, or tick-tock-controls' PipeWire code, would be the place. Not covered: whether Bluetooth off or Wi-Fi off while on Ethernet should count as "off" (taken as no), and a slice-level glyph per connection type.
+33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
+34. **Wording** of the live values (PLACEHOLDER, English): "Not connected", "Off", "On", "N connected", "N apps", "None".
 
 ## Interface needs
 
 - **tick-tock-pie-engine:** the anchored, hubless fan. Proposed in [tick-tock-pie-engine#3](https://github.com/Stealthx3/tick-tock-pie-engine/pull/3). It adds no menu-format change.
 - **tick-tock-home-search:** the home pie's menu (a menu document, or a way to open the home pie anchored at the clock), and running what is chosen in it. Until then a placeholder menu with the shell settings list's eight default slices is used, and choices are only logged.
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
-- **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged. Still wanted: the status sources (network, Bluetooth, power, microphone) for the glyphs (rule 4.12), wherever the project decides they live.
+- **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged. The microphone-in-use glyph (open point 32) could use its PipeWire code, or a binding of its own.
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.
 - **tick-tock-notifications:** the recall button's count and what clicking it does. **tick-tock-windows:** the overview button.
