@@ -43,10 +43,10 @@ if((TARGET TickTockPieEngineQml OR TICKTOCK_PIEENGINE_QML_DIR) AND (TARGET TickT
 endif()
 
 if(TICKTOCK_BUILD_RENDERER AND _have_engine_qml)
-    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Quick)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Quick QuickTest)
     ecm_add_test(renderer_test.cpp
         TEST_NAME tick-tock-timepiece.renderer.timepiece
-        LINK_LIBRARIES Qt6::Quick Qt6::Test)
+        LINK_LIBRARIES Qt6::Quick Qt6::QuickTest Qt6::Test)
     set_tests_properties(tick-tock-timepiece.renderer.timepiece PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX}")
 elseif(TICKTOCK_BUILD_RENDERER)

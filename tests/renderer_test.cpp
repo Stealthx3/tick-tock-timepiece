@@ -11,6 +11,7 @@
 #include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QtQuickTest/quicktest.h>
 #include <QSignalSpy>
 #include <QTest>
 #include <QWheelEvent>
@@ -1084,6 +1085,7 @@ private Q_SLOTS:
         QVERIFY(!r.toRectF().isEmpty());
 
         // In full screen: a click on its check box.
+        QVERIFY(QQuickTest::qWaitForPolish(sw)); // the rebuilt row laid out
         QQuickItem *full = findItem(row(), QStringLiteral("fullScreen"));
         QVERIFY(full);
         const QPointF fc = full->mapToScene(QPointF(full->width() / 2, full->height() / 2));
@@ -1212,6 +1214,9 @@ private Q_SLOTS:
         const auto click = [&](QQuickItem *item) {
             QVERIFY(item);
             QVERIFY(item->isVisible());
+            // A rebuilt row is laid out on the next polish: wait for it, or
+            // the click lands where the item was first put (Qt 6.8).
+            QVERIFY(QQuickTest::qWaitForPolish(sw));
             QTest::mouseClick(sw, Qt::LeftButton, {}, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
         };
         const auto schedule = [&] { return m_view->property("traySchedule").toMap().value(QStringLiteral("chat")).toString(); };
