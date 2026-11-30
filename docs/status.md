@@ -214,6 +214,7 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
   - e2e `drag`, with real pointer input in the nested KWin:
     - hold the clock and drag it to the upper left: it lands at Left top, is saved, and nothing is chosen;
     - then, as a bead, drag it to the right edge: it stays a bead at that spot, and the default is unchanged.
+- **Results in the lab (2026-11-30, on main with #6):** Plasma 6.8.3: 16/16; Plasma 6.6.7 LTS: 15/15; no Plasma installed: 4/4.
 
 ## Next
 
