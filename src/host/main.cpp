@@ -25,6 +25,7 @@
 // and Night light, plus PowerStatus for Battery's power profiles.
 
 #include "homelink.h"
+#include "windowslink.h"
 #include "mediawatcher.h"
 #include "statusbindings.h"
 #include "statussources.h"
@@ -156,6 +157,11 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString ClockRect READ clockRect)
     Q_PROPERTY(QString StatusBandRect READ statusBandRect)
     Q_PROPERTY(QString RecallRect READ recallRect)
+    /// The overview button (tests): where it is, whether tick-tock-windows
+    /// offers the overview (else dimmed), and whether it is lit.
+    Q_PROPERTY(QString OverviewRect READ overviewRect)
+    Q_PROPERTY(bool OverviewAvailable READ overviewAvailable)
+    Q_PROPERTY(bool OverviewLit READ overviewLit)
     Q_PROPERTY(int RecallCount READ recallCount)
     Q_PROPERTY(QString InputRegion READ inputRegion)
     Q_PROPERTY(bool Mapped READ mapped)
@@ -276,6 +282,20 @@ public:
     QString recallRect() const
     {
         return rectString(m_root->property("recallRect").toRectF());
+    }
+    QString overviewRect() const
+    {
+        return rectString(m_root->property("overviewRect").toRectF());
+    }
+    bool overviewAvailable() const
+    {
+        const auto *w = m_root->property("windows").value<QObject *>();
+        return w && w->property("available").toBool();
+    }
+    bool overviewLit() const
+    {
+        const auto *w = m_root->property("windows").value<QObject *>();
+        return w && w->property("overviewOpen").toBool();
     }
     int recallCount() const
     {
@@ -809,6 +829,9 @@ int main(int argc, char **argv)
     TrayHost tray;
     timepiece->setProperty("tray", QVariant::fromValue<QObject *>(&tray));
     // The clock's home pie from tick-tock-home, when it offers it (rule 4.2).
+    // The overview button, through tick-tock-windows (rule 4.7).
+    WindowsLink windows;
+    timepiece->setProperty("windows", QVariant::fromValue<QObject *>(&windows));
     HomeLink home;
     home.setScreen(screen->geometry().topLeft(), screen->name());
     timepiece->setProperty("home", QVariant::fromValue<QObject *>(&home));

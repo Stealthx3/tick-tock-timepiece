@@ -474,7 +474,7 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - With `TICKTOCK_TIMEPIECE_SNAPSHOT` the renderer test also saves the carry, the tray settings and the peek.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 23/23; Plasma 6.6.7 LTS: 21/21; no Plasma installed: 4/4.
 
-## The tray app pie through tick-tock-context-pies' translator: built, in review
+## The tray app pie through tick-tock-context-pies' translator: merged (tick-tock-timepiece#22)
 
 - **When `TickTock::ContextPiesHost` is in the build**, a tray app's pie (rule 4.14) is read and translated by tick-tock-context-pies (its `menureaders.h`, `fetchDBusMenu`, `dbusMenuSource`, and its core's `translate`). The integration build has the target.
   - Slices get stable ids from their labels (`action:open`).
@@ -492,9 +492,23 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - Plasma 6.6.7 LTS: 21/21;
   - no Plasma installed: 4/4.
 
+## The overview button, through tick-tock-windows: built, in review
+
+- **The overview button (rule 4.7) opens tick-tock-windows' window overview**: `org.ticktock.Windows /Windows ShowOverview("timepiece")` (tick-tock-windows#3; rule 5.15, every way in opens the same overview).
+- **Lit while the overview is open:** an amber ring, like the recall button's, from `OverviewOpen`. The property has no change signal yet, so `WindowsLink` reads it every 400 ms while the service is there (PLACEHOLDER), and follows `PropertiesChanged` should it come.
+- **Feature-checked like HomeLink:** `ShowOverview(s)` and `OverviewOpen` (b) are found by introspection with exact types, again whenever the service's owner changes. Without them the button is dimmed (opacity 0.4, PLACEHOLDER); a click on it then asks for nothing and emits `overviewUnavailable()`.
+- The introspection helper is shared with HomeLink (`src/host/dbusintrospection.h`).
+- `OverviewRect`, `OverviewAvailable` and `OverviewLit` on D-Bus, for tests.
+- **Tests:**
+  - host `windows-link`, with stand-in services: with no service; with the interface as merged (the overview is asked with "timepiece", lit, unlit, the service going away and coming back); with another ShowOverview signature;
+  - renderer: the button is dimmed without it, a click asks with "timepiece" and opens no pie, and it is lit while the overview is open.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4.
+
 ## Next
 
-- Wire the overview button (tick-tock-windows); the recall button is wired (tick-tock-timepiece#4).
+- tick-tock-context-pies' locked `updateSlotMemory(path, fn)` for the tray pie's slot memory, when it lands.
+- Drop the `OverviewOpen` poll once tick-tock-windows emits `PropertiesChanged` for it.
+- Open point 45 (the pie's moment under a Meta-drag).
 
 ## Decision log
 

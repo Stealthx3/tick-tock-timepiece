@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "homelink.h"
+#include "dbusintrospection.h"
 
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusServiceWatcher>
 #include <QLoggingCategory>
-#include <QXmlStreamReader>
 
 using namespace Qt::StringLiterals;
 
@@ -21,35 +21,6 @@ const QString homeInterface = u"org.ticktock.Home"_s;
 const QString method = u"SummonAnchored"_s;
 const QString signature = u"iiss"_s;
 
-// The in-arguments' types of `name` in `interface`, from introspection XML.
-QString inSignature(const QString &xml, const QString &interface, const QString &name, bool *found)
-{
-    *found = false;
-    QXmlStreamReader r(xml);
-    QString currentInterface;
-    bool inMethod = false;
-    QString sig;
-    while (!r.atEnd()) {
-        r.readNext();
-        if (r.isStartElement()) {
-            const auto attr = r.attributes();
-            if (r.name() == u"interface"_s) {
-                currentInterface = attr.value(u"name"_s).toString();
-            } else if (r.name() == u"method"_s && currentInterface == interface && attr.value(u"name"_s) == name) {
-                inMethod = true;
-                *found = true;
-            } else if (r.name() == u"arg"_s && inMethod) {
-                const QString direction = attr.hasAttribute(u"direction"_s) ? attr.value(u"direction"_s).toString() : u"in"_s;
-                if (direction == u"in"_s) {
-                    sig += attr.value(u"type"_s).toString();
-                }
-            }
-        } else if (r.isEndElement() && r.name() == u"method"_s && inMethod) {
-            return sig;
-        }
-    }
-    return sig;
-}
 } // namespace
 
 HomeLink::HomeLink(QObject *parent, const QDBusConnection &bus)
