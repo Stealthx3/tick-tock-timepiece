@@ -10,7 +10,6 @@
 #include <slotmemory.h>
 
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
 #endif
@@ -301,19 +300,23 @@ QString TrayHost::menuJson(const QString &id)
     menu.actionArgs = {{"item", i->id.toStdString()}};
     // PLACEHOLDER location, tick-tock-context-pies' own (its docs/dbus-api.md).
     const QString memoryPath = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + u"/tick-tock/context-pie-slots"_s;
-    cp::SlotMemory memory;
-    if (QFile f(memoryPath); f.open(QIODevice::ReadOnly)) {
-        memory.load(f.readAll().toStdString()); // read afresh: tick-tock-context-pies writes it too
-    }
+    QDir().mkpath(QFileInfo(memoryPath).absolutePath());
     cp::TranslateOptions options;
     options.app = (i->appId.isEmpty() ? i->id : i->appId).toStdString();
     options.targetKind = "tray";
     options.shape = cp::Shape::Fan;
-    options.memory = &memory;
-    const std::string document = cp::toMenuDocument(cp::translate(menu, options));
-    QDir().mkpath(QFileInfo(memoryPath).absolutePath());
-    if (QFile f(memoryPath); f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        f.write(QByteArray::fromStdString(memory.save()));
+    std::string document;
+    // Locked read-modify-write, shared with tick-tock-context-pies (both
+    // processes write the file).
+    const bool remembered = cp::updateSlotMemory(memoryPath, [&](cp::SlotMemory &memory) {
+        options.memory = &memory;
+        document = cp::toMenuDocument(cp::translate(menu, options));
+    });
+    if (!remembered) {
+        // The file stayed locked: the pie opens all the same, without memory.
+        qWarning("tick-tock-timepiece: the tray slot memory stayed locked; the pie opens without it");
+        options.memory = nullptr;
+        document = cp::toMenuDocument(cp::translate(menu, options));
     }
     return QString::fromStdString(document);
 #else
