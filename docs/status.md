@@ -128,7 +128,7 @@ Rule 4.13's status pie now shows live values and works, through tick-tock-contro
   - A slice whose binding is missing falls back to the placeholder.
 - **The bindings** (host, `statusbindings.h`; any object with tick-tock-controls' binding interface works, read by name):
   - `output-volume` and `screen-brightness`: tick-tock-controls' `OutputVolume` (PipeWire through WirePlumber) and `ScreenBrightness` (PowerDevil). They are created from `org.ticktock.controls.desktop` when it is installed; otherwise the host logs a warning and their slices are placeholders.
-  - `do-not-disturb`: tick-tock-notifications' own setting, `[General] DoNotDisturb` in `tick-tock-notificationsrc`. It is written with `KConfig::Notify`, and that program already rereads the file when it changes. It works whether or not that program is running.
+  - `do-not-disturb`: tick-tock-notifications' setting, over `org.ticktock.Notifications` (`DoNotDisturb`, `DoNotDisturbChanged`, `SetDoNotDisturb`) since decision 18. It is dimmed while that program is not running.
   - `night-light`: KWin's `org.kde.KWin.NightLight`. On means enabled and not inhibited. Turning it off inhibits; turning it on lifts this process's inhibition, as Plasma's Night Light applet does.
   - **Power** (`PowerStatus`): PowerDevil's power profiles (`org.kde.Solid.PowerManagement.Actions.PowerProfile`, over power-profiles-daemon), and the charge from UPower's display device.
 - **Input** goes through `ControlHost`:
@@ -738,11 +738,24 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - It copies `ticktock-timepiecerc` into `[Timepiece]`, and its `[TrayApps][<app>]` into `[Timepiece][TrayApps][<app>]`, while `[Timepiece]` is still empty. A `[Timepiece]` already there wins.
   - It reads the copy back from disk, then renames the older file to `ticktock-timepiecerc.migrated`. It is never deleted.
   - If the copy fails, or the clock's zoom is still in the older file, it keeps the older file and tries again at the next start.
-- **Still writing another component's group:** Do not disturb writes tick-tock-notifications' own setting. Under the conventions a component writes only its own group, so it moves to `org.ticktock.Notifications` (`SetDoNotDisturb`) next.
+- **Do not disturb** no longer writes tick-tock-notifications' setting: it goes over `org.ticktock.Notifications` (see "Do not disturb over D-Bus").
 - **Tests:** e2e `zoom` starts with an older file holding a zoom, `MoveModifier=alt` and a tray app's `Visibility=never`, and checks that:
   - all three reach `ticktockrc`;
   - the older file is now `ticktock-timepiecerc.migrated`.
   The `traypie`, `peek`, `trayrules`, `modifierdrag` and `drag` cases seed and check `ticktockrc`.
+
+## Do not disturb over D-Bus (former open point 28): built, in review
+
+- **Before:** the status pie's Do not disturb flip read and wrote tick-tock-notifications' own setting in its file.
+- **Now:** under decision 18 a component writes only its own group of `ticktockrc`, and notifications keeps the setting in `[Notifications]`. So the flip goes through notifications' D-Bus interface (notifications#13; names agreed with that session):
+  - it reads `DoNotDisturb` without blocking;
+  - it follows `DoNotDisturbChanged(b)`;
+  - it switches with `SetDoNotDisturb(b)`.
+- **While tick-tock-notifications is not running**, the slice is dimmed. It comes back when the service appears.
+- **Tests:** e2e `statuspie`, with a stand-in for the service (`timepiece-test-window --notifications`, which now has Do not disturb). It checks that:
+  - a click flips it on and the service has it;
+  - no settings file is written here;
+  - a switch made elsewhere shows in the flip.
 
 ## Next
 
@@ -803,6 +816,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 Kept for the record; nothing left to do here.
 
 - tick-tock-pie-engine: busy items, `busy: true` (#32). The Wi-Fi list shows its spinner while the scan is on its way (decision 46).
+- tick-tock-notifications: `DoNotDisturb`, `DoNotDisturbChanged(b)` and `SetDoNotDisturb(b)` on `org.ticktock.Notifications` (notifications#13). Do not disturb goes over D-Bus (former open point 28).
 - tick-tock-pie-engine: the anchored, hubless fan (tick-tock-pie-engine#3); the remembered zoom per key and the zoom key on `summonFanJson` (#10, used since tick-tock-timepiece#33).
 - tick-tock-pie-engine: its sizes readable from QML, `PieController.metrics` (#16). The Timepiece reads `radius`, `zoomStep`, `minZoom` and `maxZoom` from it instead of mirroring them; the old numbers stay only as fallbacks for an engine from before #16.
 - tick-tock-pie-engine: `PieController.setDescription(path, text)` (#18). The status pie's slice descriptions follow their sources while it is open (former open point 24).
@@ -843,7 +857,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
 25. **The dial near the edge:** tick-tock-controls moves it just far enough to stay whole on screen (its open point 11). From the status band it covers The Timepiece's bands while open, drawn over them.
 26. **Night light off in System Settings:** the flip shows off, and turning it on does nothing. Nor does it lift another program's inhibition. Turning night light itself on would mean changing KWin's settings, which is not done here.
 27. **Power profile names** (PLACEHOLDER, English): Power save, Balanced, Performance. Battery's slice shows the charge ("81%", "charging"), or the current profile with no battery. With no profiles offered, it is a placeholder.
-28. **Do not disturb is stored in tick-tock-notifications' settings file**, which both programs write. A D-Bus change signal from tick-tock-notifications would be the alternative (interface needs).
 29. **The wheel and keys on an open control** follow tick-tock-input's matrix rows now (`PieInputArea`), as everywhere else.
 30. **Move as a reel:** ten placements are more than eight, so Move opens as the A to Z reel (rule 2.15), not as a radio ring (rule 2.27). Plate p. 93 does not show Move open.
 32. **Status glyphs** (the microphone is decided and built; see the decision log). Built: Volume, Microphone, Network, VPN, Battery, in that order. Still open:
@@ -861,7 +874,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
 - **tick-tock-themes (settings conventions, `docs/settings-conventions.md`), in review as tick-tock-themes#28:** `[Timepiece]` in the list of groups: `Placement`, `Face`, `AlwaysShow`, `MoveModifier`, and `[Timepiece][TrayApps][<app key>]` with `Visibility`, `FullScreen`, `Screens`, `Schedule`. It was moved from `ticktock-timepiecerc` (renamed `.migrated`).
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged.
-- **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.
 - **tick-tock-notifications:** the recall button's count and what clicking it does. **tick-tock-windows:** the overview button.
 - **tick-tock-input:** PieInputArea is used as merged (matrix format version 2). Still wanted, for rule 4.21: home opened without a pointer brings a hidden Timepiece back, so it needs a signal saying the home pie opened without a pointer.
