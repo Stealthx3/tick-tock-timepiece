@@ -676,6 +676,14 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
   - Updated (2026-12-01): every pie and The Timepiece remember their **own** zoom, per element and per device: the clock its own, each of its fans its own. It is an accessibility setting: kept reliably, never reset silently, followed live.
 - **The clock takes the keyboard while the pointer is over it** (maintainer decision, 2026-12-01). On Wayland a wheel carries no modifiers, so Ctrl and the wheel, and Ctrl with plus or minus, need the keyboard. It is held only while the pointer is over the clock itself, with no pie open and nothing dragged, and given back on leave, when a pie opens, and on any focus loss. Trade-off: keys typed while the pointer rests on the clock go to the clock. Related: open point 45 (the surface learns modifiers only once it has the keyboard). Built.
 
+## Met interface needs
+
+Kept for the record; nothing left to do here.
+
+- tick-tock-pie-engine: the anchored, hubless fan (tick-tock-pie-engine#3); the remembered zoom per key and the zoom key on `summonFanJson` (#10, used since tick-tock-timepiece#33).
+- tick-tock-input: matrix format 5, zoom over the bare clock (tick-tock-input#12).
+- tick-tock-shell: WirePlumber and PipeWire in `ci/install-deps.sh` (tick-tock-shell#17). Checked in the lab on 2026-12-01: the 6.6 LTS image's build finds `libwireplumber-0.5`, so the microphone glyph is built there too.
+
 ## Open points
 
 Questions the design documents do not answer; each has a marked placeholder in code (`PLACEHOLDER` or `GUESS` comments).
@@ -698,7 +706,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
     - Plate 3, "Clock, core and bands" (p. 87), is not among tick-tock-shell's plate images; it was matched from pp. 92 and 103.
     - Only Ember is drawn: how the pills look in other themes belongs to tick-tock-themes.
     - The amber's shade is also a placeholder.
-14. **Default clock face:** plan section 10 says the classic face is the one drawn; the placeholder draws two hands. The five faces are not built yet.
+14. **The clock faces' details:** the default face is classic, the one plan section 10 says is drawn. All five faces are built (tick-tock-timepiece#3, rule 4.3, plate p. 85), but each with a placeholder look: the ticks' and numerals' sizes and the digital face's type are not given (see 13).
 15. **Which screen The Timepiece is on** with several monitors: the primary screen for now.
 16. **Toolchain and names** from M0 still stand (CMake package `TickTockTimepiece`, QML URI `org.ticktock.timepiece`). There is now also a program, `tick-tock-timepiece`, with desktop file `org.ticktock.Timepiece.desktop` and D-Bus name `org.ticktock.Timepiece`.
 17. **Tray icons that send only pixmaps** (`IconPixmap`, no icon name) show their title's first letter for now.
@@ -726,18 +734,14 @@ Questions the design documents do not answer; each has a marked placeholder in c
 
 ## Interface needs
 
-- **tick-tock-pie-engine:** the remembered zoom (maintainer: "Remember everywhere") and a zoom for `summonFanJson`, to replace The Timepiece's `zoomBy` seam; and its fan radius (`Metrics::radius`) readable from QML, which The Timepiece mirrors as 150 to tell whether a fan fits.
-- **tick-tock-input:** the matrix row for zoom over the bare clock (Ctrl and the wheel, a pinch, Ctrl and plus or minus with nothing open); until then The Timepiece handles the wheel and the pinch itself.
-
-- **tick-tock-pie-engine:** the anchored, hubless fan. Proposed in [tick-tock-pie-engine#3](https://github.com/Stealthx3/tick-tock-pie-engine/pull/3). It adds no menu-format change.
+- **tick-tock-pie-engine:** its fan radius (`Metrics::radius`) readable from QML, which The Timepiece mirrors as 150 to tell whether a fan fits.
 - **tick-tock-home-search:** none open. `org.ticktock.Home` `Menu()`, `Activate(path)` and `SummonAnchored` are merged (tick-tock-home-search#6), and The Timepiece uses them (decision 42).
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged.
-- **tick-tock-shell (`ci/install-deps.sh`):** WirePlumber and PipeWire for the microphone glyph, in tick-tock-shell#17. Once it lands, the 6.6 LTS build includes the glyph with no change here; to confirm in the lab.
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.
 - **tick-tock-notifications:** the recall button's count and what clicking it does. **tick-tock-windows:** the overview button.
 - **tick-tock-input:** PieInputArea is used as merged (matrix format version 2). Still wanted, for rule 4.21: home opened without a pointer brings a hidden Timepiece back, so it needs a signal saying the home pie opened without a pointer.
-- **tick-tock-shell (lab):** a render node in the lab guest (the full kernel with `vgem`, or a virtio-gpu device) and `--device /dev/dri` in `in-container.sh`. Then nested KWin composites and the e2e tests no longer need `TICKTOCK_TIMEPIECE_COMMIT_STATE`. The integration build should also start passing `TICKTOCK_PIEENGINE_QML_DIR` (or build the engine first), so this project's renderer and e2e tests run there.
+- **tick-tock-shell (lab):** a render node in the lab guest (`in-container.sh` already passes `/dev/dri/renderD128` when the guest has one; the guest's 3D is the maintainer's host change, `docs/LAB.md` there) (the full kernel with `vgem`, or a virtio-gpu device) and `--device /dev/dri` in `in-container.sh`. Then nested KWin composites and the e2e tests no longer need `TICKTOCK_TIMEPIECE_COMMIT_STATE`. The integration build should also start passing `TICKTOCK_PIEENGINE_QML_DIR` (or build the engine first), so this project's renderer and e2e tests run there.
 - **tick-tock-shell (standing rules):** the host layer now also needs libtaskmanager (plasma-workspace), KF6 Config and wayland-client. Qt's private Gui headers are optional, for the e2e tests only. `CLAUDE.md`'s "Requirements" line is the integration session's to update. CI's `with-plasma` job installs `plasma-workspace` and `wayland` for it.
