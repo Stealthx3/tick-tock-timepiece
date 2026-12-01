@@ -827,6 +827,7 @@ Item {
             // with a hub, placed by the engine's edge rule.
             ok = pie.summonJson(json, f.x, f.y, PieController.NodeChain, kind === "home", held)
         }
+        if (ok) fansOpened++
         if (!ok) {
             console.warn("Timepiece: the", kind, "pie was refused:", pie.lastError)
             openPie = ""
@@ -918,6 +919,14 @@ Item {
     /// The Timepiece at once, while a plain press still opens the pie. Meta,
     /// or Alt where KWin's own Meta-drag takes the press (the host decides).
     property int moveModifier: Qt.MetaModifier
+    /// A press held the move modifier, so its fan did not open (open point
+    /// 45: no pie flashes under a modifier drag). The clock takes the
+    /// keyboard on hover, so the press knows the modifier there. If the
+    /// press ends without a move, it was a click: this fan opens then.
+    /// { kind, from }, or null.
+    property var fanOnClick: null
+    /// Fans opened so far (tests).
+    property int fansOpened: 0
     /// The pointer moved while pressed (with the keyboard modifiers held);
     /// true while something is dragged.
     function pressMoved(p, modifiers) {
@@ -929,9 +938,9 @@ Item {
                 carrying = true
                 dragging = "bead"
             } else if (pressKind === "timepiece" && ((modifiers || 0) & moveModifier)) {
-                // The surface learns the modifiers only once it has the
-                // keyboard, which the press's pie gives it; so the modifier is
-                // read on the first move, and the pie that opened closes.
+                // Read again on the first move: over a band the surface may
+                // learn the modifier only once the press's pie gives it the
+                // keyboard; then the pie that opened closes.
                 startMove(true)
             }
         }
@@ -939,6 +948,7 @@ Item {
     }
     function startMove(fromPress) {
         if (!pressing || dragging !== "") return
+        fanOnClick = null
         closePie()
         controller.held = true // hold still while it is carried
         if (!fromPress) pressAt = dragAt // after a hold, it follows from here
@@ -952,6 +962,14 @@ Item {
         pressing = false
         dragAt = p
         const what = dragging
+        // A press with the move modifier that did not move: a click, so its
+        // fan opens as after a click (open point 45).
+        const click = fanOnClick
+        fanOnClick = null
+        if (what === "" && click) {
+            openFan(click.kind, false, click.from)
+            return true
+        }
         if (what === "timepiece") {
             const target = dropPlacement
             gliding = true
@@ -1188,7 +1206,9 @@ Item {
                         root.controller.noteActivity()
                         const r = mapToItem(root, 0, 0, width, height)
                         if (mouse.button === Qt.LeftButton) root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y))
-                        if (band.holdsStatus) {
+                        if (band.holdsStatus && mouse.button === Qt.LeftButton && (mouse.modifiers & root.moveModifier)) {
+                            root.fanOnClick = { kind: "status", from: r } // a move, or a click (open point 45)
+                        } else if (band.holdsStatus) {
                             root.openFan("status", mouse.button === Qt.LeftButton, r)
                         } else if (mouse.button === Qt.RightButton) {
                             root.openFan("tray", false, r)
@@ -1408,7 +1428,8 @@ Item {
                     }
                     if (mouse.button === Qt.LeftButton) {
                         root.pressOn("timepiece", at)
-                        root.openFan("home", true) // rule 4.2: press, drag and release chooses
+                        if (mouse.modifiers & root.moveModifier) root.fanOnClick = { kind: "home" } // a move, or a click (open point 45)
+                        else root.openFan("home", true) // rule 4.2: press, drag and release chooses
                     } else {
                         root.openFan("tray", false) // rule 4.15: right-click the clock
                     }
@@ -1424,7 +1445,7 @@ Item {
                     if (wasBead) { root.controller.openBead(); return } // a click: rule 4.18
                     if (pie.open && mouse.button === Qt.LeftButton) controls.pointerReleased(p.x, p.y)
                 }
-                onCanceled: root.pressReleased(root.dragAt)
+                onCanceled: { root.fanOnClick = null; root.pressReleased(root.dragAt) }
             }
         }
 
