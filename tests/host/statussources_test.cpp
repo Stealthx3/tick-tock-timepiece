@@ -256,6 +256,12 @@ private Q_SLOTS:
         NetworkStatus network(nullptr, QDBusConnection::sessionBus());
         QTRY_VERIFY(network.available());
         QVERIFY(network.hasWifi());
+        // Read off the GUI thread (open point 46): empty while scanning.
+        QSignalSpy networksChanged(&network, &NetworkStatus::networksChanged);
+        network.scan();
+        QVERIFY(network.scanning());
+        QVERIFY(network.networks().isEmpty());
+        QTRY_VERIFY(!network.scanning());
         const QVariantList list = network.networks();
         QCOMPARE(list.size(), 2); // one per name
         QCOMPARE(list.at(0).toMap().value(u"ssid"_s).toString(), u"Home"_s); // connected first
@@ -266,6 +272,11 @@ private Q_SLOTS:
         QCOMPARE(list.at(1).toMap().value(u"strength"_s).toInt(), 70); // the strongest of the two
         QVERIFY(!list.at(1).toMap().value(u"known"_s).toBool());
         QTRY_VERIFY(nm.standIn.calls.contains(u"RequestScan "_s + device));
+        // A new scan never shows the older list meanwhile (decision 46).
+        network.scan();
+        QVERIFY(network.networks().isEmpty());
+        QTRY_COMPARE(network.networks().size(), 2);
+        QCOMPARE(networksChanged.count(), 4);
 
         network.connectTo(u"Home"_s); // saved: its connection
         QTRY_VERIFY(nm.standIn.calls.contains(u"ActivateConnection "_s + nmPath + u"/Settings/5 "_s + ap2));

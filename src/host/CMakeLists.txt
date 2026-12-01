@@ -31,6 +31,9 @@ add_executable(tick-tock-timepiece
     homelink.cpp homelink.h
     windowslink.cpp windowslink.h dbusintrospection.h
 )
+# Its settings: a KConfigXT class over [Timepiece] in ticktockrc (decision 18).
+kconfig_target_kcfg_file(tick-tock-timepiece FILE timepiecesettings.kcfg CLASS_NAME TimepieceSettings
+    MUTATORS DEFAULT_VALUE_GETTERS INHERITS KCoreConfigSkeleton)
 qt_add_resources(tick-tock-timepiece timepiecehost_qml
     PREFIX "/qt/qml/org/ticktock/timepiecehost"
     FILES TimepieceSurface.qml)

@@ -11,6 +11,7 @@
 #pragma once
 
 #include <QDBusConnection>
+#include <QDBusMessage>
 #include <QObject>
 #include <QSet>
 #include <QStringList>
@@ -33,6 +34,13 @@ class NetworkStatus : public QObject
     Q_PROPERTY(QString vpnName READ vpnName NOTIFY changed)
     /// A Wi-Fi device exists.
     Q_PROPERTY(bool hasWifi READ hasWifi NOTIFY changed)
+    /// The Wi-Fi networks in range from the last scan(), strongest first, one
+    /// per name: maps of ssid, strength (0 to 100), secured, active, known (a
+    /// saved connection exists). Empty while a scan is on its way: an older
+    /// list is never shown (maintainer decision 46, 2026-12-01).
+    Q_PROPERTY(QVariantList networks READ networks NOTIFY networksChanged)
+    /// A scan() is on its way.
+    Q_PROPERTY(bool scanning READ scanning NOTIFY networksChanged)
 
 public:
     explicit NetworkStatus(QObject *parent = nullptr, const QDBusConnection &bus = QDBusConnection::systemBus());
@@ -66,16 +74,25 @@ public:
         return !m_wifiDevice.isEmpty();
     }
 
-    /// The Wi-Fi networks in range, strongest first, one per name: maps of
-    /// ssid, strength (0 to 100), secured, active, known (a saved
-    /// connection exists). Read when asked (the hold on Wi-Fi, decision 31);
-    /// it also asks for a new scan, for the next time.
-    Q_INVOKABLE QVariantList networks();
+    QVariantList networks() const
+    {
+        return m_networks;
+    }
+    bool scanning() const
+    {
+        return m_scanning;
+    }
+
+    /// Reads the networks in range again, off the GUI thread (open point 46):
+    /// `networks` empties and `scanning` is true until the list is in. Started
+    /// by the press on Wi-Fi (decision 31's hold). It also asks
+    /// NetworkManager for a new scan, for the next time.
+    Q_INVOKABLE void scan();
     /// Switches Wi-Fi on or off (NetworkManager's WirelessEnabled).
     Q_INVOKABLE void setWifiEnabled(bool on);
     /// Connects to the network named `ssid`: its saved connection, or a new
     /// one (NetworkManager asks for the password through the session's
-    /// secret agent).
+    /// secret agent). Looked up off the GUI thread.
     Q_INVOKABLE void connectTo(const QString &ssid);
 
 public Q_SLOTS:
@@ -83,14 +100,12 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     void changed();
+    void networksChanged();
 
 private Q_SLOTS:
     void scheduleRead();
 
 private:
-    QString savedConnectionFor(const QByteArray &ssid);
-    QString accessPointFor(const QByteArray &ssid);
-
     QDBusConnection m_bus;
     QString m_wifiDevice; ///< The first Wi-Fi device's path.
     bool m_available = false;
@@ -99,7 +114,11 @@ private:
     bool m_offline = false;
     QString m_vpnName;
     bool m_readPending = false;
+    bool m_reading = false; ///< A read is on its way (off the GUI thread).
+    bool m_readAgain = false; ///< Something changed while it was.
     QSet<QString> m_watched;
+    QVariantList m_networks;
+    bool m_scanning = false;
 };
 
 class BluetoothStatus : public QObject
@@ -149,6 +168,7 @@ private Q_SLOTS:
     void scheduleRead();
 
 private:
+    void applyObjects(const QDBusMessage &reply);
     QDBusConnection m_bus;
     bool m_available = false;
     bool m_powered = false;
@@ -156,5 +176,7 @@ private:
     QVariantList m_devices;
     QStringList m_adapters;
     bool m_readPending = false;
+    bool m_reading = false; ///< GetManagedObjects is on its way.
+    bool m_readAgain = false; ///< Something changed while it was.
     QSet<QString> m_watched;
 };
