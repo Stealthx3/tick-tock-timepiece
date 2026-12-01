@@ -685,7 +685,7 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - **Host:** `NetworkStatus::scan()` reads the list on a thread-pool worker, like the status read. `networks` is now a property, empty while `scanning` is true, so an older list is never shown (decision 46). `connectTo` does its lookups on a worker too, then sends the call without blocking.
 - **Renderer:**
   - the press on Wi-Fi starts the scan, so the list is often in by the time the hold (600 ms) opens it;
-  - if it isn't, the list opens with one dimmed "Searching…" slice (PLACEHOLDER for the spinner, see interface needs);
+  - if it isn't, the list opens with one busy item, "Searching…": the pie engine draws a spinner in place of its icon, dimmed and never chosen (tick-tock-pie-engine#32; the wording is PLACEHOLDER);
   - it fills in when the networks arrive, if it is still open.
 - **"The scan"** is NetworkManager's current list of access points. A fresh radio scan is requested at the same time (`RequestScan`), as before, and serves the next hold. Waiting for that one would take seconds each time.
 - **Tests:**
@@ -748,6 +748,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 
 Kept for the record; nothing left to do here.
 
+- tick-tock-pie-engine: busy items, `busy: true` (#32). The Wi-Fi list shows its spinner while the scan is on its way (decision 46).
 - tick-tock-pie-engine: the anchored, hubless fan (tick-tock-pie-engine#3); the remembered zoom per key and the zoom key on `summonFanJson` (#10, used since tick-tock-timepiece#33).
 - tick-tock-pie-engine: its sizes readable from QML, `PieController.metrics` (#16). The Timepiece reads `radius`, `zoomStep`, `minZoom` and `maxZoom` from it instead of mirroring them; the old numbers stay only as fallbacks for an engine from before #16.
 - tick-tock-input: matrix format 5, zoom over the bare clock (tick-tock-input#12).
@@ -804,7 +805,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
 - **tick-tock-home-search:** none open. `org.ticktock.Home` `Menu()`, `Activate(path)` and `SummonAnchored` are merged (tick-tock-home-search#6), and The Timepiece uses them (decision 42).
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
-- **tick-tock-pie-engine (new; menu format, so through tick-tock-shell):** a slice that shows a spinner while its pie's content loads, for the Wi-Fi list (decision 46). For example an item `busy: true`, drawn as a turning spinner in place of its icon, dimmed and not choosable. Until then The Timepiece shows one dimmed "Searching…" slice.
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged.
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.

@@ -297,11 +297,12 @@ Item {
         let label = ""
         if (which === "wifi" && network && network.scanning) {
             // Maintainer decision 46 (2026-12-01): while the scan is on its
-            // way, an empty list with a spinner; never the older list.
-            // PLACEHOLDER: the engine draws no spinner yet (interface needs),
-            // so one dimmed "Searching…" slice stands in for it.
+            // way, an empty list with a spinner; never the older list. A busy
+            // item (tick-tock-pie-engine#32): a spinner, dimmed, never aimed
+            // or chosen. An older engine shows it as a dimmed slice. The
+            // label "Searching…" is PLACEHOLDER wording.
             return JSON.stringify({ format: "org.ticktock.menu", version: 2, menu: { id: which, label: "Wi-Fi",
-                items: [{ id: "searching", label: "Searching…", icon: "process-working-symbolic", enabled: false,
+                items: [{ id: "searching", label: "Searching…", busy: true, enabled: false,
                           action: { type: "status.none", args: {} } }] } })
         } else if (which === "wifi" && network) {
             label = "Wi-Fi"

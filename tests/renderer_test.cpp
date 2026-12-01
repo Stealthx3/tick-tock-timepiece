@@ -803,6 +803,7 @@ private Q_SLOTS:
         QTest::mouseRelease(w, Qt::LeftButton, {}, p);
         QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Searching…"));
         QVERIFY(!slice(QStringLiteral("searching")).value(QStringLiteral("enabled"), true).toBool());
+        QVERIFY(slice(QStringLiteral("searching")).value(QStringLiteral("busy")).toBool()); // the engine's spinner
         QMetaObject::invokeMethod(network, "answerScan");
         QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Home|Cafe"));
         QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("list:wifi"));
