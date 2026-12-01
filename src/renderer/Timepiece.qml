@@ -288,6 +288,16 @@ Item {
         }
         return placeholder
     }
+    /// Open point 24: while the status pie is open, each slice's description
+    /// ("56%", the network's name) follows its source, through the engine's
+    /// setDescription (tick-tock-pie-engine#18). The same code builds the
+    /// menu, so an open slice reads as a freshly opened one would.
+    readonly property var liveStatusDescriptions: openPie === "status" && pie.open
+        ? statusSlices.map(s => [s.id, statusSliceBase(s).description || ""]) : []
+    onLiveStatusDescriptionsChanged: {
+        if (typeof pie.setDescription !== "function") return // an engine from before #18
+        for (const [id, text] of liveStatusDescriptions) pie.setDescription([id], text)
+    }
     /// The list a hold on Wi-Fi or Bluetooth opens in the status pie's place
     /// (maintainer decision 31): networks in range, or paired devices.
     /// Choosing one connects to it (a connected device: disconnects).
