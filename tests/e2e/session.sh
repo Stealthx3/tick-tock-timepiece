@@ -127,6 +127,7 @@ show)
     checkmatch chose-apps "home:apps:*" "$(prop LastActivated)"
     ;;
 statuspie)
+    window Notifications --notifications 0 # Do not disturb's source (a stand-in)
     start_app
     band=$(prop StatusBandRect); x=$(cx "$band"); y=$(cy "$band")
     info "band=$band"
@@ -146,14 +147,19 @@ statuspie)
     "$TT_FAKE" key 1 sleep 500
     check esc-closes "boolean false" "$(prop PieOpen)"
     # Live values (rule 4.13). Do not disturb is a flip slice: a click flips
-    # it, the pie stays open, and tick-tock-notifications' setting follows.
+    # it over org.ticktock.Notifications (SetDoNotDisturb), and the pie stays open.
     "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 500
     info "status values: $(prop StatusValues)"
     p=$(ask SlicePoint "string:Do not disturb")
     "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
     checkmatch dnd-on "*do-not-disturb=1.00*" "$(prop StatusValues)"
     check flip-stays-open "boolean true" "$(prop PieOpen)"
-    checkmatch dnd-saved "*DoNotDisturb=true*" "$(cat "$XDG_CONFIG_HOME/tick-tock-notificationsrc" 2>/dev/null | tr '\n' ' ')"
+    checkmatch dnd-reached-notifications "*boolean true*" "$(dbus-send --session --print-reply=literal --dest=org.ticktock.Notifications /Notifications org.freedesktop.DBus.Properties.Get string:org.ticktock.Notifications string:DoNotDisturb 2>/dev/null)"
+    check dnd-not-written-here no "$(grep -qs DoNotDisturb "$XDG_CONFIG_HOME/tick-tock-notificationsrc" "$XDG_CONFIG_HOME/ticktockrc" && echo yes || echo no)"
+    # Switched elsewhere (DoNotDisturbChanged): the flip follows.
+    dbus-send --session --type=method_call --dest=org.ticktock.Notifications /Notifications org.ticktock.Notifications.SetDoNotDisturb boolean:false
+    sleep 0.5
+    checkmatch dnd-follows "*do-not-disturb=0.00*" "$(prop StatusValues)"
     # Volume holds one of the two top slots and opens the dial in the pie's
     # place (tick-tock-controls); Esc brings the status pie back.
     # Without tick-tock-controls' desktop bindings (org.ticktock.controls.desktop

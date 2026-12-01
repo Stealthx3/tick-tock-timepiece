@@ -4,11 +4,11 @@
 #include "statusbindings.h"
 #include "statussources.h"
 
-#include <KConfigGroup>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QLoggingCategory>
 
@@ -19,6 +19,10 @@ Q_LOGGING_CATEGORY(lcStatus, "ticktock.timepiece.status")
 namespace
 {
 const QString propertiesInterface = u"org.freedesktop.DBus.Properties"_s;
+
+const QString notificationsService = u"org.ticktock.Notifications"_s;
+const QString notificationsPath = u"/Notifications"_s;
+const QString notificationsInterface = u"org.ticktock.Notifications"_s;
 
 const QString nightLightService = u"org.kde.KWin.NightLight"_s;
 const QString nightLightPath = u"/org/kde/KWin/NightLight"_s;
@@ -67,29 +71,57 @@ void SwitchBinding::setState(bool available, bool on)
 
 // ---- Do not disturb ---------------------------------------------------------
 
-DoNotDisturbBinding::DoNotDisturbBinding(QObject *parent)
+DoNotDisturbBinding::DoNotDisturbBinding(QObject *parent, const QDBusConnection &bus)
     : SwitchBinding(u"do-not-disturb"_s, u"Do not disturb"_s, parent)
-    , m_config(KSharedConfig::openConfig(u"tick-tock-notificationsrc"_s))
+    , m_bus(bus)
 {
-    m_watcher = KConfigWatcher::create(m_config);
-    connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this] {
+    auto *w = new QDBusServiceWatcher(notificationsService, m_bus, QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(w, &QDBusServiceWatcher::serviceOwnerChanged, this, [this] {
         read();
     });
+    m_bus.connect(notificationsService, notificationsPath, notificationsInterface, u"DoNotDisturbChanged"_s, this, SLOT(onChanged(bool)));
     read();
 }
 
 void DoNotDisturbBinding::read()
 {
-    m_config->reparseConfiguration();
-    setState(true, m_config->group(u"General"_s).readEntry("DoNotDisturb", false));
+    const int generation = ++m_generation;
+    QDBusMessage get = QDBusMessage::createMethodCall(notificationsService, notificationsPath, propertiesInterface, u"Get"_s);
+    get << notificationsInterface << u"DoNotDisturb"_s;
+    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(get, 2000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, generation](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        if (generation != m_generation) {
+            return; // a newer read is on its way
+        }
+        const QDBusPendingReply<QDBusVariant> reply = *c;
+        if (reply.isError()) {
+            setState(false, false); // not running: the flip is dimmed
+            return;
+        }
+        setState(true, reply.value().variant().toBool());
+    });
+}
+
+void DoNotDisturbBinding::onChanged(bool on)
+{
+    ++m_generation; // the signal is newer than any read on its way
+    setState(true, on);
 }
 
 void DoNotDisturbBinding::switchSource(bool on)
 {
-    // KConfig::Notify tells tick-tock-notifications (and other watchers) at once.
-    m_config->group(u"General"_s).writeEntry("DoNotDisturb", on, KConfig::Notify);
-    m_config->sync();
-    setState(true, on);
+    // The state follows DoNotDisturbChanged, sent once it really changed.
+    QDBusMessage set = QDBusMessage::createMethodCall(notificationsService, notificationsPath, notificationsInterface, u"SetDoNotDisturb"_s);
+    set << on;
+    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(set, 2000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, on](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        if (c->isError()) {
+            qCWarning(lcStatus) << "do-not-disturb: cannot switch" << (on ? "on:" : "off:") << c->error().message();
+            read();
+        }
+    });
 }
 
 // ---- Night light ------------------------------------------------------------
