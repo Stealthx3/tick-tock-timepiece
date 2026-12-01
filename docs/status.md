@@ -683,6 +683,46 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - The Timepiece itself is still always on the primary screen (open point 15), so `Screen` names the primary output for now.
 - Test: e2e `show` checks that `Screen` names an output and that the signal is exported.
 
+## The recall count without blocking: built, in review
+
+- **Before:** the recall button's count and its clicks went through `QDBusInterface`, whose constructor introspects the service with a blocking call. The count was then read with a blocking `Get` (D-Bus's 25 s default). A slow or hung tick-tock-notifications could freeze The Timepiece, at start too.
+- **Now:**
+  - `Waiting` is read with an async `Get` (2 s). A reply older than a `WaitingChanged` signal is dropped.
+  - `ToggleRecall` and `OpenHistory` are sent with async calls, and a failure is logged.
+- **Test:** the new e2e `recall` case uses a stand-in for org.ticktock.Notifications (`timepiece-test-window Notifications --notifications 3`). It checks:
+  - the count at start (3);
+  - that it follows `WaitingChanged` (5);
+  - that a click on the recall button reaches the service (`ToggleRecall`);
+  - that the count is 0 once the service goes.
+
+## NetworkManager and BlueZ read without blocking: built, in review
+
+- **Before:** the status sources read NetworkManager with a chain of blocking calls on every property change: its properties, each device until the Wi-Fi one, and each active connection, 500 ms each. BlueZ was read with one blocking `GetManagedObjects`. A slow or hung service froze The Timepiece for that long, at start too.
+- **Now:**
+  - NetworkManager is read on a thread-pool worker (Qt Core's `QThreadPool`, no new dependency). The snapshot is applied on the GUI thread, which also subscribes to the paths it found.
+  - BlueZ's `GetManagedObjects` is an async call.
+  - Both keep one read in flight, and read once more if something changed meanwhile.
+- **Still blocking:** the network list and `connectTo`'s lookups, both on a user's action. Moved off the GUI thread in the next section.
+- **Tests:** host `status-sources` (stand-in NetworkManager and BlueZ on a private bus) waits for the first values, as it already did.
+
+## The tray's start without blocking on kded's watcher: built, in review
+
+- With someone else's StatusNotifierWatcher (kded in a Plasma session), `TrayHost` read the items already registered with a blocking `Get` (1 s) in its constructor, which held up The Timepiece's start. It is now async. An item that registers meanwhile arrives by the watcher's signal, and `addItem()` ignores one it already has.
+- Test: new host `tray-host` (a stand-in watcher on a private bus). The items are not there when the constructor returns and arrive after it; a later item arrives once; the host registers itself.
+
+## The Wi-Fi list while NetworkManager is slow (former open point 46): built, in review
+
+- **Before:** a hold on Wi-Fi read the network list with blocking calls (saved connections, then each access point, 500 ms each), and choosing a network looked up its saved connection and access point the same way. A slow NetworkManager froze The Timepiece meanwhile.
+- **Host:** `NetworkStatus::scan()` reads the list on a thread-pool worker, like the status read. `networks` is now a property, empty while `scanning` is true, so an older list is never shown (decision 46). `connectTo` does its lookups on a worker too, then sends the call without blocking.
+- **Renderer:**
+  - the press on Wi-Fi starts the scan, so the list is often in by the time the hold (600 ms) opens it;
+  - if it isn't, the list opens with one busy item, "Searching…": the pie engine draws a spinner in place of its icon, dimmed and never chosen (tick-tock-pie-engine#32; the wording is PLACEHOLDER);
+  - it fills in when the networks arrive, if it is still open.
+- **"The scan"** is NetworkManager's current list of access points. A fresh radio scan is requested at the same time (`RequestScan`), as before, and serves the next hold. Waiting for that one would take seconds each time.
+- **Tests:**
+  - host `status-sources`: the list is empty while scanning, fills in, and a new scan empties it again;
+  - renderer `statusFlipsAndLists`: "Searching…" until the fake answers, then the networks; a scan answered before the hold opens the list full.
+
 ## Settings in ticktockrc, through KConfigXT (decision 18): built, in review
 
 - **Decision 18** (maintainer, 2026-12-01): settings are hybrid. Every repository has KConfigXT-generated classes, all writing their own group in one `~/.config/ticktockrc`. The conventions and the list of groups are tick-tock-themes' `docs/settings-conventions.md` (tick-tock-themes#24).
@@ -728,6 +768,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 - **39, the tray peek** (maintainer decision, 2026-11-30): only that tray icon appears, at its usual spot in the band, on an overlay-layer surface above the full-screen app. It fades after the attention ends. Built.
 - **32, the microphone glyph** (maintainer decision, 2026-11-30): built for release 1. It shows while any app captures audio, from PipeWire's capture streams (or WirePlumber's view of them), placed after Volume. Built.
 - **19, more than one screen** (maintainer decision, 2026-12-01): notifications follow The Timepiece's screen; The Timepiece adds a `Screen` property. Built.
+- **46, the Wi-Fi list while it loads** (maintainer decision, 2026-12-01): open an empty list with a spinner until the scan is in; don't show the last list. Built, with the pie engine's busy item (see its section).
 - **18, settings storage** (maintainer decision, 2026-12-01): hybrid; KConfigXT-generated classes, all in one `~/.config/ticktockrc`; the Timepiece's zoom keys migrate. Built (see its section).
 - **40, the tray settings' Per screen and On a schedule** (maintainer decision, 2026-11-30): build both.
   - Per screen: the screens on which the app's icon may show or peek; the default is all.
@@ -761,6 +802,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 
 Kept for the record; nothing left to do here.
 
+- tick-tock-pie-engine: busy items, `busy: true` (#32). The Wi-Fi list shows its spinner while the scan is on its way (decision 46).
 - tick-tock-pie-engine: the anchored, hubless fan (tick-tock-pie-engine#3); the remembered zoom per key and the zoom key on `summonFanJson` (#10, used since tick-tock-timepiece#33).
 - tick-tock-pie-engine: its sizes readable from QML, `PieController.metrics` (#16). The Timepiece reads `radius`, `zoomStep`, `minZoom` and `maxZoom` from it instead of mirroring them; the old numbers stay only as fallbacks for an engine from before #16.
 - tick-tock-pie-engine: `PieController.setDescription(path, text)` (#18). The status pie's slice descriptions follow their sources while it is open (former open point 24).
@@ -811,10 +853,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
 33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
 41. **Tray settings wording and window**: decided in artbook 5.13 (plate p. 98) and built. Still PLACEHOLDER: the empty state "No tray apps", and a new schedule's first range. Former placeholder wording: "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "Per screen", "On a schedule", "Screens", "Schedule", the weekday names, "to", "Remove", "Add a time", "(not running)"; also the new schedule's first range, weekdays 09:00 to 17:00. Kept apps that are not running are listed by key, since their title is not known.
 45. **The pie's moment under a Meta-drag:** the pie the press opens shows until the first move past the drag distance, because the surface learns the modifiers only after it has the keyboard. Taking the keyboard on hover, or KWin passing the modifiers with the press, would avoid it.
-46. **The Wi-Fi list while NetworkManager is slow:**
-    - A hold on Wi-Fi reads the network list with blocking calls (`NetworkStatus::networks()`, 500 ms each: saved connections, then access points), and `connectTo` looks up the saved connection and the access point the same way. A slow NetworkManager freezes The Timepiece for that long.
-    - Making it non-blocking means the list may not be ready when the hold opens it, so what shows meanwhile is a design question.
-    - Recommended default: start reading when the press on Wi-Fi begins (before the hold fires), and open the list from the last list read, marked as refreshing, if the new one is not in yet. Its rows update in place when the new list arrives.
 
 ## Interface needs
 
