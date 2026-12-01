@@ -623,7 +623,7 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - The session seam is gone (`fanZooms`, `applyZoomToFan`). Each fan opens through `summonFanJson`'s last argument, its zoom key, and `RememberedZoom` in `~/.config/ticktockrc` `[Pie][Zoom]` keeps it per device.
 - The fit check reads the fan's own zoom from `RememberedZoom.zoomFor(key)`.
 - The renderer test keeps its remembered zooms in its own config folder (`XDG_CONFIG_HOME`), and resets the fans' keys first.
-- **Results in the lab (2026-12-01)**, with tick-tock-pie-engine main (56d7c1e): see the pull request.
+- **Results in the lab (2026-12-01)**, with tick-tock-pie-engine main (56d7c1e): Plasma 6.8.3 25/25; Plasma 6.6.7 LTS 23/23; no Plasma installed 4/4.
 
 ## Next
 
