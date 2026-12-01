@@ -811,9 +811,20 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - e2e `modifierdrag`, for Meta and Alt: no fan opened during the drag (new test property `FansOpened`), and a click with the modifier opens home;
   - renderer `modifierDragMovesAtOnce`: no pie on the modifier's press, and the click case.
 
+## The status bands take the keyboard on hover (open point 45, maintainer decision): built, in review
+
+- **Decision** (maintainer, 2026-12-01, option a): the status bands take the keyboard on hover, like the clock, so a Meta-drag from a band never flashes the status pie. Keys typed while the pointer rests on a band go to The Timepiece, which the maintainer accepts.
+- **Built:**
+  - A `HoverHandler` on each band that holds a status glyph counts as "the pointer takes the keyboard" (`pointerOnStatusBand`), next to the clock.
+  - It uses the same rules as the clock: given back on leave, when a pie opens and on a focus loss.
+  - Keys there go where the clock's go (its zoom keys).
+- **Tests:**
+  - e2e `modifierdrag`, for Meta and Alt: the band holds the keyboard under the pointer, and a modifier drag from it moves The Timepiece with no fan opened;
+  - renderer `modifierDragMovesAtOnce`: the band takes and gives back the keyboard, and its modifier press opens no pie.
+- **Found in the nested KWin:** a single fake-input jump onto the surface sends only an enter, and Qt Quick updates hover on the next motion. The test arrives in two steps, as a pointer does.
+
 ## Next
 
-- Open point 45 from the status band (needs a decision: the keyboard over the bands too).
 
 ## Decision log
 
@@ -866,6 +877,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
   - "Also on the bare clock": Ctrl and the wheel, a pinch, or Ctrl and plus or minus over the clock zoom it with nothing open; tick-tock-input adds the matrix row.
   - Built (see its section), with TEMPORARY seams until those two land.
   - Updated (2026-12-01): every pie and The Timepiece remember their **own** zoom, per element and per device: the clock its own, each of its fans its own. It is an accessibility setting: kept reliably, never reset silently, followed live.
+- **45, the status bands take the keyboard on hover too** (maintainer decision, 2026-12-01): like the clock, so a Meta-drag from a band never flashes the status pie; keys typed while hovering a band go to The Timepiece. Built.
 - **The clock takes the keyboard while the pointer is over it** (maintainer decision, 2026-12-01). On Wayland a wheel carries no modifiers, so Ctrl and the wheel, and Ctrl with plus or minus, need the keyboard. It is held only while the pointer is over the clock itself, with no pie open and nothing dragged, and given back on leave, when a pie opens, and on any focus loss. Trade-off: keys typed while the pointer rests on the clock go to the clock. Related: open point 45 (the surface learns modifiers only once it has the keyboard). Built.
 
 ## Met interface needs
@@ -923,7 +935,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
     - (GUESS) an app capturing a speaker's monitor, such as a screen recorder taking desktop sound, counts as capturing audio; paused streams and level meters do not.
 33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
 41. **Tray settings wording and window**: decided in artbook 5.13 (plate p. 98) and built. Still PLACEHOLDER: the empty state "No tray apps", and a new schedule's first range. Former placeholder wording: "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "Per screen", "On a schedule", "Screens", "Schedule", the weekday names, "to", "Remove", "Add a time", "(not running)"; also the new schedule's first range, weekdays 09:00 to 17:00. Kept apps that are not running are listed by key, since their title is not known.
-45. **The pie's moment under a Meta-drag, from the status band:** on the clock it is gone (see "No pie flash under a modifier drag"). The band does not take the keyboard on hover, so a press there may not know the modifier yet: the status pie shows until the first move past the drag distance. Taking the keyboard over the bands too would close it, but keys typed while the pointer rests there would then go to the band (the same trade-off as the clock's, decided for the clock only).
 
 ## Interface needs
 

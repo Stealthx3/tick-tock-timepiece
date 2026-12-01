@@ -521,14 +521,21 @@ Item {
     /// The clock takes the keyboard while the pointer is over it (maintainer
     /// decision, 2026-12-01): a Wayland wheel carries no modifiers, so Ctrl and
     /// the wheel, and Ctrl with plus or minus, need the keyboard. Only over the
-    /// clock itself, with no pie open and nothing dragged; given back on leave,
+    /// clock itself (and the status bands, below), with no pie open and nothing dragged; given back on leave,
     /// when a pie opens, and on any focus loss (revoked until the pointer
     /// leaves and comes back). Trade-off: keys typed while the pointer rests
     /// on the clock go to the clock. See open point 45.
     readonly property bool pointerOnClock: clockArea.containsMouse && !pie.open && shown && dragging === ""
+    /// The status bands take the keyboard on hover too (open point 45,
+    /// maintainer decision 2026-12-01): a press there knows the move
+    /// modifier, so a Meta-drag never flashes the status pie. Keys typed
+    /// while the pointer rests on a band go to The Timepiece (accepted).
+    property int statusBandsHovered: 0
+    readonly property bool pointerOnStatusBand: statusBandsHovered > 0 && !pie.open && shown && dragging === ""
+    readonly property bool pointerTakesKeyboard: pointerOnClock || pointerOnStatusBand
     property bool clockKeyboardRevoked: false
-    onPointerOnClockChanged: if (!pointerOnClock) clockKeyboardRevoked = false
-    readonly property bool wantsClockKeyboard: pointerOnClock && !clockKeyboardRevoked
+    onPointerTakesKeyboardChanged: if (!pointerTakesKeyboard) clockKeyboardRevoked = false
+    readonly property bool wantsClockKeyboard: pointerTakesKeyboard && !clockKeyboardRevoked
     /// An optional safety net, off by default (0): give the keyboard back
     /// after this long without a zoom from the clock. The integration session
     /// asked for no keyboard hold by default; kept for a missed leave.
@@ -1195,6 +1202,16 @@ Item {
                 Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
                 Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
                 Behavior on opacity { NumberAnimation { duration: root.beadMs } }
+                // A status band takes the keyboard on hover, like the clock
+                // (open point 45, maintainer decision 2026-12-01), so a press
+                // there knows the move modifier. A handler, so the icons'
+                // own hover still works.
+                HoverHandler {
+                    id: bandHover
+                    enabled: band.holdsStatus && band.visible
+                    onHoveredChanged: root.statusBandsHovered += hovered ? 1 : -1
+                }
+                Component.onDestruction: if (bandHover.hovered) root.statusBandsHovered--
                 // The band itself: a status band opens the status pie on a click
                 // or a right-click (rule 4.13); a band of tray icons only opens
                 // the Tray pie on a right-click (rule 4.15).

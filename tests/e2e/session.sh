@@ -673,6 +673,28 @@ modifierdrag)
         check "$mod-click-opens-home" "boolean true" "$(prop PieOpen)"
         check "$mod-click-which-pie" home "$(prop OpenPie)"
         "$TT_FAKE" key 1 sleep 300
+        # From the status band (open point 45, maintainer decision
+        # 2026-12-01): the band takes the keyboard on hover too, so the
+        # modifier's drag moves The Timepiece and no status pie flashes.
+        band=$(prop StatusBandRect); bx=$(cx "$band"); by=$(cy "$band")
+        # From elsewhere, as a person would, arriving in two steps: Qt Quick
+        # updates hover on a motion, not on the surface's enter. A second's
+        # pause first: in the nested KWin a fake-input modifier re-creates
+        # the seat's pointer, and a leave right after it can be lost (see zoom).
+        "$TT_FAKE" sleep 1000 move 640 400 sleep 200 move "$bx" $((by - 6)) sleep 100 move "$bx" "$by" sleep 300
+        check "$mod-keyboard-over-the-band" "boolean true" "$(prop ClockKeyboard)"
+        fans=$(prop FansOpened)
+        steps=""
+        i=1
+        while [ "$i" -le 12 ]; do
+            steps="$steps move $((bx + (80 - bx) * i / 12)) $((by + (780 - by) * i / 12)) sleep 30"
+            i=$((i + 1))
+        done
+        "$TT_FAKE" keydown "$key" sleep 100 down left sleep 150 $steps sleep 200 up left sleep 100 keyup "$key" sleep 600
+        info "$mod-band-drag: default $(prop DefaultPlacement), pie $(prop PieOpen)"
+        check "$mod-band-drag-no-pie-flash" "$fans" "$(prop FansOpened)"
+        check "$mod-band-drag-moves" yes "$([ "$(prop DefaultPlacement)" != right-top ] && echo yes || echo no)"
+        check "$mod-band-drag-no-pie" "boolean false" "$(prop PieOpen)"
         stop_app
         rm -f "$XDG_CONFIG_HOME/ticktockrc"
     done
