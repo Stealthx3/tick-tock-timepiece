@@ -747,7 +747,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 - **39, the tray peek** (maintainer decision, 2026-11-30): only that tray icon appears, at its usual spot in the band, on an overlay-layer surface above the full-screen app. It fades after the attention ends. Built.
 - **32, the microphone glyph** (maintainer decision, 2026-11-30): built for release 1. It shows while any app captures audio, from PipeWire's capture streams (or WirePlumber's view of them), placed after Volume. Built.
 - **19, more than one screen** (maintainer decision, 2026-12-01): notifications follow The Timepiece's screen; The Timepiece adds a `Screen` property. Built.
-- **46, the Wi-Fi list while it loads** (maintainer decision, 2026-12-01): open an empty list with a spinner until the scan is in; don't show the last list. Built, with a placeholder for the spinner (see its section).
+- **46, the Wi-Fi list while it loads** (maintainer decision, 2026-12-01): open an empty list with a spinner until the scan is in; don't show the last list. Built, with the pie engine's busy item (see its section).
 - **40, the tray settings' Per screen and On a schedule** (maintainer decision, 2026-11-30): build both.
   - Per screen: the screens on which the app's icon may show or peek; the default is all.
   - On a schedule: one or more time ranges with weekdays during which the chosen visibility applies. Outside them it falls back to the default.
