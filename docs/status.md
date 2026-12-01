@@ -389,7 +389,7 @@ Integration decision 42, with tick-tock-home-search#6 merged.
 - **Shared process:** tick-tock-controls' `OutputVolume` also initialises WirePlumber in this process, with `WP_INIT_ALL`. GLib aborts if its log writer is set twice, so this class leaves that flag out.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 21/21, including `host.microphone`; Plasma 6.6.7 LTS: 18/18 (no libwireplumber-0.5 development files there, so the glyph is left out); no Plasma installed: 4/4.
 
-## The tray settings' Per screen and On a schedule: built, in review
+## The tray settings' Per screen and On a schedule: merged (tick-tock-timepiece#18)
 
 Decision 40. The data model is in `src/core/tray.h`; the look is a placeholder.
 
@@ -493,7 +493,7 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - Plasma 6.6.7 LTS: 21/21;
   - no Plasma installed: 4/4.
 
-## The overview button, through tick-tock-windows: built, in review
+## The overview button, through tick-tock-windows: merged (tick-tock-timepiece#23 and #27)
 
 - **The overview button (rule 4.7) opens tick-tock-windows' window overview**: `org.ticktock.Windows /Windows ShowOverview("timepiece")` (tick-tock-windows#3; rule 5.15, every way in opens the same overview).
 - **Lit while the overview is open:** an amber ring, like the recall button's, from `OverviewOpen`. `WindowsLink` reads it once when the service appears, then follows `PropertiesChanged` (tick-tock-windows#4; the 400 ms poll it replaced is gone).
@@ -505,13 +505,13 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - renderer: the button is dimmed without it, a click asks with "timepiece" and opens no pie, and it is lit while the overview is open.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4.
 
-## Renderer tests on Qt 6.8 (Debian 13): built, in review
+## Renderer tests on Qt 6.8 (Debian 13): merged (tick-tock-timepiece#24)
 
 - **The tray settings tests wait for the window's polish before each click** (`QQuickTest::qWaitForPolish`). A row rebuilt after a settings change is laid out on the next polish. On Qt 6.8.2 (the shell's Debian 13 job) the click on Saturday's dot landed where the dot was first put, and missed it. The renderer test links Qt6::QuickTest for this.
 - **Two warnings are gone:** `Connections { target: root.home }` and ControlHost's `bindings` now take `null` and `[]` when the host or a test leaves them undefined.
 - **Not reproduced on Debian in the lab:** building a Debian image ran the shared guest out of disk. Lab: Plasma 6.8.3 and Plasma 6.6.7 LTS renderer tests pass, with no warnings.
 
-## The tray schedule on Qt 6.8 (Debian 13): built, in review
+## The tray schedule on Qt 6.8 (Debian 13): merged (tick-tock-timepiece#26)
 
 - **The cause of the Debian 13 failure (Qt 6.8.2):** the tray settings window edited the schedule's ranges as the controller returned them. On Qt 6.8 that QVariantList comes as a sequence whose elements are copies, so the change to `ranges[i]` was lost: a click on a weekday dot did nothing.
   - Users on Qt 6.8 were affected as well, not only the test.
@@ -522,7 +522,7 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - Debian 13 (Qt 6.8.2), in a debian:trixie container on the Dell: renderer test 25/25, no warnings;
   - in the lab, Plasma 6.8.3 and Plasma 6.6.7 LTS: the renderer test and the tray-settings tests pass.
 
-## The core as a pill of its own: built, in review
+## The core as a pill of its own: merged (tick-tock-timepiece#28)
 
 - **The maintainer's finding on the Dell (Plasma 6.7.5): "The core of the timepiece doesn't look right. It should be a second pill."** The Timepiece drew one unbroken light pill, with the recall and overview buttons as letters on it.
 - **Now, as rules 4.6 and 4.7 and plates pp. 92 and 103 draw it:**
@@ -535,7 +535,7 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - **What the plates leave out** is in open point 13.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4.
 
-## The active theme from tick-tock-themes: built, in review
+## The active theme from tick-tock-themes: merged (tick-tock-timepiece#29)
 
 - **The pies are drawn by the active theme's look** (`PieView { look: ActiveTheme.look }`, tick-tock-themes#7). Ember's look, not the desktop's blue highlight, which the maintainer saw.
 - **The colours come from `ThemePalette`** (`id: themePalette`; not `palette`, which every Item has as a property of its own):
@@ -546,7 +546,7 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - **Lab note:** tick-tock-themes main does not configure without Qt Multimedia (reported; built here with `-DTICKTOCK_THEMES_SOUND=OFF`).
 - **Results in the lab (2026-11-30)**, with tick-tock-themes main (d5683d0): Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4. The snapshots show the pills as before and the status pie in Ember's look.
 
-## Icons on the status pie's slices: built, in review
+## Icons on the status pie's slices: merged (tick-tock-timepiece#30)
 
 - **Every status slice now has an icon (rule 1.13: icon first).** The status pie's 22.5° slices have no room for a label: tick-tock-themes#11 fits labels to their sectors and would cut them to "Vo…". The label stays, as the slice's name and the aimed text.
 - **The icons are PLACEHOLDER Breeze names**, since the plates draw no glyphs for the status pie. Some follow the state:
@@ -560,7 +560,7 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - Tray apps: `view-more-symbolic`.
 - **Tests:** the renderer test checks that every slice has an icon. Lab: renderer and e2e `statuspie` pass on Plasma 6.8.3 and 6.6.7 LTS.
 
-## The core pill: round ends and the plates' colour: built, in review
+## The core pill: round ends and the plates' colour: merged (tick-tock-timepiece#31)
 
 - **The maintainer on the Dell (2026-11-30): "The core pill is there but its not the right color and it's using pointed edges, not round."**
   - The maintainer decided: the core pill has round ends, a true pill. Built; this overrides the plates' pointed ends.
@@ -572,7 +572,7 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - The bands stay `window` (#0e1118), which matches the plates.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4. Colours sampled from the snapshot: core #1d232e, bands #0e1118, face #0e1118.
 
-## Zoom on The Timepiece, and fans that move when cut off: built, in review
+## Zoom on The Timepiece, and fans that move when cut off: merged (tick-tock-timepiece#32)
 
 - **Zoom (rule 1.15; maintainer decisions above):**
   - `zoom` (0.5 to 3.0, the engine's limits) scales every size: the clock, the bands, the core pill, the core buttons, the icons and glyphs, the ticks and the face's lines. The order along the edge and the centering stay.
@@ -621,14 +621,14 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - leaving gives the keyboard back, and typing reaches the app again.
   - The fake-input driver's scroll is continuous, which `PieInputArea` counts as a touchpad's (a touchpad zooms with a pinch), so Ctrl and the wheel are the renderer test's.
 
-## The fans' remembered zoom from the pie engine: built, in review
+## The fans' remembered zoom from the pie engine: merged (tick-tock-timepiece#33)
 
 - The session seam is gone (`fanZooms`, `applyZoomToFan`). Each fan opens through `summonFanJson`'s last argument, its zoom key, and `RememberedZoom` in `~/.config/ticktockrc` `[Pie][Zoom]` keeps it per device.
 - The fit check reads the fan's own zoom from `RememberedZoom.zoomFor(key)`.
 - The renderer test keeps its remembered zooms in its own config folder (`XDG_CONFIG_HOME`), and resets the fans' keys first.
 - **Results in the lab (2026-12-01)**, with tick-tock-pie-engine main (56d7c1e): Plasma 6.8.3 25/25; Plasma 6.6.7 LTS 23/23; no Plasma installed 4/4.
 
-## The clock's zoom under its own key: built, in review
+## The clock's zoom under its own key: merged (tick-tock-timepiece#34)
 
 Integration decision (2026-12-01): the clock's zoom moves to the pie engine's `RememberedZoom`, so the settings page finds every element's zoom in one place.
 
@@ -642,7 +642,7 @@ Integration decision (2026-12-01): the clock's zoom moves to the pie engine's `R
   - e2e `zoom`: an old `[Timepiece] Zoom=1.5` is shown at start, is in `ticktockrc` as `timepiece/clock=1.5`, and is gone from `ticktock-timepiecerc`; Ctrl and = saves under `timepiece/clock`.
 - **Results in the lab (2026-12-01):** Plasma 6.8.3 25/25; Plasma 6.6.7 LTS 23/23; no Plasma installed 4/4.
 
-## Tray apps that send only pixmaps (former open point 17): built, in review
+## Tray apps that send only pixmaps (former open point 17): merged (tick-tock-timepiece#39)
 
 Rule 4.12 shows each tray app by its icon. Apps that send their icon only as pixmaps (`IconPixmap`, no icon name; common with Electron and older toolkits) used to show their title's first letter.
 
@@ -655,7 +655,7 @@ Rule 4.12 shows each tray app by its icon. Apps that send their icon only as pix
 - **Apps that ship their own icons:** an `IconName` that is an absolute file is read from that file. A name found under the app's `IconThemePath` (laid out as an icon theme) is read from there, .svg first, then the largest .png or .xpm. Both come after the icon theme and before the pixmap. The name may not hold a path. The walk through the folder and the file size are bounded.
 - **More tests:** e2e `tray` adds an app with its own `IconThemePath` (a bare StatusNotifierItem served by `timepiece-test-trayapp --theme-path`). It ships a 16 px green and a 48 px blue icon, and shows the blue one.
 
-## A tray app's menu read without blocking (former open point 23): built, in review
+## A tray app's menu read without blocking (former open point 23): merged (tick-tock-timepiece#36)
 
 A right-click on a tray app's icon used to read its menu synchronously (AboutToShow, then GetLayout, up to 0.5 s each), with the surface frozen until a slow app answered.
 
@@ -669,13 +669,13 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - renderer `trayMenuArrivesLater` covers a late menu after the release, a held one, no menu, and a pie opened meanwhile;
   - e2e `tray`: a real app's menu.
 
-## The status pie's values change while it is open (former open point 24): built, in review
+## The status pie's values change while it is open (former open point 24): merged (tick-tock-timepiece#42)
 
 - A slice's description ("56%", the network's name, the charge) used to be read when the pie opened. Now, while the status pie is open, `liveStatusDescriptions` computes each slice's description with the same code that builds the menu (`statusSliceBase`). On every change, it sends the descriptions to the engine with `pie.setDescription([id], text)` (tick-tock-pie-engine#18).
 - With an engine from before #18, nothing changes: the values are read when the pie opens, as before.
 - Test: renderer `statusPieControls`. With the pie open, the volume goes to 0.56 and the battery to 64 %, and their slices show "56%" and "64%".
 
-## Which screen The Timepiece is on, for notifications (decision 19): built, in review
+## Which screen The Timepiece is on, for notifications (decision 19): merged (tick-tock-timepiece#49)
 
 - **Decision 19** (maintainer, 2026-12-01): notifications follow The Timepiece's screen.
 - `org.ticktock.Timepiece` has a new property, `Screen` (s): the output's name as `QScreen::name()` gives it (the Wayland output name, for example `DP-1`; `Virtual-0` in a nested KWin), or "" while unknown. A `ScreenChanged(s)` signal follows a move to another output. The rectangles stay in that screen's coordinates.
@@ -683,7 +683,7 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - The Timepiece itself is still always on the primary screen (open point 15), so `Screen` names the primary output for now.
 - Test: e2e `show` checks that `Screen` names an output and that the signal is exported.
 
-## The recall count without blocking: built, in review
+## The recall count without blocking: merged (tick-tock-timepiece#43)
 
 - **Before:** the recall button's count and its clicks went through `QDBusInterface`, whose constructor introspects the service with a blocking call. The count was then read with a blocking `Get` (D-Bus's 25 s default). A slow or hung tick-tock-notifications could freeze The Timepiece, at start too.
 - **Now:**
@@ -695,7 +695,7 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - that a click on the recall button reaches the service (`ToggleRecall`);
   - that the count is 0 once the service goes.
 
-## NetworkManager and BlueZ read without blocking: built, in review
+## NetworkManager and BlueZ read without blocking: merged (tick-tock-timepiece#44)
 
 - **Before:** the status sources read NetworkManager with a chain of blocking calls on every property change: its properties, each device until the Wi-Fi one, and each active connection, 500 ms each. BlueZ was read with one blocking `GetManagedObjects`. A slow or hung service froze The Timepiece for that long, at start too.
 - **Now:**
@@ -705,12 +705,12 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - **Still blocking:** the network list and `connectTo`'s lookups, both on a user's action. Moved off the GUI thread in the next section.
 - **Tests:** host `status-sources` (stand-in NetworkManager and BlueZ on a private bus) waits for the first values, as it already did.
 
-## The tray's start without blocking on kded's watcher: built, in review
+## The tray's start without blocking on kded's watcher: merged (tick-tock-timepiece#45)
 
 - With someone else's StatusNotifierWatcher (kded in a Plasma session), `TrayHost` read the items already registered with a blocking `Get` (1 s) in its constructor, which held up The Timepiece's start. It is now async. An item that registers meanwhile arrives by the watcher's signal, and `addItem()` ignores one it already has.
 - Test: new host `tray-host` (a stand-in watcher on a private bus). The items are not there when the constructor returns and arrive after it; a later item arrives once; the host registers itself.
 
-## The Wi-Fi list while NetworkManager is slow (former open point 46): built, in review
+## The Wi-Fi list while NetworkManager is slow (former open point 46): merged (tick-tock-timepiece#48)
 
 - **Before:** a hold on Wi-Fi read the network list with blocking calls (saved connections, then each access point, 500 ms each), and choosing a network looked up its saved connection and access point the same way. A slow NetworkManager froze The Timepiece meanwhile.
 - **Host:** `NetworkStatus::scan()` reads the list on a thread-pool worker, like the status read. `networks` is now a property, empty while `scanning` is true, so an older list is never shown (decision 46). `connectTo` does its lookups on a worker too, then sends the call without blocking.
@@ -723,7 +723,7 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - host `status-sources`: the list is empty while scanning, fills in, and a new scan empties it again;
   - renderer `statusFlipsAndLists`: "Searching…" until the fake answers, then the networks; a scan answered before the hold opens the list full.
 
-## Settings in ticktockrc, through KConfigXT (decision 18): built, in review
+## Settings in ticktockrc, through KConfigXT (decision 18): merged (tick-tock-timepiece#50)
 
 - **Decision 18** (maintainer, 2026-12-01): settings are hybrid. Every repository has KConfigXT-generated classes, all writing their own group in one `~/.config/ticktockrc`. The conventions and the list of groups are tick-tock-themes' `docs/settings-conventions.md` (tick-tock-themes#24).
 - **`[Timepiece]`:** `timepiecesettings.kcfg` generates `TimepieceSettings` (on `KCoreConfigSkeleton`, so the host still needs only KF6 ConfigCore). It holds:
@@ -744,7 +744,7 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - the older file is now `ticktock-timepiecerc.migrated`.
   The `traypie`, `peek`, `trayrules`, `modifierdrag` and `drag` cases seed and check `ticktockrc`.
 
-## Do not disturb over D-Bus (former open point 28): built, in review
+## Do not disturb over D-Bus (former open point 28): merged (tick-tock-timepiece#51)
 
 - **Before:** the status pie's Do not disturb flip read and wrote tick-tock-notifications' own setting in its file.
 - **Now:** under decision 18 a component writes only its own group of `ticktockrc`, and notifications keeps the setting in `[Notifications]`. So the flip goes through notifications' D-Bus interface (notifications#13; names agreed with that session):
@@ -757,7 +757,7 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - no settings file is written here;
   - a switch made elsewhere shows in the flip.
 
-## The controls' animation speed (tick-tock-controls#24): built, in review
+## The controls' animation speed (tick-tock-controls#24): merged (tick-tock-timepiece#53)
 
 - tick-tock-controls' `AnimationSpeed` (in `org.ticktock.controls.desktop`) reads `[Controls] ControlsSpeed` in `ticktockrc`, or `[Animation] AllEffects` when it is absent, and follows it live. Off is 0, standard 1 (today's look), slower 2.
 - The host binds it to the renderer's new `controlsMotionScale`. The `ControlLayer` in the pie's place runs at `motionScale × controlsMotionScale`, so `--motion 0` in tests still turns animation off.
@@ -765,14 +765,14 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - The Timepiece's own motion (dodge, bead, fans) still follows only `--motion`. A `[Timepiece]` speed key, after the shell settings list's "the Timepiece" effect, is a later step.
 - Test: e2e `show` starts with `[Animation] AllEffects=slower` and checks `ControlsMotionScale` (a new test property) is 2.
 
-## The renderer test with hover-opened submenus (pins round 7): built, in review
+## The renderer test with hover-opened submenus (pins round 7): merged (tick-tock-timepiece#54)
 
 - **Found** by tick-tock-shell#35 on Debian 13 (Qt 6.8): `homeMenuDrawnHere` saw "Konsole" for "Apps|Windows|Power". Qt Quick sends a hover at its last known pointer position as the scene changes. A position left over a slice by an earlier test aimed Apps, and since tick-tock-pie-engine#25 hovering opens a submenu.
 - **Fix:** the test rests the pointer on the clock (the fan's dead zone) before it clicks.
 - **Also found there:** a binding loop on `liveStatusDescriptions` (#42). Its change handler called `pie.setDescription`, which changes what the binding reads. The descriptions are now sent once the binding settles (`Qt.callLater`), and `statusPieControls` fails on any binding-loop warning.
 - Checked: Debian 13 (Qt 6.8, on the Dell, in a container), renderer 30 of 30; lab `arch-plasma`, renderer and e2e `statuspie`.
 
-## The Timepiece's own animation speed: built, in review
+## The Timepiece's own animation speed: merged (tick-tock-timepiece#55 and #58)
 
 - **`[Timepiece] TimepieceSpeed`** in `ticktockrc`: the shell settings list's "the Timepiece" effect, with tick-tock-themes' values (off, faster, fast, standard, slow, slower). Absent or empty, it follows `[Animation] AllEffects`, which is read and never written. Standard is today's look (maintainer, 2026-12-01).
 - **The host** reads both through `TimepieceSettings`, follows changes live (`KConfigWatcher`), and sets the renderer's `motionScale`: off 0, faster 0.5, fast 0.75, standard 1, slow 1.5, slower 2. `--motion` still overrides it (tests).
@@ -780,7 +780,7 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - **What it doesn't:** the pies and the controls have speeds of their own. The pies' PieView `motionScale` is no longer set: the engine's default follows `[Pie]` and `[Animation]` from tick-tock-pie-engine#36, and is 1 before it. The controls keep `AnimationSpeed`. Only `--motion` (tests) sets all three, through the renderer's `motionOverride`; -1 is never passed to an engine.
 - **Test:** e2e `show` restarts without `--motion` and checks that `AllEffects=slower` gives 2, then `TimepieceSpeed=fast` gives 0.75, while the controls stay at 2.
 
-## One pie at a time (tick-tock-pie-engine#35): checked, test added
+## One pie at a time (tick-tock-pie-engine#35): merged (tick-tock-timepiece#56 and #57)
 
 - From tick-tock-pie-engine#35, opening any pie closes every other one across the session: `closed(Dismissed)`, nothing run, and a control open in it closes too.
 - The Timepiece lets go on that signal, as on any dismiss. Everything hangs on `pie.open` and `onClosed`:
@@ -851,6 +851,9 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 
 Kept for the record; nothing left to do here.
 
+- tick-tock-themes: `[Timepiece]` in the ticktockrc group list (tick-tock-themes#28).
+- tick-tock-pie-engine: pies follow their own speed setting (#36); one pie at a time, with `org.ticktock.ActivePie` (#35).
+- tick-tock-notifications: the recall button's count and clicks (tick-tock-timepiece#4, #43). tick-tock-windows: the overview button (tick-tock-timepiece#23).
 - tick-tock-pie-engine: busy items, `busy: true` (#32). The Wi-Fi list shows its spinner while the scan is on its way (decision 46).
 - tick-tock-notifications: `DoNotDisturb`, `DoNotDisturbChanged(b)` and `SetDoNotDisturb(b)` on `org.ticktock.Notifications` (notifications#13). Do not disturb goes over D-Bus (former open point 28).
 - tick-tock-pie-engine: the anchored, hubless fan (tick-tock-pie-engine#3); the remembered zoom per key and the zoom key on `summonFanJson` (#10, used since tick-tock-timepiece#33).
@@ -906,10 +909,8 @@ Questions the design documents do not answer; each has a marked placeholder in c
 - **tick-tock-home-search:** none open. `org.ticktock.Home` `Menu()`, `Activate(path)` and `SummonAnchored` are merged (tick-tock-home-search#6), and The Timepiece uses them (decision 42).
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
-- **tick-tock-themes (settings conventions, `docs/settings-conventions.md`), in review as tick-tock-themes#28:** `[Timepiece]` in the list of groups: `Placement`, `Face`, `AlwaysShow`, `MoveModifier`, and `[Timepiece][TrayApps][<app key>]` with `Visibility`, `FullScreen`, `Screens`, `Schedule`. It was moved from `ticktock-timepiecerc` (renamed `.migrated`).
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged.
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.
-- **tick-tock-notifications:** the recall button's count and what clicking it does. **tick-tock-windows:** the overview button.
-- **tick-tock-input:** PieInputArea is used as merged (matrix format version 2). Still wanted, for rule 4.21: home opened without a pointer brings a hidden Timepiece back, so it needs a signal saying the home pie opened without a pointer.
+- **tick-tock-input:** PieInputArea is used as merged (matrix format 7 since tick-tock-input#19). Still wanted, for rule 4.21: home opened without a pointer brings a hidden Timepiece back, so it needs a signal saying the home pie opened without a pointer.
 - **tick-tock-shell (lab):** a render node in the lab guest (`in-container.sh` already passes `/dev/dri/renderD128` when the guest has one; the guest's 3D is the maintainer's host change, `docs/LAB.md` there) (the full kernel with `vgem`, or a virtio-gpu device) and `--device /dev/dri` in `in-container.sh`. Then nested KWin composites and the e2e tests no longer need `TICKTOCK_TIMEPIECE_COMMIT_STATE`. The integration build should also start passing `TICKTOCK_PIEENGINE_QML_DIR` (or build the engine first), so this project's renderer and e2e tests run there.
 - **tick-tock-shell (standing rules):** the host layer now also needs libtaskmanager (plasma-workspace), KF6 Config and wayland-client. Qt's private Gui headers are optional, for the e2e tests only. `CLAUDE.md`'s "Requirements" line is the integration session's to update. CI's `with-plasma` job installs `plasma-workspace` and `wayland` for it.
