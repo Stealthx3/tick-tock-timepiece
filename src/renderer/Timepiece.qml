@@ -295,9 +295,17 @@ Item {
     function listMenuJson(which) {
         let items = []
         let label = ""
-        if (which === "wifi" && network) {
+        if (which === "wifi" && network && network.scanning) {
+            // Maintainer decision 46 (2026-12-01): while the scan is on its
+            // way, an empty list with a spinner; never the older list.
+            // PLACEHOLDER: the engine draws no spinner yet (interface needs),
+            // so one dimmed "Searching…" slice stands in for it.
+            return JSON.stringify({ format: "org.ticktock.menu", version: 2, menu: { id: which, label: "Wi-Fi",
+                items: [{ id: "searching", label: "Searching…", icon: "process-working-symbolic", enabled: false,
+                          action: { type: "status.none", args: {} } }] } })
+        } else if (which === "wifi" && network) {
             label = "Wi-Fi"
-            items = network.networks().map((n, i) => ({ id: "n" + i, label: n.ssid,
+            items = network.networks.map((n, i) => ({ id: "n" + i, label: n.ssid,
                 description: n.active ? "Connected" : n.strength + "%" + (n.secured && !n.known ? " · password" : ""),
                 action: { type: "wifi.connect", args: { ssid: n.ssid } } }))
         } else if (which === "bluetooth" && bluetooth) {
@@ -348,6 +356,17 @@ Item {
             pie.dismiss()
             if (which === "nightlight") root.openPad("nightlight")
             else root.openFan("list:" + which, false, root.statusBandRect)
+        }
+    }
+    // The Wi-Fi list open while its scan was on its way fills in when the
+    // networks are in (decision 46).
+    Connections {
+        target: root.network
+        ignoreUnknownSignals: true
+        function onNetworksChanged() {
+            if (root.openPie !== "list:wifi" || !pie.open || root.network.scanning) return
+            pie.dismiss()
+            root.openFan("list:wifi", false, root.statusBandRect)
         }
     }
     function aimedSliceId() {
@@ -1539,6 +1558,9 @@ Item {
             root.listHoldFired = false
             const aimed = root.openPie === "status" && pie.levels.length === 1 && !controls.controlActive ? root.aimedSliceId() : ""
             if (aimed === "wifi" || aimed === "bluetooth" || aimed === "nightlight") {
+                // The networks are read from the press on, so the list is
+                // often in by the time the hold opens it (open point 46).
+                if (aimed === "wifi" && root.network) root.network.scan()
                 root.listHoldSlice = aimed
                 root.listHoldAt = Qt.point(mouse.x, mouse.y)
                 listHold.restart()

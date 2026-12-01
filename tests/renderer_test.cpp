@@ -127,8 +127,16 @@ private Q_SLOTS:
                     property bool vpn: false
                     property string vpnName: ""
                     property string lastConnect
-                    function networks() { return [{ ssid: "Home", strength: 80, secured: true, active: true, known: true },
-                                                  { ssid: "Cafe", strength: 40, secured: false, active: false, known: false }] }
+                    // scan() empties the list until answerScan() (open point 46).
+                    property var networks: []
+                    property bool scanning: false
+                    property int scans: 0
+                    function scan() { scans++; scanning = true; networks = [] }
+                    function answerScan() {
+                        scanning = false
+                        networks = [{ ssid: "Home", strength: 80, secured: true, active: true, known: true },
+                                    { ssid: "Cafe", strength: 40, secured: false, active: false, known: false }]
+                    }
                     function connectTo(ssid) { lastConnect = ssid }
                 }
                 QtObject {
@@ -782,11 +790,42 @@ private Q_SLOTS:
         QTRY_COMPARE(bs.at(2)->property("value").toDouble(), 0.0);
         pie->metaObject()->invokeMethod(pie, "dismiss");
 
-        // Holding Wi-Fi opens the networks, the connected one first.
+        // Holding Wi-Fi opens the networks, the connected one first. The
+        // press starts the scan; until it is in, the list shows only that it
+        // is searching (decision 46), then fills in.
         QTest::mouseClick(w, Qt::LeftButton, {}, band);
         p = slicePoint(pie, QStringLiteral("Wi-Fi"));
         QTest::mouseMove(w, p);
+        const int scans = network->property("scans").toInt(); // the click that flipped Wi-Fi started one too
         QTest::mousePress(w, Qt::LeftButton, {}, p);
+        QCOMPARE(network->property("scans").toInt(), scans + 1);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("list:wifi"));
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Searching…"));
+        QVERIFY(!slice(QStringLiteral("searching")).value(QStringLiteral("enabled"), true).toBool());
+        QMetaObject::invokeMethod(network, "answerScan");
+        QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Home|Cafe"));
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("list:wifi"));
+        // Held again: a new scan, and the older list is not shown meanwhile.
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        // Qt Quick drops a move to where its pointer last was: aim 2 px off.
+        p = slicePoint(pie, QStringLiteral("Wi-Fi")) + QPoint(2, 2);
+        QTest::mouseMove(w, p);
+        QTest::mousePress(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("list:wifi"));
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        QCOMPARE(network->property("scans").toInt(), scans + 2);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Searching…"));
+        QMetaObject::invokeMethod(network, "answerScan");
+        QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Home|Cafe"));
+        // A scan in before the hold fires: the list opens full at once.
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        p = slicePoint(pie, QStringLiteral("Wi-Fi")) - QPoint(2, 2);
+        QTest::mouseMove(w, p);
+        QTest::mousePress(w, Qt::LeftButton, {}, p);
+        QMetaObject::invokeMethod(network, "answerScan");
         QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("list:wifi"));
         QTest::mouseRelease(w, Qt::LeftButton, {}, p);
         QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Home|Cafe"));
