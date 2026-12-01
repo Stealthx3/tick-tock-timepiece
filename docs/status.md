@@ -527,7 +527,7 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - **The maintainer's finding on the Dell (Plasma 6.7.5): "The core of the timepiece doesn't look right. It should be a second pill."** The Timepiece drew one unbroken light pill, with the recall and overview buttons as letters on it.
 - **Now, as rules 4.6 and 4.7 and plates pp. 92 and 103 draw it:**
   - Two outer bands: dark (Ember), 24 px thick, as long as what they hold. Each has a tapered outer end, a hairline rim, and the clock's ticks along the edge that faces the screen's edge. They run on under the core to the clock, so the pills are unbroken behind the face.
-  - The core pill: raised, lighter and thicker (30 px), with pointed ends. It holds the recall and overview buttons, with the clock in its middle when centered and at its end when aligned.
+  - The core pill: raised, lighter and thicker (30 px), with round ends (see the next section; the plates drew pointed ones). It holds the recall and overview buttons, with the clock in its middle when centered and at its end when aligned.
   - Side edges: the same shapes turned a quarter, with the ticks on the screen-edge side.
   - The clock face is Ember's too: a dark face, light ticks and hands.
   - The recall and overview rings sit inside the core pill.
@@ -559,6 +559,18 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - Battery: `battery-full`, or `battery-full-charging`;
   - Tray apps: `view-more-symbolic`.
 - **Tests:** the renderer test checks that every slice has an icon. Lab: renderer and e2e `statuspie` pass on Plasma 6.8.3 and 6.6.7 LTS.
+
+## The core pill: round ends and the plates' colour: built, in review
+
+- **The maintainer on the Dell (2026-11-30): "The core pill is there but its not the right color and it's using pointed edges, not round."**
+  - The maintainer decided: the core pill has round ends, a true pill. Built; this overrides the plates' pointed ends.
+  - The bands keep the plates' tapered outer ends (maintainer, 2026-11-30: only the core is a pill).
+- **The core's colour is the plates' #1d232e** (pp. 92 and 103, sampled), a raised bluish grey over the bands.
+  - Ember has no token for it. `ThemePalette.button` (Ember's `fill`, #ffffff0b over the surface) comes to about #181b22, darker and greyer; `light` and `midlight` are greyer still.
+  - So the core takes the plates' value directly (`coreColor`, PLACEHOLDER) until tick-tock-themes has a token for a raised pill (interface needs).
+- **The clock face is the plates' surface colour too:** `themePalette.window` (Ember's `surface`, #0e1118, as the plates draw it), not `base` (Ember's `hub`, #151a23).
+- The bands stay `window` (#0e1118), which matches the plates.
+- **Results in the lab (2026-11-30):** Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4. Colours sampled from the snapshot: core #1d232e, bands #0e1118, face #0e1118.
 
 ## Next
 
@@ -602,6 +614,8 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
   - 46, the peek: a glass disc of radius 24 px (fill rgba(14,17,24,0.9), rim rgba(255,255,255,0.22)), the attention dot (radius 6 px, #FFB23F), a 280 ms fade in, and a fade out once attended. Built.
   - 32 (amber): the microphone glyph is amber while any app records. Built.
 
+- **Fans without room** (maintainer note, 2026-11-30): when The Timepiece sits on a corner or an edge without room for the full fan, the fan switches to open below the content it is summoned over, as the notifications recall does. Not built yet.
+
 ## Open points
 
 Questions the design documents do not answer; each has a marked placeholder in code (`PLACEHOLDER` or `GUESS` comments).
@@ -619,7 +633,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
 12. **Which status glyphs always show by default** (rule 4.12: "people choose"): none is named. The placeholder shows Volume so there is one status band.
 13. **Sizes and the pills' details** (PLACEHOLDERS; the plates draw the shapes but give no values):
     - Sizes: clock 44, bands 24 and the core pill 30 thick (the plates' proportions, 0.56 and 0.70 of the clock), core buttons 32 long, icons 28, band padding 6, edge margin 6, sliver line 3, the bead's faintness 0.4. The plates are not at 1:1, so the clock's real size is not given.
-    - Not given either: how sharply the core's ends are cut (about 0.22 of its thickness, as measured), the bands' outer-end curve, the ticks' spacing and lengths (every 6 px, a long one every fifth), the gap between the bands and the core, and how a dimmed overview button looks.
+    - Not given either: the bands' outer-end curve, the ticks' spacing and lengths (every 6 px, a long one every fifth), the gap between the bands and the core, and how a dimmed overview button looks.
     - The recall and overview glyphs (a speech bubble and a window grid on the plates; letters here) have no icon names.
     - Plate 3, "Clock, core and bands" (p. 87), is not among tick-tock-shell's plate images; it was matched from pp. 92 and 103.
     - Only Ember is drawn: how the pills look in other themes belongs to tick-tock-themes.
@@ -657,6 +671,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged.
+- **tick-tock-themes:** a colour token for a raised pill over the surface: The Timepiece's core pill, #1d232e on the plates. Ember's `fill` over the surface comes to #181b22. Until then the core uses the plates' value.
 - **tick-tock-shell (`ci/install-deps.sh`):** WirePlumber and PipeWire for the microphone glyph, in tick-tock-shell#17. Once it lands, the 6.6 LTS build includes the glyph with no change here; to confirm in the lab.
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.
