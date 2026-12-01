@@ -15,6 +15,7 @@
 #endif
 
 #include <QCoreApplication>
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
@@ -273,10 +274,30 @@ void TrayHost::readItem(const QString &id)
 
 QString TrayHost::menuJson(const QString &id)
 {
-    Item *i = find(id);
+    const Item *i = find(id);
+    return i ? menuDocument(*i, fetchDBusMenuLayout(i->service, i->menuPath)) : QString();
+}
+
+void TrayHost::requestMenu(const QString &id)
+{
+    const Item *i = find(id);
     if (!i) {
+        QMetaObject::invokeMethod(this, [this, id] { Q_EMIT menuReady(id, {}); }, Qt::QueuedConnection);
+        return;
+    }
+    fetchDBusMenuLayoutAsync(i->service, i->menuPath, this, [this, id](const QVariant &layout) {
+        // The item may have gone, or changed, while the menu was read.
+        const Item *now = find(id);
+        Q_EMIT menuReady(id, now ? menuDocument(*now, layout) : QString());
+    });
+}
+
+QString TrayHost::menuDocument(const Item &item, const QVariant &layout) const
+{
+    if (!layout.isValid()) {
         return {};
     }
+    const Item *i = &item;
     // PLACEHOLDER status line under the app's name in the hub (rule 4.14).
     const QString status = i->status == u"NeedsAttention"_s ? u"Needs attention"_s : i->status == u"Active"_s ? u"Active"_s : QString();
 #ifdef TICKTOCK_TIMEPIECE_HAVE_CONTEXTPIES
@@ -286,11 +307,8 @@ QString TrayHost::menuJson(const QString &id)
     // with tick-tock-context-pies' ShowTrayMenu (same file, same key). Every
     // leaf stays "tray.menu", with the DBusMenu id as its ref.
     namespace cp = ticktock::contextpies;
-    const auto node = cp::fetchDBusMenu(i->service, i->menuPath);
-    if (!node) {
-        return {};
-    }
-    cp::SourceMenu menu = cp::dbusMenuSource(*node, i->service, i->menuPath);
+    const cp::DBusMenuNode node = cp::readDBusMenuLayout(layout.value<QDBusArgument>());
+    cp::SourceMenu menu = cp::dbusMenuSource(node, i->service, i->menuPath);
     if (menu.items.empty()) {
         return {};
     }
@@ -320,7 +338,7 @@ QString TrayHost::menuJson(const QString &id)
     }
     return QString::fromStdString(document);
 #else
-    return fetchDBusMenuDocument(i->service, i->menuPath, i->id, i->title, status);
+    return dbusMenuDocument(readDBusMenuLayout(layout.value<QDBusArgument>()), i->id, i->title, status);
 #endif
 }
 
