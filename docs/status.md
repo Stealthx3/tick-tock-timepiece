@@ -708,6 +708,11 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   Both happen on a user's action, not in the background. To move later.
 - **Tests:** host `status-sources` (stand-in NetworkManager and BlueZ on a private bus) waits for the first values, as it already did.
 
+## The tray's start without blocking on kded's watcher: built, in review
+
+- With someone else's StatusNotifierWatcher (kded in a Plasma session), `TrayHost` read the items already registered with a blocking `Get` (1 s) in its constructor, which held up The Timepiece's start. It is now async. An item that registers meanwhile arrives by the watcher's signal, and `addItem()` ignores one it already has.
+- Test: new host `tray-host` (a stand-in watcher on a private bus). The items are not there when the constructor returns and arrive after it; a later item arrives once; the host registers itself.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
