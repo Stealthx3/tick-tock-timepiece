@@ -23,7 +23,10 @@
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
+#include <QDirIterator>
+#include <QFileInfo>
 #include <QIcon>
+#include <QImageReader>
 
 using namespace Qt::StringLiterals;
 
@@ -71,6 +74,59 @@ QImage largestPixmap(const QVariant &value)
     }
     arg.endArray();
     return best;
+}
+
+/// An icon the app ships itself: `name` as an absolute file, or a file
+/// named `name` (.svg first, then the largest .png or .xpm) under its
+/// IconThemePath, laid out as an icon theme. A null image otherwise.
+QImage appIcon(const QString &themePath, const QString &name)
+{
+    constexpr qint64 maxBytes = 4 * 1024 * 1024;
+    constexpr int maxEntries = 4000; // a bound on the walk through the app's folder
+    const QSize svgSize(64, 64);
+    const auto load = [&](const QString &file) {
+        const QFileInfo info(file);
+        if (!info.isFile() || info.size() > maxBytes) {
+            return QImage();
+        }
+        QImageReader reader(file);
+        if (file.endsWith(u".svg"_s) || file.endsWith(u".svgz"_s)) {
+            reader.setScaledSize(svgSize);
+        }
+        const QSize size = reader.size();
+        if (size.isValid() && (size.width() > 1024 || size.height() > 1024)) {
+            reader.setScaledSize(size.scaled(1024, 1024, Qt::KeepAspectRatio));
+        }
+        return reader.read();
+    };
+    if (name.isEmpty()) {
+        return {};
+    }
+    if (QFileInfo(name).isAbsolute()) {
+        return load(name);
+    }
+    // A name, not a path: nothing outside the app's folder.
+    if (themePath.isEmpty() || name.contains(u'/') || name.startsWith(u'.')) {
+        return {};
+    }
+    QString svg;
+    QString best;
+    QSize bestSize;
+    QDirIterator it(themePath, {name + u".svg"_s, name + u".svgz"_s, name + u".png"_s, name + u".xpm"_s}, QDir::Files, QDirIterator::Subdirectories);
+    for (int n = 0; it.hasNext() && n < maxEntries; ++n) {
+        const QString file = it.next();
+        if (file.endsWith(u".svg"_s) || file.endsWith(u".svgz"_s)) {
+            svg = file;
+            break;
+        }
+        const QSize size = QImageReader(file).size();
+        if (best.isEmpty() || size.width() * size.height() > bestSize.width() * bestSize.height()) {
+            best = file;
+            bestSize = size;
+        }
+    }
+    QImage image = svg.isEmpty() ? QImage() : load(svg);
+    return image.isNull() && !best.isEmpty() ? load(best) : image;
 }
 
 const QString watcherService = u"org.kde.StatusNotifierWatcher"_s;
@@ -329,28 +385,32 @@ void TrayHost::readItem(const QString &id)
         }
         i->status = p.value(u"Status"_s).toString();
         i->category = p.value(u"Category"_s).toString();
-        // The icon theme's icon by name, else the app's own pixmap (open
+        // The icon theme's icon by name, else the app's own icon (an
+        // absolute file, or one in its IconThemePath), else its pixmap (open
         // point 17, formerly the title's first letter), else the name as it
         // is. Asking for attention, the attention icon first.
         const bool attention = i->status == u"NeedsAttention"_s;
         const QString name = p.value(u"IconName"_s).toString();
         const QString attentionName = attention ? p.value(u"AttentionIconName"_s).toString() : QString();
-        const QImage attentionPixmap = attention ? largestPixmap(p.value(u"AttentionIconPixmap"_s)) : QImage();
+        const QString themePath = p.value(u"IconThemePath"_s).toString();
         const auto themed = [](const QString &n) {
-            return !n.isEmpty() && QIcon::hasThemeIcon(n);
+            return !n.isEmpty() && QIcon::hasThemeIcon(n) && !QFileInfo(n).isAbsolute();
         };
         i->pixmap = QImage();
-        if (themed(attentionName)) {
-            i->icon = attentionName;
-        } else if (!attentionPixmap.isNull()) {
-            i->pixmap = attentionPixmap;
-        } else if (themed(name)) {
-            i->icon = name;
-        } else {
-            i->pixmap = largestPixmap(p.value(u"IconPixmap"_s));
-            if (i->pixmap.isNull()) {
-                i->icon = attentionName.isEmpty() ? name : attentionName;
+        i->icon.clear();
+        const auto pick = [&](const QString &iconName, const QVariant &pixmaps) {
+            if (themed(iconName)) {
+                i->icon = iconName;
+                return true;
             }
+            i->pixmap = appIcon(themePath, iconName);
+            if (i->pixmap.isNull()) {
+                i->pixmap = largestPixmap(pixmaps);
+            }
+            return !i->pixmap.isNull();
+        };
+        if (!(attention && pick(attentionName, p.value(u"AttentionIconPixmap"_s))) && !pick(name, p.value(u"IconPixmap"_s))) {
+            i->icon = attentionName.isEmpty() ? name : attentionName;
         }
         if (!i->pixmap.isNull()) {
             // A new name each time, so the image is read again.

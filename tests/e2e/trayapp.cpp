@@ -1,19 +1,92 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// timepiece-test-trayapp <log file> [--pixmap]: a tray app for the end-to-end tests, made
+// timepiece-test-trayapp <log file> [--pixmap | --theme-path DIR]: a tray app for the end-to-end tests, made
 // the way real KDE apps make one (KStatusNotifierItem). It asks for attention,
 // so it shows in a band by default (rule 4.12), and its menu has Open, a
 // checkable Mute and the standard Quit. It logs "activated" and "open".
 // With --pixmap it is "Pixmap tray" and sends its icon only as a pixmap
-// (IconPixmap, no icon name), red, as some apps do.
+// (IconPixmap, no icon name), red, as some apps do. With --theme-path DIR
+// it is "Own icon tray" and ships its icon itself: a blue 48 px and a green
+// 16 px PNG in an icon theme under DIR, named in IconName, with DIR as its
+// IconThemePath. KStatusNotifierItem cannot set IconThemePath, so in that
+// mode it serves a bare org.kde.StatusNotifierItem itself.
 
 #include <QApplication>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDir>
+#include <QImage>
 #include <QFile>
 #include <QMenu>
 #include <QPixmap>
 
 #include <KStatusNotifierItem>
+
+namespace
+{
+class OwnIconItem : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.StatusNotifierItem")
+    Q_PROPERTY(QString Category READ category)
+    Q_PROPERTY(QString Id READ id)
+    Q_PROPERTY(QString Title READ title)
+    Q_PROPERTY(QString Status READ status)
+    Q_PROPERTY(QString IconName READ iconName)
+    Q_PROPERTY(QString IconThemePath READ iconThemePath)
+    Q_PROPERTY(bool ItemIsMenu READ itemIsMenu)
+public:
+    explicit OwnIconItem(const QString &themePath)
+        : m_themePath(themePath)
+    {
+    }
+    QString category() const
+    {
+        return QStringLiteral("ApplicationStatus");
+    }
+    QString id() const
+    {
+        return QStringLiteral("ticktock-test-tray-own-icon");
+    }
+    QString title() const
+    {
+        return QStringLiteral("Own icon tray");
+    }
+    QString status() const
+    {
+        return QStringLiteral("NeedsAttention");
+    }
+    QString iconName() const
+    {
+        return QStringLiteral("ticktock-test-own-icon");
+    }
+    QString iconThemePath() const
+    {
+        return m_themePath;
+    }
+    bool itemIsMenu() const
+    {
+        return false;
+    }
+public Q_SLOTS:
+    void Activate(int, int)
+    {
+    }
+
+private:
+    QString m_themePath;
+};
+
+void writeIcon(const QString &dir, int size, Qt::GlobalColor colour)
+{
+    const QString folder = QStringLiteral("%1/hicolor/%2x%2/apps").arg(dir).arg(size);
+    QDir().mkpath(folder);
+    QImage image(size, size, QImage::Format_ARGB32);
+    image.fill(colour);
+    image.save(folder + QStringLiteral("/ticktock-test-own-icon.png"));
+}
+}
 
 int main(int argc, char **argv)
 {
@@ -28,6 +101,20 @@ int main(int argc, char **argv)
             f.write(line + '\n');
         }
     };
+    if (argc > 3 && qstrcmp(argv[2], "--theme-path") == 0) {
+        const QString dir = QString::fromLocal8Bit(argv[3]);
+        writeIcon(dir, 16, Qt::green);
+        writeIcon(dir, 48, Qt::blue);
+        OwnIconItem item(dir);
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        bus.registerObject(QStringLiteral("/StatusNotifierItem"), &item, QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSlots);
+        QDBusMessage reg = QDBusMessage::createMethodCall(QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("/StatusNotifierWatcher"),
+                                                          QStringLiteral("org.kde.StatusNotifierWatcher"), QStringLiteral("RegisterStatusNotifierItem"));
+        reg << bus.baseService();
+        bus.call(reg);
+        log("ready");
+        return app.exec();
+    }
     const bool pixmapOnly = argc > 2 && qstrcmp(argv[2], "--pixmap") == 0;
     KStatusNotifierItem item(pixmapOnly ? QStringLiteral("ticktock-test-tray-pixmap") : QStringLiteral("ticktock-test-tray"));
     item.setTitle(pixmapOnly ? QStringLiteral("Pixmap tray") : QStringLiteral("Test tray"));
@@ -56,3 +143,5 @@ int main(int argc, char **argv)
     log("ready");
     return app.exec();
 }
+
+#include "trayapp.moc"

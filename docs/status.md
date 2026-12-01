@@ -635,7 +635,8 @@ Rule 4.12 shows each tray app by its icon. Apps that send their icon only as pix
 - **Tests:**
   - e2e `tray`: a second test app sends only a red pixmap (`timepiece-test-trayapp --pixmap`), and it shows in a band with that pixmap;
   - the new test hook `TrayIcon(id)` reports the pixmap's size and centre colour.
-- **Not covered:** `IconThemePath` (an app's own icon folder) is still not read.
+- **Apps that ship their own icons:** an `IconName` that is an absolute file is read from that file. A name found under the app's `IconThemePath` (laid out as an icon theme) is read from there, .svg first, then the largest .png or .xpm. Both come after the icon theme and before the pixmap. The name may not hold a path. The walk through the folder and the file size are bounded.
+- **More tests:** e2e `tray` adds an app with its own `IconThemePath` (a bare StatusNotifierItem served by `timepiece-test-trayapp --theme-path`). It ships a 16 px green and a 48 px blue icon, and shows the blue one.
 
 ## Next
 

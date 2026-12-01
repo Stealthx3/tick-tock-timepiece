@@ -396,6 +396,20 @@ tray)
     wait "$pixapp" 2>/dev/null
     i=0
     while [ "$i" -lt 50 ] && [ -n "$(ask TrayItemId "string:Pixmap tray")" ]; do sleep 0.1; i=$((i + 1)); done
+    # An app that ships its icon in its own folder (IconThemePath, or an
+    # absolute file): that icon, the largest size of it.
+    "$TT_TRAYAPP" "$h/trayapp-own.log" --theme-path "$h/own-icons" >"$h/trayapp-own-out.log" 2>&1 &
+    ownapp=$!
+    i=0
+    while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Own icon tray")" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    oid=$(ask TrayItemId "string:Own icon tray")
+    info "own icon tray icon: $(ask TrayIcon "string:$oid")"
+    checkmatch shows-its-own-icon "tray-pixmap/* 48x48 #0000ff" "$(ask TrayIcon "string:$oid")"
+    kill "$ownapp" 2>/dev/null
+    wait "$ownapp" 2>/dev/null
+    i=0
+    while [ "$i" -lt 50 ] && [ -n "$(ask TrayItemId "string:Own icon tray")" ]; do sleep 0.1; i=$((i + 1)); done
     icon=$(ask IconRect "string:$id")
     # Rule 4.14: a right-click opens the app's own menu as a fan from the icon, its hub naming the app.
     "$TT_FAKE" move "$(cx "$icon")" "$(cy "$icon")" sleep 150 click right sleep 600
