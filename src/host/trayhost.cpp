@@ -25,6 +25,7 @@
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QDirIterator>
+#include <QLoggingCategory>
 #include <QFileInfo>
 #include <QIcon>
 #include <QImageReader>
@@ -224,10 +225,31 @@ void StatusNotifierWatcherAdaptor::RegisterStatusNotifierHost(const QString &ser
 
 // ---- The host ---------------------------------------------------------------
 
+Q_LOGGING_CATEGORY(lcTray, "ticktock.timepiece.tray")
+
+ActivePieWatch::ActivePieWatch(const QDBusConnection &bus, QObject *parent)
+    : QObject(parent)
+    , m_own(bus.baseService())
+{
+    const QString name = u"org.ticktock.ActivePie"_s;
+    auto *w = new QDBusServiceWatcher(name, bus, QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(w, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString &, const QString &, const QString &owner) {
+        ownerIs(owner);
+    });
+}
+
+void ActivePieWatch::ownerIs(const QString &owner)
+{
+    if (!owner.isEmpty() && owner != m_own) {
+        ++m_opened;
+    }
+}
+
 TrayHost::TrayHost(QObject *parent)
     : QObject(parent)
 {
     s_host = this;
+    m_activePie = new ActivePieWatch(QDBusConnection::sessionBus(), this);
     QDBusConnection bus = QDBusConnection::sessionBus();
     const bool someoneWatches = bus.interface() && bus.interface()->isServiceRegistered(watcherService).value();
     if (!someoneWatches) {
@@ -443,7 +465,15 @@ void TrayHost::requestMenu(const QString &id)
         QMetaObject::invokeMethod(this, [this, id] { Q_EMIT menuReady(id, {}); }, Qt::QueuedConnection);
         return;
     }
-    fetchDBusMenuLayoutAsync(i->service, i->menuPath, this, [this, id](const QVariant &layout) {
+    const int mark = m_activePie->mark();
+    fetchDBusMenuLayoutAsync(i->service, i->menuPath, this, [this, id, mark](const QVariant &layout) {
+        // Another program's pie opened meanwhile: the person moved on, and
+        // opening this one would close theirs (one pie at a time).
+        if (m_activePie->otherOpenedSince(mark)) {
+            qCInfo(lcTray) << "tray: another pie opened while" << id << "'s menu was read; not opening it";
+            Q_EMIT menuReady(id, QString());
+            return;
+        }
         // The item may have gone, or changed, while the menu was read.
         const Item *now = find(id);
         Q_EMIT menuReady(id, now ? menuDocument(*now, layout) : QString());
