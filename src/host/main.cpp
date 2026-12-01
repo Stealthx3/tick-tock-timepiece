@@ -38,8 +38,8 @@
 #include <QCommandLineParser>
 #include <QDBusConnection>
 #include <QDBusError>
-#include <QDBusInterface>
-#include <QDBusReply>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
 #include <QGuiApplication>
 #include <QIcon>
@@ -238,6 +238,11 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString Reason READ reason)
     Q_PROPERTY(bool Revealed READ revealed)
     Q_PROPERTY(QString Footprint READ footprint)
+    /// The output The Timepiece is on, as QScreen::name() gives it (the
+    /// Wayland output's name, e.g. "DP-1"); "" while unknown. Its rectangles
+    /// are in that screen's coordinates. tick-tock-notifications puts its
+    /// surface on the same output (maintainer decision 19, 2026-12-01).
+    Q_PROPERTY(QString Screen READ screenName)
     Q_PROPERTY(QString ClockRect READ clockRect)
     Q_PROPERTY(QString StatusBandRect READ statusBandRect)
     Q_PROPERTY(QString RecallRect READ recallRect)
@@ -329,6 +334,9 @@ public:
         m_keys->target = [this]() -> QObject * {
             return m_root->findChild<QQuickItem *>(pieOpen() ? u"pieInput"_s : u"clockZoomInput"_s);
         };
+        connect(m_window, &QWindow::screenChanged, this, [this] {
+            Q_EMIT ScreenChanged(screenName());
+        });
         connect(m_root, SIGNAL(trayActivated(QString)), this, SLOT(onTrayActivated(QString)));
         // Keep what people chose (rule 4.15).
         connect(m_root, SIGNAL(faceChanged()), this, SLOT(saveSettings()));
@@ -363,7 +371,7 @@ public:
         connect(m_root, SIGNAL(recallMenuRequested()), this, SLOT(onRecallMenu()));
         // The recall button's count, from tick-tock-notifications.
         auto bus = QDBusConnection::sessionBus();
-        bus.connect(QString(), u"/Notifications"_s, u"org.ticktock.Notifications"_s, u"WaitingChanged"_s, this, SLOT(setRecallCount(int)));
+        bus.connect(QString(), u"/Notifications"_s, u"org.ticktock.Notifications"_s, u"WaitingChanged"_s, this, SLOT(onWaitingChanged(int)));
         m_notifications = new QDBusServiceWatcher(u"org.ticktock.Notifications"_s, bus,
                                                   QDBusServiceWatcher::WatchForRegistration | QDBusServiceWatcher::WatchForUnregistration, this);
         connect(m_notifications, &QDBusServiceWatcher::serviceRegistered, this, &TimepieceHost::readRecallCount);
@@ -390,6 +398,10 @@ public:
     bool revealed() const
     {
         return m_controller->property("revealed").toBool();
+    }
+    QString screenName() const
+    {
+        return m_window->screen() ? m_window->screen()->name() : QString();
     }
     QString footprint() const
     {
@@ -754,11 +766,28 @@ private Q_SLOTS:
     {
         m_root->setProperty("recallCount", count);
     }
+    void onWaitingChanged(int count)
+    {
+        ++m_recallGeneration; // newer than any Get still on its way
+        setRecallCount(count);
+    }
+    /// Reads Waiting without blocking: tick-tock-notifications may be slow or
+    /// hung, and The Timepiece must not wait on it (also at start). A reply
+    /// older than a WaitingChanged signal is dropped.
     void readRecallCount()
     {
-        QDBusInterface n(u"org.ticktock.Notifications"_s, u"/Notifications"_s, u"org.freedesktop.DBus.Properties"_s);
-        QDBusReply<QDBusVariant> waiting = n.call(u"Get"_s, u"org.ticktock.Notifications"_s, u"Waiting"_s);
-        setRecallCount(waiting.isValid() ? waiting.value().variant().toInt() : 0);
+        QDBusMessage get = QDBusMessage::createMethodCall(u"org.ticktock.Notifications"_s, u"/Notifications"_s, u"org.freedesktop.DBus.Properties"_s, u"Get"_s);
+        get << u"org.ticktock.Notifications"_s << u"Waiting"_s;
+        const quint64 generation = ++m_recallGeneration;
+        auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(get, 2000), this);
+        connect(w, &QDBusPendingCallWatcher::finished, this, [this, generation](QDBusPendingCallWatcher *call) {
+            call->deleteLater();
+            if (generation != m_recallGeneration) {
+                return;
+            }
+            const QDBusPendingReply<QDBusVariant> reply = *call;
+            setRecallCount(reply.isError() ? 0 : reply.value().variant().toInt());
+        });
     }
     void onRecallClicked()
     {
@@ -880,6 +909,11 @@ private Q_SLOTS:
         tray.sync();
     }
 
+Q_SIGNALS:
+    /// Screen changed: The Timepiece moved to another output.
+    void ScreenChanged(const QString &screen);
+
+private Q_SLOTS:
     void onActivated(const QString &pie, const QVariant &path, const QString &actionType, const QVariant &args)
     {
         // PLACEHOLDER: logged, not run.
@@ -902,15 +936,19 @@ private:
 
     void callNotifications(const QString &method)
     {
-        // Not waiting for the answer: tick-tock-notifications may not run.
-        QDBusInterface n(u"org.ticktock.Notifications"_s, u"/Notifications"_s, u"org.ticktock.Notifications"_s);
-        if (n.isValid()) {
-            n.asyncCall(method);
-        } else {
-            qCInfo(lcTimepiece) << "recall: tick-tock-notifications is not running";
-        }
+        // Not waiting for the answer: tick-tock-notifications may not run,
+        // and a QDBusInterface would block on introspecting it.
+        const QDBusMessage call = QDBusMessage::createMethodCall(u"org.ticktock.Notifications"_s, u"/Notifications"_s, u"org.ticktock.Notifications"_s, method);
+        auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+        connect(w, &QDBusPendingCallWatcher::finished, this, [method](QDBusPendingCallWatcher *pending) {
+            pending->deleteLater();
+            if (pending->isError()) {
+                qCInfo(lcTimepiece) << "recall:" << method << "not answered by tick-tock-notifications:" << pending->error().name();
+            }
+        });
     }
     QString m_lastTrayActivated;
+    quint64 m_recallGeneration = 0;
 };
 
 int main(int argc, char **argv)
@@ -1073,7 +1111,7 @@ int main(int argc, char **argv)
     TimepieceHost host(window, &media, &watcher, &tray);
 
     auto bus = QDBusConnection::sessionBus();
-    if (!bus.registerObject(u"/Timepiece"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties)
+    if (!bus.registerObject(u"/Timepiece"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals)
         || !bus.registerService(u"org.ticktock.Timepiece"_s)) {
         qWarning("tick-tock-timepiece: cannot register on the session bus: %s", qPrintable(bus.lastError().message()));
     }
