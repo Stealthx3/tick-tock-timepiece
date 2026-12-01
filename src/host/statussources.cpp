@@ -10,7 +10,10 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
+#include <QCoreApplication>
 #include <QLoggingCategory>
+#include <QPointer>
+#include <QThreadPool>
 #include <QTimer>
 
 #include <algorithm>
@@ -84,6 +87,51 @@ QDBusMessage callBlocking(const QDBusConnection &bus, const QString &service, co
     return bus.call(call, QDBus::Block, 500);
 }
 
+/// What NetworkStatus shows, as read from NetworkManager.
+struct NetworkSnapshot {
+    bool ok = false;
+    bool wifiEnabled = false;
+    bool offline = false;
+    QString wifiName;
+    QString vpnName;
+    QString wifiDevice;
+    QStringList watch; ///< Paths to re-read on (NetworkManager, its active connections).
+};
+
+/// Reads NetworkManager with blocking calls (500 ms each): run off the GUI
+/// thread, so a slow or hung NetworkManager never freezes The Timepiece.
+NetworkSnapshot readNetwork(const QDBusConnection &bus)
+{
+    NetworkSnapshot s;
+    const QVariantMap nm = getAll(bus, nmService, nmPath, nmService, &s.ok);
+    if (!s.ok) {
+        return s;
+    }
+    s.watch << nmPath;
+    s.wifiEnabled = nm.value(u"WirelessEnabled"_s).toBool() && nm.value(u"WirelessHardwareEnabled"_s, true).toBool();
+    s.offline = nm.value(u"State"_s).toUInt() < nmConnectedLocal;
+    // The first Wi-Fi device, for the network list and connecting.
+    for (const QDBusObjectPath &d : paths(nm.value(u"Devices"_s))) {
+        if (getAll(bus, nmService, d.path(), nmDeviceInterface).value(u"DeviceType"_s).toUInt() == nmDeviceTypeWifi) {
+            s.wifiDevice = d.path();
+            break;
+        }
+    }
+    for (const QDBusObjectPath &p : paths(nm.value(u"ActiveConnections"_s))) {
+        s.watch << p.path();
+        const QVariantMap c = getAll(bus, nmService, p.path(), nmActiveInterface);
+        const QString type = c.value(u"Type"_s).toString();
+        const QString id = c.value(u"Id"_s).toString();
+        if (type == u"802-11-wireless"_s && s.wifiName.isEmpty()) {
+            s.wifiName = id;
+        }
+        if ((c.value(u"Vpn"_s).toBool() || type == u"vpn"_s || type == u"wireguard"_s) && s.vpnName.isEmpty()) {
+            s.vpnName = id.isEmpty() ? u"VPN"_s : id;
+        }
+    }
+    return s;
+}
+
 // Re-read on any property change of `path`, once per path.
 void watch(QDBusConnection &bus, QSet<QString> &watched, const QString &service, const QString &path, QObject *receiver)
 {
@@ -109,7 +157,7 @@ NetworkStatus::NetworkStatus(QObject *parent, const QDBusConnection &bus)
     });
     // Older NetworkManager signals its state on its own interface too.
     m_bus.connect(nmService, nmPath, nmService, u"StateChanged"_s, this, SLOT(scheduleRead()));
-    read();
+    read(); // off the GUI thread: the first values arrive a moment later
 }
 
 void NetworkStatus::scheduleRead()
@@ -123,51 +171,53 @@ void NetworkStatus::scheduleRead()
 void NetworkStatus::read()
 {
     m_readPending = false;
-    bool ok = false;
-    const QVariantMap nm = getAll(m_bus, nmService, nmPath, nmService, &ok);
-    bool wifiEnabled = false;
-    bool offline = false;
-    QString wifiName;
-    QString vpnName;
-    if (ok) {
-        watch(m_bus, m_watched, nmService, nmPath, this);
-        wifiEnabled = nm.value(u"WirelessEnabled"_s).toBool() && nm.value(u"WirelessHardwareEnabled"_s, true).toBool();
-        offline = nm.value(u"State"_s).toUInt() < nmConnectedLocal;
-        // The first Wi-Fi device, for the network list and connecting.
-        QString wifiDevice;
-        for (const QDBusObjectPath &d : paths(nm.value(u"Devices"_s))) {
-            if (getAll(m_bus, nmService, d.path(), nmDeviceInterface).value(u"DeviceType"_s).toUInt() == nmDeviceTypeWifi) {
-                wifiDevice = d.path();
-                break;
-            }
-        }
-        if (wifiDevice != m_wifiDevice) {
-            m_wifiDevice = wifiDevice;
-            Q_EMIT changed();
-        }
-        for (const QDBusObjectPath &p : paths(nm.value(u"ActiveConnections"_s))) {
-            watch(m_bus, m_watched, nmService, p.path(), this);
-            const QVariantMap c = getAll(m_bus, nmService, p.path(), nmActiveInterface);
-            const QString type = c.value(u"Type"_s).toString();
-            const QString id = c.value(u"Id"_s).toString();
-            if (type == u"802-11-wireless"_s && wifiName.isEmpty()) {
-                wifiName = id;
-            }
-            if ((c.value(u"Vpn"_s).toBool() || type == u"vpn"_s || type == u"wireguard"_s) && vpnName.isEmpty()) {
-                vpnName = id.isEmpty() ? u"VPN"_s : id;
-            }
-        }
-    }
-    if (ok == m_available && wifiEnabled == m_wifiEnabled && offline == m_offline && wifiName == m_wifiName && vpnName == m_vpnName) {
+    if (m_reading) {
+        m_readAgain = true;
         return;
     }
-    m_available = ok;
-    m_wifiEnabled = wifiEnabled;
-    m_offline = ok && offline;
-    m_wifiName = wifiName;
-    m_vpnName = vpnName;
-    qCInfo(lcSources) << "network: available" << m_available << "wifi" << m_wifiEnabled << m_wifiName << "offline" << m_offline << "vpn" << m_vpnName;
-    Q_EMIT changed();
+    m_reading = true;
+    const QPointer<NetworkStatus> self(this);
+    const QDBusConnection bus = m_bus;
+    QThreadPool::globalInstance()->start([self, bus] {
+        const NetworkSnapshot s = readNetwork(bus);
+        // Back on the GUI thread; `self` is only looked at there.
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [self, s] {
+                if (!self) {
+                    return;
+                }
+                NetworkStatus *n = self.data();
+                n->m_reading = false;
+                for (const QString &path : s.watch) {
+                    watch(n->m_bus, n->m_watched, nmService, path, n);
+                }
+                bool changed = false;
+                if (s.wifiDevice != n->m_wifiDevice) {
+                    n->m_wifiDevice = s.wifiDevice;
+                    changed = true;
+                }
+                if (s.ok != n->m_available || s.wifiEnabled != n->m_wifiEnabled || (s.ok && s.offline) != n->m_offline || s.wifiName != n->m_wifiName
+                    || s.vpnName != n->m_vpnName) {
+                    n->m_available = s.ok;
+                    n->m_wifiEnabled = s.wifiEnabled;
+                    n->m_offline = s.ok && s.offline;
+                    n->m_wifiName = s.wifiName;
+                    n->m_vpnName = s.vpnName;
+                    qCInfo(lcSources) << "network: available" << n->m_available << "wifi" << n->m_wifiEnabled << n->m_wifiName << "offline" << n->m_offline
+                                      << "vpn" << n->m_vpnName;
+                    changed = true;
+                }
+                if (changed) {
+                    Q_EMIT n->changed();
+                }
+                if (n->m_readAgain) {
+                    n->m_readAgain = false;
+                    n->scheduleRead();
+                }
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 QVariantList NetworkStatus::networks()
@@ -335,8 +385,27 @@ void BluetoothStatus::scheduleRead()
 void BluetoothStatus::read()
 {
     m_readPending = false;
+    if (m_reading) {
+        m_readAgain = true;
+        return;
+    }
+    m_reading = true;
+    // Without blocking: a slow or hung BlueZ never freezes The Timepiece.
     QDBusMessage call = QDBusMessage::createMethodCall(bluezService, u"/"_s, objectManagerInterface, u"GetManagedObjects"_s);
-    const QDBusMessage reply = m_bus.call(call, QDBus::Block, 500);
+    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(call, 500), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *pending) {
+        pending->deleteLater();
+        m_reading = false;
+        applyObjects(pending->reply());
+        if (m_readAgain) {
+            m_readAgain = false;
+            scheduleRead();
+        }
+    });
+}
+
+void BluetoothStatus::applyObjects(const QDBusMessage &reply)
+{
     bool available = false;
     bool powered = false;
     QStringList connected;
