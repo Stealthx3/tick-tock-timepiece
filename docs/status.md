@@ -572,6 +572,51 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - The bands stay `window` (#0e1118), which matches the plates.
 - **Results in the lab (2026-11-30):** Plasma 6.8.3: 24/24; Plasma 6.6.7 LTS: 22/22; no Plasma installed: 4/4. Colours sampled from the snapshot: core #1d232e, bands #0e1118, face #0e1118.
 
+## Zoom on The Timepiece, and fans that move when cut off: built, in review
+
+- **Zoom (rule 1.15; maintainer decisions above):**
+  - `zoom` (0.5 to 3.0, the engine's limits) scales every size: the clock, the bands, the core pill, the core buttons, the icons and glyphs, the ticks and the face's lines. The order along the edge and the centering stay.
+  - One notch is ×1.12, the engine's `zoomStep`.
+- **Each element's own zoom** (maintainer decision, updated 2026-12-01):
+  - **The clock's zoom is the person's setting.** It is saved when they zoom (`zoomChangedByUser`, `[Timepiece] Zoom` in `ticktock-timepiecerc`) and followed live when it changes elsewhere, such as a settings page (`KConfigWatcher`). It is shown within the limits and never written back clamped, so it is never reset silently.
+  - **Each of the clock's fans keeps its own zoom.** TEMPORARY SEAM: kept by kind for the session (`fanZooms`); a fan opens at 1 and is zoomed to it right after the summon (`applyZoomToFan`); its own zoom input updates it. The clock's zoom does not carry over to the fans.
+  - When tick-tock-pie-engine#10 (per-key remembered zoom) is in the pin, the clock moves to `RememberedZoom` key `timepiece/clock` (with a one-time copy of `[Timepiece] Zoom`), and each fan opens with its key (`timepiece/home`, `timepiece/status`, `timepiece/tray`, `timepiece/app`), with no seam.
+- **The bare clock:** tick-tock-input's matrix format 5 rows (`when: timepiece`), through a `PieInputArea` over the clock with `onTimepiece` true, which gives `timepieceZoomRequested(delta)`. Covered: Ctrl and the wheel, a pinch, Ctrl with plus, = or minus. It sits under the clock's MouseArea, so clicks stay the clock's. The keys need the keyboard: see the next section.
+- **A zoom applies at once**, not as a slide.
+- **Fans that would be cut off** (maintainer decision, adding to rule 4.2):
+  - `fittingFan` (core) tries, in order: the usual fan at its apex; the usual fan shifted along the edge past the clock, just far enough; for a quarter fan the other quarter, and for a half fan a quarter toward the side with more room, each where it is and then shifted. The first that lies whole on screen is taken; if none does, the usual one.
+  - The fan's radius is the engine's `Metrics::radius` (150 px at zoom 1), mirrored here: interface need for the engine.
+- **The core pill's colour** is now the theme's: `ThemePalette.raised` (tick-tock-themes#14; Ember's is the plates' #1d232e).
+- **Tests:**
+  - core `fansShiftOrFlipWhenCutOff`;
+  - renderer `zoomScalesOnlySize` (zoom 2 doubles every size, same order, limits);
+  - renderer `eachElementHasItsOwnZoom` (Ctrl and the wheel on the bare clock zoom it and count as the setting; a setting read back is not saved again; the home fan opens at its own zoom, zooming it leaves the clock alone, and it reopens at its own);
+  - renderer `fanFitsAtEveryZoom` (an 800 px wide screen, the home fan at zoom 3: it opens as a quarter fan, shifted, whole on screen);
+  - e2e `zoom` (Ctrl and = through the input layer, saved; the clock twice as big at zoom 2 with the fan at its own zoom; a fan at zoom 3 from the top right).
+- **Results (2026-12-01):**
+  - lab: Plasma 6.8.3 25/25, Plasma 6.6.7 LTS 23/23, no Plasma installed 4/4;
+  - the Dell (Plasma 6.7.5), in a nested headless KWin at 1920 × 1080 with tick-tock-input main: the clock is 44, 66 and 132 px at zooms 1, 1.5 and 3, the home fan opens at its own zoom (rim 150, then 450 at its own zoom 3), and the fan lies whole on screen.
+  - The Dell's installed tick-tock-themes predates `raised` (tick-tock-themes#14), so the core pill draws black there until the pin moves.
+
+## The keyboard comes back to the app: a key surface of its own
+
+- **Found while building the clock's keyboard:** after one of The Timepiece's pies closed, typing did not come back to the active app. The same held after the clock gave its keyboard back.
+  - KWin activates a top-layer surface when it asks for the keyboard, and does nothing when it sets `keyboard_interactivity` back to none while staying mapped. So the keyboard stayed on The Timepiece's surface: no `wl_keyboard.leave` (seen in a `WAYLAND_DEBUG` trace).
+  - Home, the notification recall and context pies unmap their surface instead, and KWin hands the keyboard on then.
+- **Now:** The Timepiece's own surface never takes the keyboard. A 1 × 1 transparent layer surface of its own, `KeyCatcher` (`src/host/main.cpp`), is mapped with exclusive keyboard only while a pie is open or the pointer is over the clock. It is unmapped as soon as neither holds, and that unmapping gives the keyboard back.
+  - It takes no pointer input (its input region is off the surface).
+  - It sends every key to the open pie's `PieInputArea`, or the clock's.
+  - The wheel's Ctrl comes with the connection's keyboard state, so Ctrl and the wheel over the clock work too.
+  - The main surface's focus-loss check moved to the key surface; leaving the main surface also gives the clock's keyboard back.
+- **The upstream fix** is drafted in `patches/kwin/` (bug report and merge request text, `0001-layershell-give-the-keyboard-back.patch`, `build-and-test.sh`): hand activation on when a layer surface gives up the keyboard. The maintainer files it. The Timepiece does not depend on it.
+- **Seen in the nested KWin only:** a modifier from the fake-input driver re-creates the seat's pointer, and a leave right after it can be lost. The e2e test pauses a second before leaving. To check with real devices on the Dell. The 5 s idle hold that covered it is off by default (`clockKeyboardIdleMs`: 0), as the integration session asked.
+- **Tests (e2e `zoom`):**
+  - a test app has the keyboard, and typing comes back to it after a pie opens and closes;
+  - nothing holds the keyboard at rest, and the clock holds it with the pointer over it;
+  - Ctrl and = zoom the clock and save it;
+  - leaving gives the keyboard back, and typing reaches the app again.
+  - The fake-input driver's scroll is continuous, which `PieInputArea` counts as a touchpad's (a touchpad zooms with a pinch), so Ctrl and the wheel are the renderer test's.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
@@ -614,7 +659,14 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
   - 46, the peek: a glass disc of radius 24 px (fill rgba(14,17,24,0.9), rim rgba(255,255,255,0.22)), the attention dot (radius 6 px, #FFB23F), a 280 ms fade in, and a fade out once attended. Built.
   - 32 (amber): the microphone glyph is amber while any app records. Built.
 
-- **Fans without room** (maintainer note, 2026-11-30): when The Timepiece sits on a corner or an edge without room for the full fan, the fan switches to open below the content it is summoned over, as the notifications recall does. Not built yet.
+- **Fans without room** (maintainer decision, 2026-11-30, adding to rule 4.2): "when the clock is on a corner or edge that leaves no space for the fan to be shown fully, the fan switches position, like the recall." Corners keep rule 4.2's quarter fan and edges the half fan. Only a fan that would be cut off by the screen (a high zoom, a small screen) shifts along the edge past the clock, or flips to the side with room. Built.
+- **Zoom on The Timepiece** (maintainer decisions, 2026-11-30):
+  - Rule 1.15 applies to The Timepiece too: zoom scales the clock, the bands, the core pill and the fans it opens, and changes nothing else.
+  - "Remember everywhere": one remembered zoom per device, shared by every pie and The Timepiece. tick-tock-pie-engine builds it.
+  - "Also on the bare clock": Ctrl and the wheel, a pinch, or Ctrl and plus or minus over the clock zoom it with nothing open; tick-tock-input adds the matrix row.
+  - Built (see its section), with TEMPORARY seams until those two land.
+  - Updated (2026-12-01): every pie and The Timepiece remember their **own** zoom, per element and per device: the clock its own, each of its fans its own. It is an accessibility setting: kept reliably, never reset silently, followed live.
+- **The clock takes the keyboard while the pointer is over it** (maintainer decision, 2026-12-01). On Wayland a wheel carries no modifiers, so Ctrl and the wheel, and Ctrl with plus or minus, need the keyboard. It is held only while the pointer is over the clock itself, with no pie open and nothing dragged, and given back on leave, when a pie opens, and on any focus loss. Trade-off: keys typed while the pointer rests on the clock go to the clock. Related: open point 45 (the surface learns modifiers only once it has the keyboard). Built.
 
 ## Open points
 
@@ -666,12 +718,14 @@ Questions the design documents do not answer; each has a marked placeholder in c
 
 ## Interface needs
 
+- **tick-tock-pie-engine:** the remembered zoom (maintainer: "Remember everywhere") and a zoom for `summonFanJson`, to replace The Timepiece's `zoomBy` seam; and its fan radius (`Metrics::radius`) readable from QML, which The Timepiece mirrors as 150 to tell whether a fan fits.
+- **tick-tock-input:** the matrix row for zoom over the bare clock (Ctrl and the wheel, a pinch, Ctrl and plus or minus with nothing open); until then The Timepiece handles the wheel and the pinch itself.
+
 - **tick-tock-pie-engine:** the anchored, hubless fan. Proposed in [tick-tock-pie-engine#3](https://github.com/Stealthx3/tick-tock-pie-engine/pull/3). It adds no menu-format change.
 - **tick-tock-home-search:** none open. `org.ticktock.Home` `Menu()`, `Activate(path)` and `SummonAnchored` are merged (tick-tock-home-search#6), and The Timepiece uses them (decision 42).
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged.
-- **tick-tock-themes:** a colour token for a raised pill over the surface: The Timepiece's core pill, #1d232e on the plates. Ember's `fill` over the surface comes to #181b22. Until then the core uses the plates' value.
 - **tick-tock-shell (`ci/install-deps.sh`):** WirePlumber and PipeWire for the microphone glyph, in tick-tock-shell#17. Once it lands, the 6.6 LTS build includes the glyph with no change here; to confirm in the lab.
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.

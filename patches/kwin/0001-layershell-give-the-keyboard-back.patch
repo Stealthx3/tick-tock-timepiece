@@ -1,0 +1,92 @@
+From bbbed1c3403150ae093f4e5ce3fe87d6a9756af9 Mon Sep 17 00:00:00 2001
+From: Stealthx3 <6005279+Stealthx3@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 02:00:00 +0000
+Subject: [PATCH] layershell: hand activation on when a layer surface gives up
+ the keyboard
+
+A top or overlay layer surface that sets keyboard_interactivity to none
+while it stays mapped kept KWin's activation, and with it the keyboard,
+until something else was activated: keys typed next went nowhere. It is
+activated when it starts accepting focus; now, when it stops while
+active, the next window is activated, as when it is unmapped.
+---
+ .../integration/layershellv1window_test.cpp   | 39 +++++++++++++++++++
+ src/layershellv1window.cpp                    |  5 +++
+ 2 files changed, 44 insertions(+)
+
+diff --git a/autotests/integration/layershellv1window_test.cpp b/autotests/integration/layershellv1window_test.cpp
+index bab84bc..5dbc4f5 100644
+--- a/autotests/integration/layershellv1window_test.cpp
++++ b/autotests/integration/layershellv1window_test.cpp
+@@ -52,6 +52,7 @@ private Q_SLOTS:
+     void testKeyboardInteractivityOnDemand();
+     void testActivate_data();
+     void testActivate();
++    void testDeactivateGivesFocusBack();
+     void testUnmap();
+     void testScreenEdge_data();
+     void testScreenEdge();
+@@ -703,6 +704,44 @@ void LayerShellV1WindowTest::testActivate()
+     QVERIFY(Test::waitForWindowClosed(window));
+ }
+ 
++void LayerShellV1WindowTest::testDeactivateGivesFocusBack()
++{
++    // An ordinary window has the focus.
++    std::unique_ptr<KWayland::Client::Surface> appSurface(Test::createSurface());
++    std::unique_ptr<Test::XdgToplevel> appToplevel(Test::createXdgToplevelSurface(appSurface.get()));
++    Window *app = Test::renderAndWaitForShown(appSurface.get(), QSize(100, 50), Qt::blue);
++    QVERIFY(app);
++    QVERIFY(app->isActive());
++
++    // A layer surface on the top layer takes the keyboard.
++    std::unique_ptr<KWayland::Client::Surface> surface(Test::createSurface());
++    std::unique_ptr<Test::LayerSurfaceV1> shellSurface(Test::createLayerSurfaceV1(surface.get(), QStringLiteral("test")));
++    shellSurface->set_layer(Test::LayerShellV1::layer_top);
++    shellSurface->set_keyboard_interactivity(1);
++    shellSurface->set_size(280, 124);
++    surface->commit(KWayland::Client::Surface::CommitFlag::None);
++    QSignalSpy configureRequestedSpy(shellSurface.get(), &Test::LayerSurfaceV1::configureRequested);
++    QVERIFY(configureRequestedSpy.wait());
++    shellSurface->ack_configure(configureRequestedSpy.last().at(0).toUInt());
++    Window *window = Test::renderAndWaitForShown(surface.get(), configureRequestedSpy.last().at(1).toSize(), Qt::red);
++    QVERIFY(window);
++    QVERIFY(window->isActive());
++    QVERIFY(!app->isActive());
++
++    // It gives the keyboard up while staying mapped: the focus goes back.
++    QSignalSpy activeChangedSpy(window, &Window::activeChanged);
++    shellSurface->set_keyboard_interactivity(0);
++    surface->commit(KWayland::Client::Surface::CommitFlag::None);
++    QVERIFY(activeChangedSpy.wait());
++    QVERIFY(!window->isActive());
++    QVERIFY(app->isActive());
++
++    shellSurface.reset();
++    QVERIFY(Test::waitForWindowClosed(window));
++    appToplevel.reset();
++    QVERIFY(Test::waitForWindowClosed(app));
++}
++
+ void LayerShellV1WindowTest::testUnmap()
+ {
+     // Create a layer shell surface.
+diff --git a/src/layershellv1window.cpp b/src/layershellv1window.cpp
+index 564d0bd..c1d5e8f 100644
+--- a/src/layershellv1window.cpp
++++ b/src/layershellv1window.cpp
+@@ -318,6 +318,11 @@ void LayerShellV1Window::handleAcceptsFocusChanged()
+     case LayerSurfaceV1Interface::OverlayLayer:
+         if (acceptsFocus()) {
+             workspace()->activateWindow(this);
++        } else if (isActive()) {
++            // The surface gave up the keyboard (keyboard_interactivity none)
++            // while it is still mapped: hand activation on, as when it is
++            // unmapped, so the keyboard goes back to the window it came from.
++            workspace()->activateNextWindow(this);
+         }
+         break;
+     case LayerSurfaceV1Interface::BackgroundLayer:
+-- 
+2.53.0
+

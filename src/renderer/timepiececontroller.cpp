@@ -128,14 +128,17 @@ void TimepieceController::setSliverRevealed(bool revealed)
     m_core->setSliverRevealed(revealed);
 }
 
-QVariantMap TimepieceController::fanAt(qreal along) const
+QVariantMap TimepieceController::fanAt(qreal along, qreal radius) const
 {
     const OutOfWayState &s = m_core->state();
     const Edge e = edgeOf(s.placement);
     // In an opened bead the layout is the centered one, so its fans are half
     // circles; otherwise the placement decides.
-    const FanFacing f = s.presence == Presence::OpenBead ? fanFacing(e) : fanFacing(s.placement);
-    const Point apex = fanApex(e, s.footprint, m_pillThickness, along);
+    const FanFacing usual = s.presence == Presence::OpenBead ? fanFacing(e) : fanFacing(s.placement);
+    const Point at = fanApex(e, s.footprint, m_pillThickness, along);
+    const FanPlacement fit = radius > 0 ? fittingFan(usual, e, at, radius, fromQt(m_screen)) : FanPlacement{usual, at};
+    const FanFacing &f = fit.facing;
+    const Point &apex = fit.apex;
     return {{QStringLiteral("x"), apex.x},
             {QStringLiteral("y"), apex.y},
             {QStringLiteral("corner"), f.corner},

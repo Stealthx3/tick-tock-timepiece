@@ -85,7 +85,10 @@ public:
     Q_INVOKABLE void setSliverRevealed(bool revealed);
     /// How a fan opened at `along` (x on a horizontal edge, y on a side edge)
     /// faces: { x, y (the apex), corner (bool), spanStart }.
-    Q_INVOKABLE QVariantMap fanAt(qreal along) const;
+    /// `radius`: the fan's at the current zoom; when it is given and the
+    /// usual fan would be cut off by the screen, the fan shifts along the
+    /// edge or flips to the side with room (fittingFan in placement.h).
+    Q_INVOKABLE QVariantMap fanAt(qreal along, qreal radius = 0) const;
     /// The footprint The Timepiece would take at a placement (for tests).
     Q_INVOKABLE QRectF footprintAt(const QString &placement) const;
     /// The ten placement names.

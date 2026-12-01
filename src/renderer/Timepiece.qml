@@ -431,18 +431,94 @@ Item {
     // Sizes: the clock is a PLACEHOLDER (open point 13); the pills' and the
     // core's thickness follow it in the plates' proportions (pp. 92, 103):
     // the core pill about 0.70 of the clock, the bands about 0.56.
-    readonly property real clockSize: 44
+    /// The Timepiece's zoom (rule 1.15: zoom changes only size). Every size
+    /// below is scaled by it: the clock, the bands, the core pill, their
+    /// glyphs and ticks; the layout and the order stay. Within the pie
+    /// engine's limits (Metrics::minZoom, maxZoom: 0.5 to 3.0).
+    property real zoom: 1.0
+    readonly property real minZoom: 0.5
+    readonly property real maxZoom: 3.0
+    readonly property real zoomScale: Math.max(minZoom, Math.min(maxZoom, zoom))
+    /// One zoom notch: the pie engine's Metrics::zoomStep (×1.12, the motion
+    /// studies' 12%), mirrored here.
+    readonly property real zoomStep: 1.12
+    /// The fans' rim at zoom 1: the pie engine's Metrics::radius, mirrored
+    /// here (the engine does not expose it to QML yet).
+    readonly property real fanRadius: 150
+    /// Zooms The Timepiece by `notches` (Ctrl and the wheel, a pinch), as a
+    /// pie zooms (rule 1.15).
+    function zoomBy(notches) {
+        const z = Math.max(minZoom, Math.min(maxZoom, zoomScale * Math.pow(zoomStep, notches)))
+        if (z === zoomScale) return
+        zoom = z
+        zoomChangedByUser(z)
+    }
+    /// The clock takes the keyboard while the pointer is over it (maintainer
+    /// decision, 2026-12-01): a Wayland wheel carries no modifiers, so Ctrl and
+    /// the wheel, and Ctrl with plus or minus, need the keyboard. Only over the
+    /// clock itself, with no pie open and nothing dragged; given back on leave,
+    /// when a pie opens, and on any focus loss (revoked until the pointer
+    /// leaves and comes back). Trade-off: keys typed while the pointer rests
+    /// on the clock go to the clock. See open point 45.
+    readonly property bool pointerOnClock: clockArea.containsMouse && !pie.open && shown && dragging === ""
+    property bool clockKeyboardRevoked: false
+    onPointerOnClockChanged: if (!pointerOnClock) clockKeyboardRevoked = false
+    readonly property bool wantsClockKeyboard: pointerOnClock && !clockKeyboardRevoked
+    /// An optional safety net, off by default (0): give the keyboard back
+    /// after this long without a zoom from the clock. The integration session
+    /// asked for no keyboard hold by default; kept for a missed leave.
+    property int clockKeyboardIdleMs: 0
+    onWantsClockKeyboardChanged: if (wantsClockKeyboard && clockKeyboardIdleMs > 0) clockKeyboardIdle.restart(); else clockKeyboardIdle.stop()
+    Timer {
+        id: clockKeyboardIdle
+        interval: root.clockKeyboardIdleMs
+        onTriggered: if (root.wantsClockKeyboard) root.clockKeyboardRevoked = true
+    }
+
+    /// The person zoomed the clock (not a setting read back): the host keeps
+    /// it as their setting (maintainer: an accessibility setting, persisted
+    /// reliably, never reset silently).
+    signal zoomChangedByUser(real zoom)
+    // ---- Each element's own zoom (maintainer decision, 2026-11-30: every
+    // pie and The Timepiece remember their own zoom, per device; an
+    // accessibility setting). The clock's zoom is `zoom` above, kept by the
+    // host. Each of the clock's fans remembers its own zoom as a pie.
+    // TEMPORARY SEAM until tick-tock-pie-engine's remembered zoom per key
+    // lands: a fan's zoom is kept here, by kind, for the session; it opens at
+    // 1 and is zoomed to it right after the summon (applyZoomToFan); while it
+    // is open, its own zoom input (through PieInputArea) updates it.
+    property var fanZooms: ({})
+    function fanKey(kind) { return kind.startsWith("app:") ? "app" : kind.startsWith("list:") ? "list" : kind.startsWith("pad:") ? "pad" : kind }
+    function fanZoom(kind) { return fanZooms[fanKey(kind)] || 1 }
+    property bool applyingZoom: false
+    function applyZoomToFan(kind) {
+        const n = Math.round(Math.log(fanZoom(kind)) / Math.log(zoomStep))
+        if (n !== 0) pie.zoomBy(n)
+    }
+    Connections {
+        target: pie
+        function onChanged() {
+            if (root.applyingZoom || !pie.open || root.openPie === "") return
+            const key = root.fanKey(root.openPie)
+            if (Math.abs(pie.zoom - root.fanZoom(key)) > 1e-6) {
+                const m = Object.assign({}, root.fanZooms)
+                m[key] = pie.zoom
+                root.fanZooms = m
+            }
+        }
+    }
+    readonly property real clockSize: 44 * zoomScale
     /// The wide digital face spells out the time, day and date in a capsule
     /// (plate p. 85), so its clock is longer along the edge.
-    readonly property real clockLength: face === "wide-digital" && !vertical ? 104 : clockSize
+    readonly property real clockLength: face === "wide-digital" && !vertical ? 104 * zoomScale : clockSize
     /// The outer bands' thickness (plates: 0.56 of the clock).
-    readonly property real pillThickness: 24
+    readonly property real pillThickness: 24 * zoomScale
     /// The core pill's thickness (plates: 0.70 of the clock), raised above the bands.
-    readonly property real coreThickness: 30
+    readonly property real coreThickness: 30 * zoomScale
     /// Each core button's length along the edge (PLACEHOLDER).
-    readonly property real buttonSize: 32
-    readonly property real iconSize: 28
-    readonly property real bandPadding: 6
+    readonly property real buttonSize: 32 * zoomScale
+    readonly property real iconSize: 28 * zoomScale
+    readonly property real bandPadding: 6 * zoomScale
 
     readonly property int slideMs: 600 * motionScale
     readonly property int returnMs: 1280 * motionScale
@@ -458,12 +534,10 @@ Item {
     // The pills: the bands are the theme's surface (window); the core pill is
     // raised above them (coreColor); rims and ticks are its text, faint.
     function withAlpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
-    /// The core pill's colour: the plates' #1d232e (pp. 92, 103), a raised,
-    /// bluish grey over the bands' surface. PLACEHOLDER: no Ember token gives
-    /// it (ThemePalette.button, the fill over the surface, comes to #181b22,
-    /// darker and greyer), so it is the plates' value until tick-tock-themes
-    /// has a token for a raised pill.
-    readonly property color coreColor: "#1d232e"
+    /// The core pill's colour: the theme's raised fill (ThemePalette.raised,
+    /// tick-tock-themes#14; Ember's is the plates' #1d232e, pp. 92, 103;
+    /// themes without it fall back to the button colour).
+    readonly property color coreColor: themePalette.raised
     readonly property color amber: "#f2a516" // PLACEHOLDER shade (rule 4.1: the amber aim hand)
     /// The attention dot's amber (artbook 5.13, plate p. 103; final). The
     /// themes thread will expose it; kept here until then.
@@ -615,7 +689,13 @@ Item {
             .map(t => ({ id: t.id, icon: t.icon || "", glyph: (t.title || t.id || "?").charAt(0), rect: usualIconRect(t.id) }))
 
     // Move durations: back home is slower than a dodge (motion studies).
-    readonly property int moveMs: gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
+    readonly property int moveMs: zoomSettling ? 0 : gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
+    /// A zoom applies at once, not as a slide: zoom changes only size (rule
+    /// 1.15), and a moving input region under the pointer loses the
+    /// pointer's leave on Wayland, which would keep the clock's keyboard.
+    property bool zoomSettling: false
+    onZoomScaleChanged: { zoomSettling = true; zoomSettle.restart() }
+    Timer { id: zoomSettle; interval: 50; onTriggered: root.zoomSettling = false }
     /// Rule 4.15 (artbook 5.13, plate p. 92): let go, it glides into the lit
     /// placement in 280 ms.
     readonly property int glideMs: 280 * motionScale
@@ -660,7 +740,9 @@ Item {
             console.info("Timepiece: nothing to open for", kind)
             return false
         }
-        const f = controller.fanAt(along(r))
+        // At this zoom; shifted or flipped if it would be cut off (rule 4.2
+        // and the maintainer's decision of 2026-11-30).
+        const f = controller.fanAt(along(r), fanRadius * fanZoom(kind))
         // The clock or band takes the hub's place: a dead zone that covers
         // it, so a click on it opens the fan and leaves it open (rule 4.2).
         // A tray app's pie keeps a hub that names the app and its status
@@ -672,6 +754,9 @@ Item {
         openPie = kind
         controller.held = true
         let ok
+        // The fan opens at zoom 1 and is then zoomed to The Timepiece's: not
+        // a change of zoom to follow (applyZoomToFan).
+        applyingZoom = true
         if (typeof pie.summonFanJson === "function") {
             ok = pie.summonFanJson(json, f.x, f.y, f.corner ? PieController.CornerFan : PieController.EdgeFan,
                                    f.spanStart, hubless, dead, PieController.NodeChain, kind === "home", held)
@@ -684,7 +769,10 @@ Item {
             console.warn("Timepiece: the", kind, "pie was refused:", pie.lastError)
             openPie = ""
             controller.held = false
+        } else {
+            applyZoomToFan(kind)
         }
+        applyingZoom = false
         return ok
     }
     function closePie() { if (pie.open) pie.dismiss() }
@@ -948,14 +1036,14 @@ Item {
                     // The clock's ticks along the outer edge, counted from the
                     // clock outwards, a long one every fifth (PLACEHOLDER step).
                     Repeater {
-                        model: Math.max(0, Math.floor((bandPill.width - bandPill.taper) / 6))
+                        model: Math.max(0, Math.floor((bandPill.width - bandPill.taper) / (6 * root.zoomScale)))
                         delegate: Rectangle {
                             required property int index
                             readonly property bool major: index % 5 === 4
                             width: 1
-                            height: major ? 6 : 3
-                            x: 3 + index * 6
-                            y: body.ticksBelow ? bandPill.height - height - 2 : 2
+                            height: (major ? 6 : 3) * root.zoomScale
+                            x: (3 + index * 6) * root.zoomScale
+                            y: body.ticksBelow ? bandPill.height - height - 2 * root.zoomScale : 2 * root.zoomScale
                             color: root.withAlpha(themePalette.text, 0.28)
                         }
                     }
@@ -1056,8 +1144,8 @@ Item {
                             Image {
                                 id: image
                                 anchors.centerIn: parent
-                                width: 20; height: 20
-                                sourceSize: Qt.size(20, 20)
+                                width: 20 * root.zoomScale; height: width
+                                sourceSize: Qt.size(width, height)
                                 // The host provides "image://icon/<name>" (the icon theme).
                                 source: icon.modelData.icon ? "image://icon/" + icon.modelData.icon : ""
                                 visible: status === Image.Ready
@@ -1067,12 +1155,12 @@ Item {
                                 visible: !image.visible
                                 text: icon.modelData.glyph
                                 color: icon.modelData.live ? "#0e1118" : themePalette.windowText
-                                font.pixelSize: 14
+                                font.pixelSize: Math.round(14 * root.zoomScale)
                             }
                             // A tray app asking for attention: its icon with an amber dot (rule 4.12).
                             Rectangle {
                                 visible: icon.modelData.attention
-                                width: 7; height: 7; radius: 3.5
+                                width: 7 * root.zoomScale; height: width; radius: width / 2
                                 anchors.right: parent.right; anchors.top: parent.top
                                 anchors.margins: 2
                                 color: root.attentionAmber
@@ -1136,7 +1224,7 @@ Item {
                 Rectangle {
                     // Inside the core pill: about half the clock across (plates).
                     anchors.centerIn: parent
-                    width: root.coreThickness - 6; height: width
+                    width: root.coreThickness - 6 * root.zoomScale; height: width
                     radius: width / 2
                     color: "transparent"
                     border.color: root.amber
@@ -1147,7 +1235,7 @@ Item {
                     anchors.centerIn: parent
                     text: coreButton.isRecall ? (root.recallCount > 0 ? root.recallCount : "R") : "O"
                     color: coreButton.isRecall && root.recallCount > 0 ? root.amber : themePalette.windowText
-                    font.pixelSize: 13
+                    font.pixelSize: Math.round(13 * root.zoomScale)
                     font.bold: coreButton.isRecall && root.recallCount > 0
                 }
                 MouseArea {
@@ -1203,6 +1291,21 @@ Item {
             }
 
             HoverHandler { id: beadHover; enabled: root.presence === "bead" }
+            // Zoom on the bare clock (maintainer decision, 2026-11-30; rule
+            // 1.15): through tick-tock-input's matrix (format 5, `when:
+            // timepiece`): Ctrl and the wheel, a pinch, Ctrl with plus, = or
+            // minus, with no pie open. Under the clock's MouseArea, so clicks
+            // and presses stay the clock's; the wheel and gestures, which the
+            // MouseArea does not take, reach it.
+            PieInputArea {
+                id: clockZoomInput
+                objectName: "clockZoomInput"
+                anchors.fill: parent
+                onTimepiece: true
+                enabled: !pie.open && root.shown
+                focus: true // the keyboard rows need it (when the surface has the keyboard)
+                onTimepieceZoomRequested: (delta) => { if (root.clockKeyboardIdleMs > 0) clockKeyboardIdle.restart(); root.zoomBy(delta) }
+            }
             MouseArea {
                 id: clockArea
                 anchors.fill: parent
