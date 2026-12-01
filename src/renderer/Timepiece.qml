@@ -35,6 +35,11 @@ Item {
     required property TimepieceController controller
     /// Effects speed: 1 is the default half-speed look; 0 turns animation off.
     property real motionScale: 1
+    /// The controls' own speed setting (tick-tock-controls' AnimationSpeed:
+    /// [Controls] ControlsSpeed, else [Animation] AllEffects in ticktockrc),
+    /// set by the host; 1 is standard, today's look. It scales the controls
+    /// opened in a pie's place, on top of motionScale.
+    property real controlsMotionScale: 1
 
     /// The time shown. The host drives it from Plasma's clock and sets
     /// ownTimer false; standalone (tests, Plasma-free) a minute-aligned timer
@@ -1523,7 +1528,7 @@ Item {
     ControlLayer {
         anchors.fill: parent
         host: controls
-        motionScale: root.motionScale
+        motionScale: root.motionScale * root.controlsMotionScale
         z: 1.5
     }
 

@@ -338,6 +338,8 @@ class TimepieceHost : public QObject
     /// The Timepiece's zoom (rule 1.15), and the open fan's level (tests):
     /// "form spanStart x,y radius", or "".
     Q_PROPERTY(double Zoom READ zoom)
+    /// The controls' speed from tick-tock-controls' AnimationSpeed (tests).
+    Q_PROPERTY(double ControlsMotionScale READ controlsMotionScale)
     Q_PROPERTY(QString FanLevel READ fanLevel)
     /// The clock holds the keyboard (the pointer over it; tests).
     Q_PROPERTY(bool ClockKeyboard READ clockKeyboard)
@@ -482,6 +484,10 @@ public:
     bool revealed() const
     {
         return m_controller->property("revealed").toBool();
+    }
+    double controlsMotionScale() const
+    {
+        return m_root->property("controlsMotionScale").toDouble();
     }
     QString screenName() const
     {
@@ -1168,6 +1174,20 @@ int main(int argc, char **argv)
             bindings << b;
         } else {
             qCWarning(lcTimepiece) << "no" << type << "binding (is org.ticktock.controls.desktop installed?):" << component.errorString().trimmed();
+        }
+    }
+    // The controls' animation speed (tick-tock-controls' AnimationSpeed,
+    // which reads ticktockrc and follows it live), when installed.
+    {
+        QQmlComponent component(&engine);
+        component.setData("import QtQml\nimport org.ticktock.controls.desktop\n"
+                          "Binding { property: \"controlsMotionScale\"; value: AnimationSpeed.motionScale }\n",
+                          QUrl());
+        if (QObject *b = component.createWithInitialProperties({{u"target"_s, QVariant::fromValue<QObject *>(timepiece)}})) {
+            b->setParent(&app);
+        } else {
+            qCWarning(lcTimepiece) << "no AnimationSpeed (tick-tock-controls before #24?); the controls keep the standard speed:"
+                                   << component.errorString().trimmed();
         }
     }
     bindings << new DoNotDisturbBinding(&app) << new NightLightSwitch(&app);
