@@ -294,7 +294,11 @@ Item {
     /// menu, so an open slice reads as a freshly opened one would.
     readonly property var liveStatusDescriptions: openPie === "status" && pie.open
         ? statusSlices.map(s => [s.id, statusSliceBase(s).description || ""]) : []
-    onLiveStatusDescriptionsChanged: {
+    // Sent after the binding settles: setDescription changes the pie, which
+    // the binding reads (pie.open), and sending it from inside the change
+    // made a binding loop.
+    onLiveStatusDescriptionsChanged: Qt.callLater(sendLiveStatusDescriptions)
+    function sendLiveStatusDescriptions() {
         if (typeof pie.setDescription !== "function") return // an engine from before #18
         for (const [id, text] of liveStatusDescriptions) pie.setDescription([id], text)
     }

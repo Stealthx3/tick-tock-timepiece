@@ -757,6 +757,13 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - no settings file is written here;
   - a switch made elsewhere shows in the flip.
 
+## The renderer test with hover-opened submenus (pins round 7): built, in review
+
+- **Found** by tick-tock-shell#35 on Debian 13 (Qt 6.8): `homeMenuDrawnHere` saw "Konsole" for "Apps|Windows|Power". Qt Quick sends a hover at its last known pointer position as the scene changes. A position left over a slice by an earlier test aimed Apps, and since tick-tock-pie-engine#25 hovering opens a submenu.
+- **Fix:** the test rests the pointer on the clock (the fan's dead zone) before it clicks.
+- **Also found there:** a binding loop on `liveStatusDescriptions` (#42). Its change handler called `pie.setDescription`, which changes what the binding reads. The descriptions are now sent once the binding settles (`Qt.callLater`), and `statusPieControls` fails on any binding-loop warning.
+- Checked: Debian 13 (Qt 6.8, on the Dell, in a container), renderer 30 of 30; lab `arch-plasma`, renderer and e2e `statuspie`.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).

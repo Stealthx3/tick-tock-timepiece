@@ -14,6 +14,7 @@
 #include <QQuickWindow>
 #include <QtQuickTest/quicktest.h>
 #include <QSignalSpy>
+#include <QRegularExpression>
 #include <QTest>
 #include <QtMath>
 #include <QWheelEvent>
@@ -433,8 +434,14 @@ private Q_SLOTS:
         m_view->setProperty("home", QVariant::fromValue(home.get()));
         QObject *pie = m_view->property("pie").value<QObject *>();
 
-        // A click: home's menu, as the clock's fan, here.
+        // A click: home's menu, as the clock's fan, here. The pointer rests
+        // on the clock (the fan's dead zone) first: Qt Quick sends a hover at
+        // its last known position as the scene changes, and one left over a
+        // slice by an earlier test would aim it, and hovering opens a
+        // submenu (tick-tock-pie-engine#25).
         const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mouseMove(w, clock + QPoint(1, 0));
+        QTest::mouseMove(w, clock);
         QTest::mouseClick(w, Qt::LeftButton, {}, clock);
         QVERIFY(pie->property("open").toBool());
         QCOMPARE(m_view->property("homeSource").toString(), QStringLiteral("tick-tock-home"));
@@ -856,6 +863,8 @@ private Q_SLOTS:
 
     void statusPieControls()
     {
+        // The live descriptions once made a binding loop (Qt 6.8 warns).
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("Binding loop")));
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
         QQmlListReference list(m_root.data(), "testBindings");
