@@ -91,6 +91,34 @@ private Q_SLOTS:
         QTRY_COMPARE(ids(host).size(), 2);
         QVERIFY(ids(host).contains(u"org.example.Late/StatusNotifierItem"_s));
     }
+
+    // tick-tock-pie-engine#35: while a pie is open, its process owns
+    // org.ticktock.ActivePie. A tray menu read meanwhile does not open when
+    // another program's pie opened since it was asked for; our own pies do
+    // not count.
+    void noticesAnotherProgramsPie()
+    {
+        const QString name = u"org.ticktock.ActivePie"_s;
+        QDBusConnection own = QDBusConnection::sessionBus();
+        ActivePieWatch watch(own);
+        int mark = watch.mark();
+        // Our own pie: not another program's.
+        QVERIFY(own.registerService(name));
+        QTest::qWait(200);
+        QVERIFY(!watch.otherOpenedSince(mark));
+        QVERIFY(own.unregisterService(name));
+        // Another program's pie.
+        QDBusConnection other = QDBusConnection::connectToBus(QDBusConnection::SessionBus, u"other"_s);
+        QVERIFY(other.isConnected());
+        QVERIFY(other.registerService(name));
+        QTRY_VERIFY(watch.otherOpenedSince(mark));
+        // It closing is not an opening; a new mark starts clean.
+        mark = watch.mark();
+        QVERIFY(other.unregisterService(name));
+        QTest::qWait(200);
+        QVERIFY(!watch.otherOpenedSince(mark));
+        QDBusConnection::disconnectFromBus(u"other"_s);
+    }
 };
 
 int main(int argc, char **argv)

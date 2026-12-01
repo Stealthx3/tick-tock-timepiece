@@ -13,6 +13,7 @@
 #pragma once
 
 #include <QDBusAbstractAdaptor>
+#include <QDBusConnection>
 #include <QDBusContext>
 #include <QImage>
 #include <QObject>
@@ -74,6 +75,31 @@ private:
     StatusNotifierWatcher *m_watcher;
 };
 
+/// Another program's pie opening (tick-tock-pie-engine#35, docs/one-pie.md):
+/// while any pie is open, its process owns org.ticktock.ActivePie on the
+/// session bus. Counts the times the name went to another process, so a
+/// caller can ask whether one opened since a mark. Our own pies are not
+/// counted. Nothing blocks.
+class ActivePieWatch : public QObject
+{
+    Q_OBJECT
+public:
+    explicit ActivePieWatch(const QDBusConnection &bus, QObject *parent = nullptr);
+    int mark() const
+    {
+        return m_opened;
+    }
+    bool otherOpenedSince(int mark) const
+    {
+        return m_opened != mark;
+    }
+
+private:
+    void ownerIs(const QString &owner);
+    QString m_own;
+    int m_opened = 0;
+};
+
 class TrayHost : public QObject, protected QDBusContext
 {
     Q_OBJECT
@@ -119,6 +145,8 @@ public:
 
 Q_SIGNALS:
     void itemsChanged();
+    /// "" too when another program's pie opened while the menu was read
+    /// (one pie at a time): the person has moved on.
     void menuReady(const QString &id, const QString &json);
 
 private Q_SLOTS:
@@ -127,6 +155,7 @@ private Q_SLOTS:
     void removeItem(const QString &registered);
 
 private:
+    ActivePieWatch *m_activePie = nullptr;
     struct Item {
         QString id; ///< "service/path"
         QString appId; ///< The item's Id property.

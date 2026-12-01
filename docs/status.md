@@ -788,7 +788,7 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - the held state, the open pie's name and the list hold.
 - New renderer test `closedFromElsewhereLetsGo`: the home fan held by a press and the status fan are closed from outside. Nothing runs, the release after it does nothing, input goes back to the footprint, and the band opens its pie again.
 - Lab `arch-plasma` with tick-tock-pie-engine#35 (a26d0de): all 27 tests pass.
-- **Edge left as is:** a tray app's menu that arrives late opens its pie unless The Timepiece's own pie, a drag or a fold came first. If another program's pie opened in the meantime, this one closes that one. The engine does not tell a component that another program's pie is open.
+- **A late tray menu** (it opens when the app answers): it does not open if another program's pie opened while it was read, because opening it would close theirs. While a pie is open its process owns `org.ticktock.ActivePie` (docs/one-pie.md), and `ActivePieWatch` in the host counts the times that name went to another process. The Timepiece's own pies don't count. Test: host `tray-host` `noticesAnotherProgramsPie`.
 
 ## Next
 
