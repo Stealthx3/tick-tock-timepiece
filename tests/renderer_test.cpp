@@ -684,6 +684,29 @@ private Q_SLOTS:
         QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("bottom-center"));
         Q_UNUSED(c)
         pie->metaObject()->invokeMethod(pie, "dismiss");
+        // Open point 45 (maintainer decision 2026-12-01): a status band takes
+        // the keyboard on hover, like the clock, so its press knows the
+        // modifier; away from both, it is given back.
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        QTest::mouseMove(w, QPoint(640, 300));
+        QTRY_VERIFY(!m_view->property("wantsClockKeyboard").toBool());
+        QTest::mouseMove(w, band);
+        QTRY_VERIFY(m_view->property("wantsClockKeyboard").toBool());
+        QTest::mousePress(w, Qt::LeftButton, Qt::MetaModifier, band);
+        QVERIFY(!pie->property("open").toBool()); // no status pie under the modifier's press
+        QPoint q = band;
+        for (int i = 1; i <= 10; ++i) {
+            q = band + (QPoint(80, 200) - band) * i / 10;
+            QTest::mouseEvent(QTest::MouseMove, w, Qt::NoButton, Qt::MetaModifier, q);
+        }
+        QCOMPARE(m_view->property("dragging").toString(), QStringLiteral("timepiece"));
+        QVERIFY(!pie->property("open").toBool());
+        QTest::mouseRelease(w, Qt::LeftButton, Qt::MetaModifier, q);
+        QVERIFY(m_controller->property("defaultPlacement").toString() != QStringLiteral("bottom-center"));
+        QTest::mouseMove(w, QPoint(640, 300));
+        QTRY_VERIFY(!m_view->property("wantsClockKeyboard").toBool());
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
     }
 
     // Rule 4.18: click, hold and drag moves the bead to any edge; a click
