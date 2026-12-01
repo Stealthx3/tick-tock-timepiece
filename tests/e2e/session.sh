@@ -98,6 +98,10 @@ show)
     check clock-time "$now" "$shown"
     check placement bottom-center "$(prop Placement)"
     check mapped "boolean true" "$(prop Mapped)"
+    # Decision 19: the output it is on, for tick-tock-notifications, and its change signal.
+    checkmatch screen-named "?*" "$(prop Screen)"
+    info "screen=$(prop Screen)"
+    check screen-changed-signal 'signal name="ScreenChanged"' "$(dbus-send --session --print-reply=literal --dest=org.ticktock.Timepiece /Timepiece org.freedesktop.DBus.Introspectable.Introspect 2>/dev/null | grep -o 'signal name="ScreenChanged"')"
     fp=$(prop Footprint); clock=$(prop ClockRect); band=$(prop StatusBandRect)
     info "footprint=$fp clock=$clock band=$band input=$(prop InputRegion)"
     check clock-in-the-middle 640 "$(cx "$clock")"

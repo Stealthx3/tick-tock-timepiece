@@ -238,6 +238,11 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString Reason READ reason)
     Q_PROPERTY(bool Revealed READ revealed)
     Q_PROPERTY(QString Footprint READ footprint)
+    /// The output The Timepiece is on, as QScreen::name() gives it (the
+    /// Wayland output's name, e.g. "DP-1"); "" while unknown. Its rectangles
+    /// are in that screen's coordinates. tick-tock-notifications puts its
+    /// surface on the same output (maintainer decision 19, 2026-12-01).
+    Q_PROPERTY(QString Screen READ screenName)
     Q_PROPERTY(QString ClockRect READ clockRect)
     Q_PROPERTY(QString StatusBandRect READ statusBandRect)
     Q_PROPERTY(QString RecallRect READ recallRect)
@@ -329,6 +334,9 @@ public:
         m_keys->target = [this]() -> QObject * {
             return m_root->findChild<QQuickItem *>(pieOpen() ? u"pieInput"_s : u"clockZoomInput"_s);
         };
+        connect(m_window, &QWindow::screenChanged, this, [this] {
+            Q_EMIT ScreenChanged(screenName());
+        });
         connect(m_root, SIGNAL(trayActivated(QString)), this, SLOT(onTrayActivated(QString)));
         // Keep what people chose (rule 4.15).
         connect(m_root, SIGNAL(faceChanged()), this, SLOT(saveSettings()));
@@ -390,6 +398,10 @@ public:
     bool revealed() const
     {
         return m_controller->property("revealed").toBool();
+    }
+    QString screenName() const
+    {
+        return m_window->screen() ? m_window->screen()->name() : QString();
     }
     QString footprint() const
     {
@@ -897,6 +909,11 @@ private Q_SLOTS:
         tray.sync();
     }
 
+Q_SIGNALS:
+    /// Screen changed: The Timepiece moved to another output.
+    void ScreenChanged(const QString &screen);
+
+private Q_SLOTS:
     void onActivated(const QString &pie, const QVariant &path, const QString &actionType, const QVariant &args)
     {
         // PLACEHOLDER: logged, not run.
@@ -1094,7 +1111,7 @@ int main(int argc, char **argv)
     TimepieceHost host(window, &media, &watcher, &tray);
 
     auto bus = QDBusConnection::sessionBus();
-    if (!bus.registerObject(u"/Timepiece"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties)
+    if (!bus.registerObject(u"/Timepiece"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals)
         || !bus.registerService(u"org.ticktock.Timepiece"_s)) {
         qWarning("tick-tock-timepiece: cannot register on the session bus: %s", qPrintable(bus.lastError().message()));
     }
