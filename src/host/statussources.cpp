@@ -220,37 +220,42 @@ void NetworkStatus::read()
     });
 }
 
-QVariantList NetworkStatus::networks()
+namespace
 {
-    QVariantList out;
-    if (m_wifiDevice.isEmpty()) {
+/// The saved connections' Wi-Fi names, by connection path.
+QMap<QString, QByteArray> savedSsids(const QDBusConnection &bus)
+{
+    QMap<QString, QByteArray> out;
+    const QDBusMessage list = callBlocking(bus, nmService, nmSettingsPath, nmSettingsInterface, u"ListConnections"_s);
+    if (list.type() != QDBusMessage::ReplyMessage || list.arguments().isEmpty()) {
         return out;
     }
-    // A new scan for the next time (NetworkManager rate-limits it).
-    QDBusMessage scan = QDBusMessage::createMethodCall(nmService, m_wifiDevice, nmWirelessInterface, u"RequestScan"_s);
-    scan << QVariantMap();
-    m_bus.asyncCall(scan);
-
-    QSet<QByteArray> known;
-    const QDBusMessage list = callBlocking(m_bus, nmService, nmSettingsPath, nmSettingsInterface, u"ListConnections"_s);
-    if (list.type() == QDBusMessage::ReplyMessage && !list.arguments().isEmpty()) {
-        for (const QDBusObjectPath &c : paths(list.arguments().first())) {
-            const QDBusMessage settings = callBlocking(m_bus, nmService, c.path(), nmConnectionInterface, u"GetSettings"_s);
-            if (settings.type() == QDBusMessage::ReplyMessage && !settings.arguments().isEmpty()) {
-                const InterfaceMap s = qdbus_cast<InterfaceMap>(settings.arguments().first());
-                const QByteArray ssid = s.value(u"802-11-wireless"_s).value(u"ssid"_s).toByteArray();
-                if (!ssid.isEmpty()) {
-                    known.insert(ssid);
-                }
+    for (const QDBusObjectPath &c : paths(list.arguments().first())) {
+        const QDBusMessage settings = callBlocking(bus, nmService, c.path(), nmConnectionInterface, u"GetSettings"_s);
+        if (settings.type() == QDBusMessage::ReplyMessage && !settings.arguments().isEmpty()) {
+            const QByteArray ssid = qdbus_cast<InterfaceMap>(settings.arguments().first()).value(u"802-11-wireless"_s).value(u"ssid"_s).toByteArray();
+            if (!ssid.isEmpty()) {
+                out.insert(c.path(), ssid);
             }
         }
     }
+    return out;
+}
 
-    const QVariantMap wireless = getAll(m_bus, nmService, m_wifiDevice, nmWirelessInterface);
+/// The networks in range on `device`, as NetworkStatus::networks describes
+/// them. Blocking calls (500 ms each): run off the GUI thread.
+QVariantList readNetworks(const QDBusConnection &bus, const QString &device)
+{
+    QVariantList out;
+    QSet<QByteArray> known;
+    for (const QByteArray &ssid : savedSsids(bus)) {
+        known.insert(ssid);
+    }
+    const QVariantMap wireless = getAll(bus, nmService, device, nmWirelessInterface);
     const QString activeAp = wireless.value(u"ActiveAccessPoint"_s).value<QDBusObjectPath>().path();
     QMap<QByteArray, QVariantMap> bySsid;
     for (const QDBusObjectPath &ap : paths(wireless.value(u"AccessPoints"_s))) {
-        const QVariantMap p = getAll(m_bus, nmService, ap.path(), nmAccessPointInterface);
+        const QVariantMap p = getAll(bus, nmService, ap.path(), nmAccessPointInterface);
         const QByteArray ssid = p.value(u"Ssid"_s).toByteArray();
         if (ssid.isEmpty()) {
             continue; // hidden networks are not listed
@@ -280,6 +285,88 @@ QVariantList NetworkStatus::networks()
     return out;
 }
 
+/// The call that connects `device` to the network named `ssid`: its saved
+/// connection, or a new one. Blocking lookups: run off the GUI thread.
+QDBusMessage connectCall(const QDBusConnection &bus, const QString &device, const QByteArray &ssid, bool *isNew)
+{
+    QString saved;
+    const QMap<QString, QByteArray> ssids = savedSsids(bus);
+    for (auto it = ssids.cbegin(); it != ssids.cend(); ++it) {
+        if (it.value() == ssid) {
+            saved = it.key();
+            break;
+        }
+    }
+    // The strongest access point with that name.
+    const QVariantMap wireless = getAll(bus, nmService, device, nmWirelessInterface);
+    QString ap;
+    int bestStrength = -1;
+    for (const QDBusObjectPath &p : paths(wireless.value(u"AccessPoints"_s))) {
+        const QVariantMap props = getAll(bus, nmService, p.path(), nmAccessPointInterface);
+        if (props.value(u"Ssid"_s).toByteArray() == ssid && int(props.value(u"Strength"_s).toUInt()) > bestStrength) {
+            ap = p.path();
+            bestStrength = int(props.value(u"Strength"_s).toUInt());
+        }
+    }
+    const QDBusObjectPath dev(device);
+    const QDBusObjectPath specific(ap.isEmpty() ? u"/"_s : ap);
+    QDBusMessage call;
+    *isNew = saved.isEmpty();
+    if (!saved.isEmpty()) {
+        call = QDBusMessage::createMethodCall(nmService, nmPath, nmService, u"ActivateConnection"_s);
+        call << QVariant::fromValue(QDBusObjectPath(saved)) << QVariant::fromValue(dev) << QVariant::fromValue(specific);
+    } else {
+        // A new connection: NetworkManager asks for the password through
+        // the session's secret agent (Plasma's, in a Plasma session).
+        InterfaceMap settings;
+        settings[u"802-11-wireless"_s] = QVariantMap{{u"ssid"_s, ssid}};
+        call = QDBusMessage::createMethodCall(nmService, nmPath, nmService, u"AddAndActivateConnection"_s);
+        call << QVariant::fromValue(settings) << QVariant::fromValue(dev) << QVariant::fromValue(specific);
+    }
+    return call;
+}
+} // namespace
+
+void NetworkStatus::scan()
+{
+    if (m_scanning) {
+        return;
+    }
+    if (m_wifiDevice.isEmpty()) {
+        if (!m_networks.isEmpty()) {
+            m_networks.clear();
+            Q_EMIT networksChanged();
+        }
+        return;
+    }
+    // A new scan for the next time (NetworkManager rate-limits it).
+    QDBusMessage request = QDBusMessage::createMethodCall(nmService, m_wifiDevice, nmWirelessInterface, u"RequestScan"_s);
+    request << QVariantMap();
+    m_bus.asyncCall(request);
+
+    m_scanning = true;
+    m_networks.clear(); // never the older list (decision 46)
+    Q_EMIT networksChanged();
+    const QPointer<NetworkStatus> self(this);
+    const QDBusConnection bus = m_bus;
+    const QString device = m_wifiDevice;
+    QThreadPool::globalInstance()->start([self, bus, device] {
+        const QVariantList list = readNetworks(bus, device);
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [self, list] {
+                if (!self) {
+                    return;
+                }
+                self->m_scanning = false;
+                self->m_networks = list;
+                qCInfo(lcSources) << "network:" << list.size() << "networks in range";
+                Q_EMIT self->networksChanged();
+            },
+            Qt::QueuedConnection);
+    });
+}
+
 void NetworkStatus::setWifiEnabled(bool on)
 {
     QDBusMessage set = QDBusMessage::createMethodCall(nmService, nmPath, propertiesInterface, u"Set"_s);
@@ -294,66 +381,33 @@ void NetworkStatus::setWifiEnabled(bool on)
     });
 }
 
-QString NetworkStatus::savedConnectionFor(const QByteArray &ssid)
-{
-    const QDBusMessage list = callBlocking(m_bus, nmService, nmSettingsPath, nmSettingsInterface, u"ListConnections"_s);
-    if (list.type() != QDBusMessage::ReplyMessage || list.arguments().isEmpty()) {
-        return {};
-    }
-    for (const QDBusObjectPath &c : paths(list.arguments().first())) {
-        const QDBusMessage settings = callBlocking(m_bus, nmService, c.path(), nmConnectionInterface, u"GetSettings"_s);
-        if (settings.type() == QDBusMessage::ReplyMessage && !settings.arguments().isEmpty()
-            && qdbus_cast<InterfaceMap>(settings.arguments().first()).value(u"802-11-wireless"_s).value(u"ssid"_s).toByteArray() == ssid) {
-            return c.path();
-        }
-    }
-    return {};
-}
-
-QString NetworkStatus::accessPointFor(const QByteArray &ssid)
-{
-    const QVariantMap wireless = getAll(m_bus, nmService, m_wifiDevice, nmWirelessInterface);
-    QString best;
-    int bestStrength = -1;
-    for (const QDBusObjectPath &ap : paths(wireless.value(u"AccessPoints"_s))) {
-        const QVariantMap p = getAll(m_bus, nmService, ap.path(), nmAccessPointInterface);
-        if (p.value(u"Ssid"_s).toByteArray() == ssid && int(p.value(u"Strength"_s).toUInt()) > bestStrength) {
-            best = ap.path();
-            bestStrength = int(p.value(u"Strength"_s).toUInt());
-        }
-    }
-    return best;
-}
-
 void NetworkStatus::connectTo(const QString &name)
 {
     if (m_wifiDevice.isEmpty()) {
         return;
     }
-    const QByteArray ssid = name.toUtf8();
-    const QString saved = savedConnectionFor(ssid);
-    const QString ap = accessPointFor(ssid);
-    const QDBusObjectPath device(m_wifiDevice);
-    const QDBusObjectPath specific(ap.isEmpty() ? u"/"_s : ap);
-    QDBusMessage call;
-    if (!saved.isEmpty()) {
-        call = QDBusMessage::createMethodCall(nmService, nmPath, nmService, u"ActivateConnection"_s);
-        call << QVariant::fromValue(QDBusObjectPath(saved)) << QVariant::fromValue(device) << QVariant::fromValue(specific);
-    } else {
-        // A new connection: NetworkManager asks for the password through
-        // the session's secret agent (Plasma's, in a Plasma session).
-        InterfaceMap settings;
-        settings[u"802-11-wireless"_s] = QVariantMap{{u"ssid"_s, ssid}};
-        call = QDBusMessage::createMethodCall(nmService, nmPath, nmService, u"AddAndActivateConnection"_s);
-        call << QVariant::fromValue(settings) << QVariant::fromValue(device) << QVariant::fromValue(specific);
-    }
-    qCInfo(lcSources) << "network: connecting to" << name << (saved.isEmpty() ? "(new)" : "(saved)");
-    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(call), this);
-    connect(w, &QDBusPendingCallWatcher::finished, this, [name](QDBusPendingCallWatcher *c) {
-        c->deleteLater();
-        if (c->isError()) {
-            qCWarning(lcSources) << "network: cannot connect to" << name << c->error().message();
-        }
+    const QPointer<NetworkStatus> self(this);
+    const QDBusConnection bus = m_bus;
+    const QString device = m_wifiDevice;
+    QThreadPool::globalInstance()->start([self, bus, device, name] {
+        bool isNew = false;
+        const QDBusMessage call = connectCall(bus, device, name.toUtf8(), &isNew);
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [self, call, name, isNew] {
+                if (!self) {
+                    return;
+                }
+                qCInfo(lcSources) << "network: connecting to" << name << (isNew ? "(new)" : "(saved)");
+                auto *w = new QDBusPendingCallWatcher(self->m_bus.asyncCall(call), self.data());
+                QObject::connect(w, &QDBusPendingCallWatcher::finished, self.data(), [name](QDBusPendingCallWatcher *c) {
+                    c->deleteLater();
+                    if (c->isError()) {
+                        qCWarning(lcSources) << "network: cannot connect to" << name << c->error().message();
+                    }
+                });
+            },
+            Qt::QueuedConnection);
     });
 }
 
