@@ -1,14 +1,17 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// timepiece-test-trayapp <log file>: a tray app for the end-to-end tests, made
+// timepiece-test-trayapp <log file> [--pixmap]: a tray app for the end-to-end tests, made
 // the way real KDE apps make one (KStatusNotifierItem). It asks for attention,
 // so it shows in a band by default (rule 4.12), and its menu has Open, a
 // checkable Mute and the standard Quit. It logs "activated" and "open".
+// With --pixmap it is "Pixmap tray" and sends its icon only as a pixmap
+// (IconPixmap, no icon name), red, as some apps do.
 
 #include <QApplication>
 #include <QFile>
 #include <QMenu>
+#include <QPixmap>
 
 #include <KStatusNotifierItem>
 
@@ -25,9 +28,16 @@ int main(int argc, char **argv)
             f.write(line + '\n');
         }
     };
-    KStatusNotifierItem item(QStringLiteral("ticktock-test-tray"));
-    item.setTitle(QStringLiteral("Test tray"));
-    item.setIconByName(QStringLiteral("dialog-information"));
+    const bool pixmapOnly = argc > 2 && qstrcmp(argv[2], "--pixmap") == 0;
+    KStatusNotifierItem item(pixmapOnly ? QStringLiteral("ticktock-test-tray-pixmap") : QStringLiteral("ticktock-test-tray"));
+    item.setTitle(pixmapOnly ? QStringLiteral("Pixmap tray") : QStringLiteral("Test tray"));
+    if (pixmapOnly) {
+        QPixmap red(32, 32);
+        red.fill(Qt::red);
+        item.setIconByPixmap(QIcon(red));
+    } else {
+        item.setIconByName(QStringLiteral("dialog-information"));
+    }
     item.setCategory(KStatusNotifierItem::ApplicationStatus);
     item.setStatus(KStatusNotifierItem::NeedsAttention);
     auto *menu = new QMenu;

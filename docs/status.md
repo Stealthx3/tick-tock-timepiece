@@ -625,6 +625,18 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - The renderer test keeps its remembered zooms in its own config folder (`XDG_CONFIG_HOME`), and resets the fans' keys first.
 - **Results in the lab (2026-12-01)**, with tick-tock-pie-engine main (56d7c1e): Plasma 6.8.3 25/25; Plasma 6.6.7 LTS 23/23; no Plasma installed 4/4.
 
+## Tray apps that send only pixmaps (former open point 17): built, in review
+
+Rule 4.12 shows each tray app by its icon. Apps that send their icon only as pixmaps (`IconPixmap`, no icon name; common with Electron and older toolkits) used to show their title's first letter.
+
+- **Host:** `TrayHost` reads `IconPixmap` and `AttentionIconPixmap`. Each is a list of ARGB32 images in network byte order; the largest is kept, bounded at 1024 × 1024 and checked against its byte count.
+- **Order:** the icon theme's icon by name first, then the app's pixmap, then the name as it is. While the app asks for attention, its attention icon or attention pixmap comes first.
+- **Served:** the item's `icon` becomes `tray-pixmap/<n>`, with a new `n` on each change so QML reads it again. `image://icon/` serves it scaled to the size asked for. Bands, the tray settings window and the peek show it without change.
+- **Tests:**
+  - e2e `tray`: a second test app sends only a red pixmap (`timepiece-test-trayapp --pixmap`), and it shows in a band with that pixmap;
+  - the new test hook `TrayIcon(id)` reports the pixmap's size and centre colour.
+- **Not covered:** `IconThemePath` (an app's own icon folder) is still not read.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
@@ -701,7 +713,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
 14. **Default clock face:** plan section 10 says the classic face is the one drawn; the placeholder draws two hands. The five faces are not built yet.
 15. **Which screen The Timepiece is on** with several monitors: the primary screen for now.
 16. **Toolchain and names** from M0 still stand (CMake package `TickTockTimepiece`, QML URI `org.ticktock.timepiece`). There is now also a program, `tick-tock-timepiece`, with desktop file `org.ticktock.Timepiece.desktop` and D-Bus name `org.ticktock.Timepiece`.
-17. **Tray icons that send only pixmaps** (`IconPixmap`, no icon name) show their title's first letter for now.
 18. **Radio items in a tray app's menu** are flip slices of their own. DBusMenu does not name a radio group, so they are not one slice with its options in a ring (rule 2.27).
 19. **Always show and the per-app visibility setting:** Always show counts as "always", except when the app is set to "never".
 20. **Which band right-click opens what:** a band holding a status glyph opens the status pie (rule 4.13). A band of tray icons only opens the Tray pie on a right-click (rule 4.15). A tray icon's own right-click opens its app's pie (rule 4.14).

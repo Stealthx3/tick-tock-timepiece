@@ -23,11 +23,56 @@
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
+#include <QIcon>
 
 using namespace Qt::StringLiterals;
 
 namespace
 {
+TrayHost *s_host = nullptr;
+int s_pixmapSerial = 0;
+const QString pixmapPrefix = u"tray-pixmap/"_s;
+
+/// The largest of a StatusNotifierItem's pixmaps (IconPixmap,
+/// AttentionIconPixmap: a(iiay), each ARGB32 in network byte order), or a
+/// null image.
+QImage largestPixmap(const QVariant &value)
+{
+    if (!value.canConvert<QDBusArgument>()) {
+        return {};
+    }
+    const QDBusArgument arg = value.value<QDBusArgument>();
+    if (arg.currentType() != QDBusArgument::ArrayType) {
+        return {};
+    }
+    QImage best;
+    arg.beginArray();
+    while (!arg.atEnd()) {
+        int w = 0;
+        int h = 0;
+        QByteArray data;
+        arg.beginStructure();
+        arg >> w >> h >> data;
+        arg.endStructure();
+        // Bounded: an app's bytes are not trusted with any size.
+        if (w <= 0 || h <= 0 || w > 1024 || h > 1024 || data.size() < qsizetype(w) * h * 4 || qint64(w) * h <= qint64(best.width()) * best.height()) {
+            continue;
+        }
+        QImage image(w, h, QImage::Format_ARGB32);
+        const auto *src = reinterpret_cast<const uchar *>(data.constData());
+        for (int y = 0; y < h; ++y) {
+            auto *line = reinterpret_cast<QRgb *>(image.scanLine(y));
+            for (int x = 0; x < w; ++x) {
+                const uchar *px = src + 4 * (qsizetype(y) * w + x);
+                line[x] = qRgba(px[1], px[2], px[3], px[0]);
+            }
+        }
+        best = image;
+    }
+    arg.endArray();
+    return best;
+}
+
 const QString watcherService = u"org.kde.StatusNotifierWatcher"_s;
 const QString watcherPath = u"/StatusNotifierWatcher"_s;
 const QString itemInterface = u"org.kde.StatusNotifierItem"_s;
@@ -125,6 +170,7 @@ void StatusNotifierWatcherAdaptor::RegisterStatusNotifierHost(const QString &ser
 TrayHost::TrayHost(QObject *parent)
     : QObject(parent)
 {
+    s_host = this;
     QDBusConnection bus = QDBusConnection::sessionBus();
     const bool someoneWatches = bus.interface() && bus.interface()->isServiceRegistered(watcherService).value();
     if (!someoneWatches) {
@@ -174,6 +220,26 @@ QVariantList TrayHost::items() const
                            {u"category"_s, i.category}};
     }
     return out;
+}
+
+TrayHost::~TrayHost()
+{
+    if (s_host == this) {
+        s_host = nullptr;
+    }
+}
+
+QImage TrayHost::pixmap(const QString &icon)
+{
+    if (!s_host || !icon.startsWith(pixmapPrefix)) {
+        return {};
+    }
+    for (const Item &i : std::as_const(s_host->m_items)) {
+        if (i.icon == icon) {
+            return i.pixmap;
+        }
+    }
+    return {};
 }
 
 QStringList TrayHost::describe() const
@@ -263,8 +329,33 @@ void TrayHost::readItem(const QString &id)
         }
         i->status = p.value(u"Status"_s).toString();
         i->category = p.value(u"Category"_s).toString();
-        const QString attentionIcon = p.value(u"AttentionIconName"_s).toString();
-        i->icon = i->status == u"NeedsAttention"_s && !attentionIcon.isEmpty() ? attentionIcon : p.value(u"IconName"_s).toString();
+        // The icon theme's icon by name, else the app's own pixmap (open
+        // point 17, formerly the title's first letter), else the name as it
+        // is. Asking for attention, the attention icon first.
+        const bool attention = i->status == u"NeedsAttention"_s;
+        const QString name = p.value(u"IconName"_s).toString();
+        const QString attentionName = attention ? p.value(u"AttentionIconName"_s).toString() : QString();
+        const QImage attentionPixmap = attention ? largestPixmap(p.value(u"AttentionIconPixmap"_s)) : QImage();
+        const auto themed = [](const QString &n) {
+            return !n.isEmpty() && QIcon::hasThemeIcon(n);
+        };
+        i->pixmap = QImage();
+        if (themed(attentionName)) {
+            i->icon = attentionName;
+        } else if (!attentionPixmap.isNull()) {
+            i->pixmap = attentionPixmap;
+        } else if (themed(name)) {
+            i->icon = name;
+        } else {
+            i->pixmap = largestPixmap(p.value(u"IconPixmap"_s));
+            if (i->pixmap.isNull()) {
+                i->icon = attentionName.isEmpty() ? name : attentionName;
+            }
+        }
+        if (!i->pixmap.isNull()) {
+            // A new name each time, so the image is read again.
+            i->icon = pixmapPrefix + QString::number(++s_pixmapSerial);
+        }
         i->itemIsMenu = p.value(u"ItemIsMenu"_s).toBool();
         i->menuPath = p.value(u"Menu"_s).value<QDBusObjectPath>().path();
         Q_EMIT itemsChanged();
