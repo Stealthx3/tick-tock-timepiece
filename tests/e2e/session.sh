@@ -268,12 +268,18 @@ zoom)
     # to the pie engine's [Pie][Zoom] timepiece/clock (integration decision,
     # 2026-12-01) and is never lost.
     mkdir -p "$XDG_CONFIG_HOME"
-    printf '[Timepiece]\nZoom=1.5\n' >>"$XDG_CONFIG_HOME/ticktock-timepiecerc"
+    # Decision 18: the rest of ticktock-timepiecerc moves into [Timepiece] of
+    # ticktockrc, its tray apps into [Timepiece][TrayApps], and the older file
+    # is renamed to .migrated, never deleted.
+    printf '[Timepiece]\nZoom=1.5\nMoveModifier=alt\n\n[TrayApps][an-app]\nVisibility=never\n' >>"$XDG_CONFIG_HOME/ticktock-timepiecerc"
     window Typer
     start_app
     checkmatch old-zoom-kept "* 1.5" "$(prop Zoom)"
     checkmatch old-zoom-moved "*timepiece/clock=1.5*" "$(cat "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | tr '\n' ' ')"
-    checkmatch old-zoom-entry-gone "no" "$(grep -q '^Zoom=' "$XDG_CONFIG_HOME/ticktock-timepiecerc" && echo yes || echo no)"
+    checkmatch old-zoom-entry-gone "no" "$(grep -q '^Zoom=' "$XDG_CONFIG_HOME/ticktock-timepiecerc.migrated" && echo yes || echo no)"
+    checkmatch settings-moved "*\[Timepiece\]*MoveModifier=alt*" "$(cat "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | tr '\n' ' ')"
+    checkmatch tray-settings-moved "*\[Timepiece\]\[TrayApps\]\[an-app\] Visibility=never*" "$(cat "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | tr '\n' ' ')"
+    check older-file-set-aside yes "$([ -f "$XDG_CONFIG_HOME/ticktock-timepiecerc.migrated" ] && [ ! -e "$XDG_CONFIG_HOME/ticktock-timepiecerc" ] && echo yes || echo no)"
     call SetZoom double:1 # shown, not saved: the steps below start at zoom 1
     win Typer "w.frameGeometry = {x: 60, y: 40, width: 400, height: 300};"
     "$TT_FAKE" move 260 190 sleep 150 click left sleep 500 key 48 sleep 300
@@ -516,8 +522,8 @@ traypie)
     waitprop Placement top-center
     check moved top-center "$(prop Placement)"
     call Snapshot "string:$h/top-center.png"
-    checkmatch saved "*Placement=top-center*" "$(cat "$XDG_CONFIG_HOME/ticktock-timepiecerc" 2>/dev/null | tr '\n' ' ')"
-    checkmatch saved-face "*Face=digital*" "$(cat "$XDG_CONFIG_HOME/ticktock-timepiecerc" 2>/dev/null | tr '\n' ' ')"
+    checkmatch saved "*Placement=top-center*" "$(cat "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | tr '\n' ' ')"
+    checkmatch saved-face "*Face=digital*" "$(cat "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | tr '\n' ' ')"
     # Configure… opens the tray settings in an ordinary window (rule 4.15).
     clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
     "$TT_FAKE" move "$x" "$y" sleep 150 click right sleep 600
@@ -563,7 +569,7 @@ peek)
     # (Not `id`: kwin_js sets that.)
     mkdir -p "$XDG_CONFIG_HOME"
     # KStatusNotifierItem's Id is "<application name>_<item id>".
-    printf '[TrayApps][timepiece-test-trayapp_ticktock-test-tray]\nFullScreen=true\n' >"$XDG_CONFIG_HOME/ticktock-timepiecerc"
+    printf '[Timepiece][TrayApps][timepiece-test-trayapp_ticktock-test-tray]\nFullScreen=true\n' >"$XDG_CONFIG_HOME/ticktockrc"
     start_app
     "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
     i=0
@@ -592,13 +598,13 @@ peek)
     check still-behind behind "$(prop Presence)"
     ;;
 trayrules)
-    # Decision 40: Schedule and Screens load from ticktock-timepiecerc and
+    # Decision 40: Schedule and Screens load from ticktockrc and
     # govern the band. The test tray app asks for attention throughout.
     mkdir -p "$XDG_CONFIG_HOME"
     key=timepiece-test-trayapp_ticktock-test-tray
     "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
     # 1. Never, on a schedule that covers every day all day: hidden.
-    printf '[TrayApps][%s]\nVisibility=never\nSchedule=Mon-Sun 00:00-00:00\n' "$key" >"$XDG_CONFIG_HOME/ticktock-timepiecerc"
+    printf '[Timepiece][TrayApps][%s]\nVisibility=never\nSchedule=Mon-Sun 00:00-00:00\n' "$key" >"$XDG_CONFIG_HOME/ticktockrc"
     start_app
     i=0
     while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Test tray")" ]; do sleep 0.1; i=$((i + 1)); done
@@ -608,14 +614,14 @@ trayrules)
     check never-in-its-hours 0 "$(ask IconRect "string:$trayid" | cut -d, -f3)"
     stop_app
     # 2. Only on a screen that is not this one: hidden, though it needs attention.
-    printf '[TrayApps][%s]\nScreens=nowhere\n' "$key" >"$XDG_CONFIG_HOME/ticktock-timepiecerc"
+    printf '[Timepiece][TrayApps][%s]\nScreens=nowhere\n' "$key" >"$XDG_CONFIG_HOME/ticktockrc"
     start_app
     sleep 1
     check screens-loaded "$key=attention screens[nowhere]" "$(prop TraySettings)"
     check not-on-this-screen 0 "$(ask IconRect "string:$trayid" | cut -d, -f3)"
     stop_app
     # 3. With neither: it shows, as it needs attention.
-    printf '[TrayApps][%s]\nFullScreen=true\n' "$key" >"$XDG_CONFIG_HOME/ticktock-timepiecerc"
+    printf '[Timepiece][TrayApps][%s]\nFullScreen=true\n' "$key" >"$XDG_CONFIG_HOME/ticktockrc"
     start_app
     sleep 1
     icon=$(ask IconRect "string:$trayid"); info "icon=$icon"
@@ -643,7 +649,7 @@ modifierdrag)
         check "$mod-drag-chose-nothing" "" "$(prop LastActivated)"
         call Snapshot "string:$h/modifierdrag-$mod.png"
         stop_app
-        rm -f "$XDG_CONFIG_HOME/ticktock-timepiecerc"
+        rm -f "$XDG_CONFIG_HOME/ticktockrc"
     done
     ;;
 drag)
@@ -664,7 +670,7 @@ drag)
     check moved left-top "$(prop Placement)"
     check no-pie "boolean false" "$(prop PieOpen)"
     check nothing-chosen "" "$(prop LastActivated)"
-    checkmatch saved "*Placement=left-top*" "$(cat "$XDG_CONFIG_HOME/ticktock-timepiecerc" 2>/dev/null | tr '\n' ' ')"
+    checkmatch saved "*Placement=left-top*" "$(cat "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | tr '\n' ' ')"
     call Snapshot "string:$h/dragged.png"
     # Rule 4.18: with no room the bead; click, hold and drag moves it to any
     # edge, where it stays.

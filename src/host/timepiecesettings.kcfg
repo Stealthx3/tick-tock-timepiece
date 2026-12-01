@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: Tick-Tock contributors
+SPDX-License-Identifier: GPL-2.0-or-later
+
+The Timepiece's settings (maintainer decision 18, 2026-12-01): a KConfigXT
+class writing the [Timepiece] group of the shared ~/.config/ticktockrc, as
+tick-tock-themes' docs/settings-conventions.md describes. Defaults are not
+written to the file. The per-app tray settings are keyed by app, so they
+live in subgroups ([Timepiece][TrayApps][<app key>]) that main.cpp reads and
+writes through this class's config.
+-->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name="ticktockrc"/>
+  <group name="Timepiece">
+    <entry name="Placement" type="String">
+      <label>The default placement</label>
+      <whatsthis>One of the ten placements of rule 4.8, for example bottom-center or left-top. Set by Move and by dragging The Timepiece (rule 4.15).</whatsthis>
+      <default>bottom-center</default>
+    </entry>
+    <entry name="Face" type="String">
+      <label>The clock face</label>
+      <whatsthis>minimal, classic, detailed, digital or wide-digital (rule 4.3).</whatsthis>
+      <default>classic</default>
+    </entry>
+    <entry name="AlwaysShow" type="StringList">
+      <label>Status glyphs that always show</label>
+      <whatsthis>Status glyph ids shown even when nothing is off, in use or needs attention (rule 4.12). PLACEHOLDER default: Volume (docs/status.md, open point 12).</whatsthis>
+      <default>volume</default>
+    </entry>
+    <entry name="MoveModifier" type="String">
+      <label>The modifier for a press-drag move</label>
+      <whatsthis>meta or alt: held with a press-drag, it moves The Timepiece (decision 35, way 2).</whatsthis>
+      <default>meta</default>
+    </entry>
+  </group>
+</kcfg>
