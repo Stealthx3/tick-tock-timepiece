@@ -585,7 +585,7 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - **A zoom applies at once**, not as a slide.
 - **Fans that would be cut off** (maintainer decision, adding to rule 4.2):
   - `fittingFan` (core) tries, in order: the usual fan at its apex; the usual fan shifted along the edge past the clock, just far enough; for a quarter fan the other quarter, and for a half fan a quarter toward the side with more room, each where it is and then shifted. The first that lies whole on screen is taken; if none does, the usual one.
-  - The fan's radius is the engine's `Metrics::radius` (150 px at zoom 1), mirrored here: interface need for the engine.
+  - The fan's radius is the engine's `metrics.radius` (150 px at zoom 1), read from `PieController.metrics` (tick-tock-pie-engine#16).
 - **The core pill's colour** is now the theme's: `ThemePalette.raised` (tick-tock-themes#14; Ember's is the plates' #1d232e).
 - **Tests:**
   - core `fansShiftOrFlipWhenCutOff`;
@@ -721,6 +721,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 Kept for the record; nothing left to do here.
 
 - tick-tock-pie-engine: the anchored, hubless fan (tick-tock-pie-engine#3); the remembered zoom per key and the zoom key on `summonFanJson` (#10, used since tick-tock-timepiece#33).
+- tick-tock-pie-engine: its sizes readable from QML, `PieController.metrics` (#16). The Timepiece reads `radius`, `zoomStep`, `minZoom` and `maxZoom` from it instead of mirroring them; the old numbers stay only as fallbacks for an engine from before #16.
 - tick-tock-input: matrix format 5, zoom over the bare clock (tick-tock-input#12).
 - tick-tock-shell: WirePlumber and PipeWire in `ci/install-deps.sh` (tick-tock-shell#17). Checked in the lab on 2026-12-01: the 6.6 LTS image's build finds `libwireplumber-0.5`, so the microphone glyph is built there too.
 
@@ -772,8 +773,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
 
 ## Interface needs
 
-- **tick-tock-pie-engine:** its fan radius (`Metrics::radius`) readable from QML, which The Timepiece mirrors as 150 to tell whether a fan fits.
-- **tick-tock-pie-engine:** changing a slice's description while the pie is open, for example `setDescription(path, text)` beside `setChecked` (open point 24). A shared-interface change: for the engine and integration sessions to decide.
 - **tick-tock-home-search:** none open. `org.ticktock.Home` `Menu()`, `Activate(path)` and `SummonAnchored` are merged (tick-tock-home-search#6), and The Timepiece uses them (decision 42).
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.

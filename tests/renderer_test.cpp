@@ -1315,6 +1315,12 @@ private Q_SLOTS:
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
         QObject *pie = m_view->property("pie").value<QObject *>();
+        // The fan's size comes from the engine (PieController.metrics), not a mirrored number.
+        const QVariantMap metrics = pie->property("metrics").toMap();
+        QVERIFY(metrics.contains(QStringLiteral("radius")));
+        QCOMPARE(m_view->property("fanRadius").toDouble(), metrics.value(QStringLiteral("radius")).toDouble());
+        QCOMPARE(m_view->property("zoomStep").toDouble(), metrics.value(QStringLiteral("zoomStep")).toDouble());
+        QCOMPARE(m_view->property("maxZoom").toDouble(), metrics.value(QStringLiteral("maxZoom")).toDouble());
         w->resize(800, 800);
         QTRY_COMPARE(m_controller->property("screen").toRectF().width(), 800.0); // the resize arrives later
         QMetaObject::invokeMethod(m_view, "setFanZoom", Q_ARG(QVariant, QStringLiteral("home")), Q_ARG(QVariant, 3.0));
