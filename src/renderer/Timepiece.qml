@@ -434,8 +434,20 @@ Item {
     /// The Timepiece's zoom (rule 1.15: zoom changes only size). Every size
     /// below is scaled by it: the clock, the bands, the core pill, their
     /// glyphs and ticks; the layout and the order stay. Within the pie
-    /// engine's limits (Metrics::minZoom, maxZoom: 0.5 to 3.0).
-    property real zoom: 1.0
+    /// engine's limits (Metrics::minZoom, maxZoom: 0.5 to 3.0). The person's
+    /// setting is the pie engine's remembered zoom for `clockZoomKey`: read
+    /// when The Timepiece starts, followed live when it changes elsewhere
+    /// (a settings page), and written by zoomBy(). Setting `zoom` directly
+    /// shows a zoom without saving it.
+    property real zoom: RememberedZoom.zoomFor(clockZoomKey)
+    /// The clock's key in the pie engine's RememberedZoom, beside its fans'
+    /// (integration decision, 2026-12-01: every element's zoom in one place
+    /// for the settings page).
+    readonly property string clockZoomKey: "timepiece/clock"
+    Connections {
+        target: RememberedZoom
+        function onZoomChanged(key) { if (key === root.clockZoomKey) root.zoom = RememberedZoom.zoomFor(key) }
+    }
     readonly property real minZoom: 0.5
     readonly property real maxZoom: 3.0
     readonly property real zoomScale: Math.max(minZoom, Math.min(maxZoom, zoom))
@@ -451,6 +463,7 @@ Item {
         const z = Math.max(minZoom, Math.min(maxZoom, zoomScale * Math.pow(zoomStep, notches)))
         if (z === zoomScale) return
         zoom = z
+        RememberedZoom.setZoomFor(clockZoomKey, z)
         zoomChangedByUser(z)
     }
     /// The clock takes the keyboard while the pointer is over it (maintainer
@@ -475,26 +488,27 @@ Item {
         onTriggered: if (root.wantsClockKeyboard) root.clockKeyboardRevoked = true
     }
 
-    /// The person zoomed the clock (not a setting read back): the host keeps
-    /// it as their setting (maintainer: an accessibility setting, persisted
+    /// The person zoomed the clock (not a setting read back); already saved
+    /// under `clockZoomKey` (maintainer: an accessibility setting, persisted
     /// reliably, never reset silently).
     signal zoomChangedByUser(real zoom)
     // ---- Each element's own zoom (maintainer decision, 2026-11-30: every
     // pie and The Timepiece remember their own zoom, per device; an
-    // accessibility setting). The clock's zoom is `zoom` above, kept by the
-    // host. Each of the clock's fans remembers its own through the pie
-    // engine's RememberedZoom (tick-tock-pie-engine#10, docs/zoom.md there),
-    // by its key: the summon passes it, and the engine opens the fan at it
-    // and keeps its zoom input.
+    // accessibility setting), all in the pie engine's RememberedZoom
+    // (tick-tock-pie-engine#10, docs/zoom.md there): the clock's under
+    // "timepiece/clock" (`zoom` above), each of its fans under its own key:
+    // the summon passes it, and the engine opens the fan at it and keeps its
+    // zoom input.
     function fanZoomKey(kind) {
         return "timepiece/" + (kind.startsWith("app:") ? "app" : kind === "home" || kind === "tray" ? kind : "status")
     }
     function fanZoom(kind) { return RememberedZoom.zoomFor(fanZoomKey(kind)) }
     /// Sets a fan's remembered zoom (tests, the host's test hooks).
     function setFanZoom(kind, zoom) { RememberedZoom.setZoomFor(fanZoomKey(kind), zoom) }
-    /// Back to the default for every fan of The Timepiece (tests).
-    function resetFanZooms() {
-        for (const k of ["home", "status", "tray", "app"]) RememberedZoom.reset("timepiece/" + k)
+    /// Back to the default for The Timepiece's clock and every one of its
+    /// fans (tests).
+    function resetZooms() {
+        for (const k of ["clock", "home", "status", "tray", "app"]) RememberedZoom.reset("timepiece/" + k)
     }
     readonly property real clockSize: 44 * zoomScale
     /// The wide digital face spells out the time, day and date in a capsule
