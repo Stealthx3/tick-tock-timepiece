@@ -834,6 +834,23 @@ private Q_SLOTS:
         QCOMPARE(bySlice[QStringLiteral("volume")].toMap().value(QStringLiteral("description")).toString(), QStringLiteral("50%"));
         QCOMPARE(bySlice[QStringLiteral("brightness")].toMap().value(QStringLiteral("description")).toString(), QStringLiteral("60%"));
         QCOMPARE(bySlice[QStringLiteral("battery")].toMap().value(QStringLiteral("description")).toString(), QStringLiteral("81%"));
+        // Open point 24: a value that changes while the pie is open shows in
+        // its slice's description at once (the engine's setDescription).
+        const auto descriptionOf = [&](const QString &id) {
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                if (v.toMap().value(QStringLiteral("id")).toString() == id) {
+                    return v.toMap().value(QStringLiteral("description")).toString();
+                }
+            }
+            return QString();
+        };
+        volume->setProperty("current", 0.56);
+        QTRY_COMPARE(descriptionOf(QStringLiteral("volume")), QStringLiteral("56%"));
+        m_root->property("power").value<QObject *>()->setProperty("percentage", 64);
+        QTRY_COMPARE(descriptionOf(QStringLiteral("battery")), QStringLiteral("64%"));
+        m_root->property("power").value<QObject *>()->setProperty("percentage", 81);
+        volume->setProperty("current", 0.5);
+        QTRY_COMPARE(descriptionOf(QStringLiteral("volume")), QStringLiteral("50%"));
         QVERIFY(bySlice[QStringLiteral("dnd")].toMap().value(QStringLiteral("flip")).toBool());
         QVERIFY(!bySlice[QStringLiteral("dnd")].toMap().value(QStringLiteral("checked")).toBool());
         QVERIFY(bySlice[QStringLiteral("nightlight")].toMap().value(QStringLiteral("checked")).toBool());

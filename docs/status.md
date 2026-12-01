@@ -651,6 +651,12 @@ Rule 4.12 shows each tray app by its icon. Apps that send their icon only as pix
 - **Apps that ship their own icons:** an `IconName` that is an absolute file is read from that file. A name found under the app's `IconThemePath` (laid out as an icon theme) is read from there, .svg first, then the largest .png or .xpm. Both come after the icon theme and before the pixmap. The name may not hold a path. The walk through the folder and the file size are bounded.
 - **More tests:** e2e `tray` adds an app with its own `IconThemePath` (a bare StatusNotifierItem served by `timepiece-test-trayapp --theme-path`). It ships a 16 px green and a 48 px blue icon, and shows the blue one.
 
+## The status pie's values change while it is open (former open point 24): built, in review
+
+- A slice's description ("56%", the network's name, the charge) used to be read when the pie opened. Now, while the status pie is open, `liveStatusDescriptions` computes each slice's description with the same code that builds the menu (`statusSliceBase`). On every change, it sends the descriptions to the engine with `pie.setDescription([id], text)` (tick-tock-pie-engine#18).
+- With an engine from before #18, nothing changes: the values are read when the pie opens, as before.
+- Test: renderer `statusPieControls`. With the pie open, the volume goes to 0.56 and the battery to 64 %, and their slices show "56%" and "64%".
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
@@ -707,6 +713,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 Kept for the record; nothing left to do here.
 
 - tick-tock-pie-engine: the anchored, hubless fan (tick-tock-pie-engine#3); the remembered zoom per key and the zoom key on `summonFanJson` (#10, used since tick-tock-timepiece#33).
+- tick-tock-pie-engine: `PieController.setDescription(path, text)` (#18). The status pie's slice descriptions follow their sources while it is open (former open point 24).
 - tick-tock-input: matrix format 5, zoom over the bare clock (tick-tock-input#12).
 - tick-tock-shell: WirePlumber and PipeWire in `ci/install-deps.sh` (tick-tock-shell#17). Checked in the lab on 2026-12-01: the 6.6 LTS image's build finds `libwireplumber-0.5`, so the microphone glyph is built there too.
 
@@ -742,7 +749,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
 22. **The wide digital face on a side edge** keeps the round clock's length along the edge, and its capsule is wider than the pills there. No plate shows that case.
 23. **A right-click on a tray app's icon reads its menu synchronously** (up to 0.5 s per call) before the fan opens. To make asynchronous if real apps are slow.
 
-24. **The status pie's values are read when it opens.** A value that changes while it is open shows in the dial and in flip slices, but not in a slice's description ("56%") until the pie opens again. It cannot be fixed here alone: the pie engine can change a flip slice's state while a pie is open (`PieController.setChecked`), but not a slice's description, and the menu model is a shared interface (interface needs). Recommended default: an engine call `setDescription(path, text)` shaped like `setChecked`. The Timepiece would then call it from the status sources' change signals.
 25. **The dial near the edge:** tick-tock-controls moves it just far enough to stay whole on screen (its open point 11). From the status band it covers The Timepiece's bands while open, drawn over them.
 26. **Night light off in System Settings:** the flip shows off, and turning it on does nothing. Nor does it lift another program's inhibition. Turning night light itself on would mean changing KWin's settings, which is not done here.
 27. **Power profile names** (PLACEHOLDER, English): Power save, Balanced, Performance. Battery's slice shows the charge ("81%", "charging"), or the current profile with no battery. With no profiles offered, it is a placeholder.
