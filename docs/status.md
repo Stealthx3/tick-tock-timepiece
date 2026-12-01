@@ -774,6 +774,10 @@ Questions the design documents do not answer; each has a marked placeholder in c
 33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
 41. **Tray settings wording and window**: decided in artbook 5.13 (plate p. 98) and built. Still PLACEHOLDER: the empty state "No tray apps", and a new schedule's first range. Former placeholder wording: "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "Per screen", "On a schedule", "Screens", "Schedule", the weekday names, "to", "Remove", "Add a time", "(not running)"; also the new schedule's first range, weekdays 09:00 to 17:00. Kept apps that are not running are listed by key, since their title is not known.
 45. **The pie's moment under a Meta-drag:** the pie the press opens shows until the first move past the drag distance, because the surface learns the modifiers only after it has the keyboard. Taking the keyboard on hover, or KWin passing the modifiers with the press, would avoid it.
+46. **The Wi-Fi list while NetworkManager is slow:**
+    - A hold on Wi-Fi reads the network list with blocking calls (`NetworkStatus::networks()`, 500 ms each: saved connections, then access points), and `connectTo` looks up the saved connection and the access point the same way. A slow NetworkManager freezes The Timepiece for that long.
+    - Making it non-blocking means the list may not be ready when the hold opens it, so what shows meanwhile is a design question.
+    - Recommended default: start reading when the press on Wi-Fi begins (before the hold fires), and open the list from the last list read, marked as refreshing, if the new one is not in yet. Its rows update in place when the new list arrives.
 
 ## Interface needs
 
