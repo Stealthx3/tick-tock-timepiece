@@ -9,7 +9,11 @@
 //     menu itself, as the clock's fan, so a press-drag-release stroke works,
 //     and asks tick-tock-home to run the chosen leaf. Menu() is read at each
 //     summon (there is no change signal).
-//  2. SummonAnchored(int x, int y, string anchor, string screen): tick-tock-
+//  2. SummonAnchoredKeyed(int x, int y, string anchor, string screen, string
+//     zoomKey) when tick-tock-home offers it (tick-tock-home-search#16), with
+//     the zoom key "timepiece/home", so the home fan from the clock remembers
+//     its own zoom; otherwise SummonAnchored(int x, int y, string anchor,
+//     string screen): tick-tock-
 //     home opens its own home pie as the anchored, hubless fan and runs what
 //     is chosen. x, y: the fan's apex in global logical coordinates; anchor:
 //     the direction the fan opens ("top", "bottom", "left", "right", or a
@@ -73,6 +77,7 @@ private:
     QDBusConnection m_bus;
     bool m_available = false;
     bool m_menuAvailable = false;
+    bool m_keyed = false; ///< SummonAnchoredKeyed(iisss) is offered.
     QPointF m_origin;
     QString m_screen;
 };

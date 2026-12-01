@@ -51,7 +51,7 @@ if(TICKTOCK_BUILD_RENDERER AND _have_engine_qml)
         TEST_NAME tick-tock-timepiece.renderer.timepiece
         LINK_LIBRARIES Qt6::Quick Qt6::QuickTest Qt6::Test)
     set_tests_properties(tick-tock-timepiece.renderer.timepiece PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX}")
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-config")
 elseif(TICKTOCK_BUILD_RENDERER)
     message(STATUS "tick-tock-timepiece: the renderer test needs the org.ticktock.pieengine, org.ticktock.controls and org.ticktock.input QML modules and the input matrix; skipped")
 endif()

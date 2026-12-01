@@ -1193,6 +1193,7 @@ private Q_SLOTS:
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
         QObject *pie = m_view->property("pie").value<QObject *>();
+        QMetaObject::invokeMethod(m_view, "resetFanZooms"); // fans remember their zoom in the config file
         QSignalSpy saved(m_view, SIGNAL(zoomChangedByUser(qreal)));
         const QPointF c = m_view->property("clockRect").toRectF().center();
         // Ctrl and the wheel over the bare clock: one notch in.
@@ -1224,7 +1225,7 @@ private Q_SLOTS:
         pie->metaObject()->invokeMethod(pie, "dismiss");
         QTRY_VERIFY(!pie->property("open").toBool());
         m_view->setProperty("zoom", 1.0);
-        m_view->setProperty("fanZooms", QVariantMap());
+        QMetaObject::invokeMethod(m_view, "resetFanZooms");
     }
 
     // Rule 4.2 with the maintainer's decision of 2026-11-30: at a fan zoom
@@ -1237,7 +1238,7 @@ private Q_SLOTS:
         QObject *pie = m_view->property("pie").value<QObject *>();
         w->resize(800, 800);
         QTRY_COMPARE(m_controller->property("screen").toRectF().width(), 800.0); // the resize arrives later
-        m_view->setProperty("fanZooms", QVariantMap{{QStringLiteral("home"), 3.0}});
+        QMetaObject::invokeMethod(m_view, "setFanZoom", Q_ARG(QVariant, QStringLiteral("home")), Q_ARG(QVariant, 3.0));
         QVERIFY(QQuickTest::qWaitForPolish(w));
         QTest::mouseClick(w, Qt::LeftButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
         QVERIFY(pie->property("open").toBool());
@@ -1257,7 +1258,7 @@ private Q_SLOTS:
             QVERIFY2(px >= -0.5 && px <= 800.5, qPrintable(QString::number(px)));
         }
         pie->metaObject()->invokeMethod(pie, "dismiss");
-        m_view->setProperty("fanZooms", QVariantMap());
+        QMetaObject::invokeMethod(m_view, "resetFanZooms");
         w->resize(1280, 800);
         QTRY_COMPARE(m_controller->property("screen").toRectF().width(), 1280.0);
     }
