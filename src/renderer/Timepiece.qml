@@ -33,7 +33,10 @@ Item {
     id: root
 
     required property TimepieceController controller
-    /// Effects speed: 1 is the default half-speed look; 0 turns animation off.
+    /// The Timepiece's own speed: 1 is the standard look, 0 turns animation
+    /// off. The host sets it from [Timepiece] TimepieceSpeed or [Animation]
+    /// AllEffects. The pies and the controls have speeds of their own, so
+    /// they only follow it to 0 (tests).
     property real motionScale: 1
     /// The controls' own speed setting (tick-tock-controls' AnimationSpeed:
     /// [Controls] ControlsSpeed, else [Animation] AllEffects in ticktockrc),
@@ -1016,7 +1019,7 @@ Item {
     PieView {
         anchors.fill: parent
         controller: pie
-        motionScale: root.motionScale
+        motionScale: root.motionScale > 0 ? 1 : 0 // the pie engine's own speed, later
         look: ActiveTheme.look // the active theme draws the pies (tick-tock-themes)
         z: 0
     }
@@ -1524,7 +1527,7 @@ Item {
     ControlLayer {
         anchors.fill: parent
         host: controls
-        motionScale: root.motionScale * root.controlsMotionScale
+        motionScale: root.motionScale > 0 ? root.controlsMotionScale : 0
         z: 1.5
     }
 

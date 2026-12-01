@@ -65,7 +65,7 @@ window() { # title [--player]
 start_app() {
     QML_IMPORT_PATH="$TT_QMLPATH" QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="org.ticktock.timepiece.host.debug=true" \
         WAYLAND_DEBUG="${TT_WAYLAND_DEBUG:-0}" \
-        TICKTOCK_TIMEPIECE_COMMIT_STATE=1 "$TT_APP" --motion 0 "$@" >>"$h/app.log" 2>&1 &
+        TICKTOCK_TIMEPIECE_COMMIT_STATE=1 "$TT_APP" ${TT_MOTION_ARGS---motion 0} "$@" >>"$h/app.log" 2>&1 &
     app_pid=$!
     i=0
     while [ "$i" -lt 50 ]; do
@@ -130,6 +130,16 @@ show)
     "$TT_FAKE" move $((x - 300)) $((y - 20)) sleep 200 click left sleep 500
     check home-closed "boolean false" "$(prop PieOpen)"
     checkmatch chose-apps "home:apps:*" "$(prop LastActivated)"
+    # The Timepiece's speed without --motion: [Animation] AllEffects (slower,
+    # seeded above), then its own [Timepiece] TimepieceSpeed over it.
+    stop_app
+    TT_MOTION_ARGS= start_app
+    checkmatch speed-from-all-effects "* 2" "$(prop MotionScale)"
+    stop_app
+    printf '[Timepiece]\nTimepieceSpeed=fast\n' >>"$XDG_CONFIG_HOME/ticktockrc"
+    TT_MOTION_ARGS= start_app
+    checkmatch speed-of-its-own "* 0.75" "$(prop MotionScale)"
+    checkmatch controls-keep-their-speed "* 2" "$(prop ControlsMotionScale)"
     ;;
 statuspie)
     window Notifications --notifications 0 # Do not disturb's source (a stand-in)
