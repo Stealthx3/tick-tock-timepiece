@@ -124,12 +124,14 @@ private:
 // --notifications N: no window; a stand-in for tick-tock-notifications'
 // org.ticktock.Notifications at /Notifications, with N waiting. SetWaiting
 // changes the count (WaitingChanged); ToggleRecall and OpenHistory print
-// their name on standard output.
+// their name on standard output. DoNotDisturb with DoNotDisturbChanged and
+// SetDoNotDisturb, as tick-tock-notifications has them.
 class Notifications : public QObject
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.ticktock.Notifications")
     Q_PROPERTY(int Waiting READ waiting)
+    Q_PROPERTY(bool DoNotDisturb READ doNotDisturb)
 public:
     explicit Notifications(int waiting)
         : m_waiting(waiting)
@@ -139,7 +141,18 @@ public:
     {
         return m_waiting;
     }
+    bool doNotDisturb() const
+    {
+        return m_doNotDisturb;
+    }
 public Q_SLOTS:
+    void SetDoNotDisturb(bool on)
+    {
+        if (on != m_doNotDisturb) {
+            m_doNotDisturb = on;
+            Q_EMIT DoNotDisturbChanged(on);
+        }
+    }
     void SetWaiting(int count)
     {
         m_waiting = count;
@@ -155,6 +168,7 @@ public Q_SLOTS:
     }
 Q_SIGNALS:
     void WaitingChanged(int count);
+    void DoNotDisturbChanged(bool on);
 
 private:
     static void said(const char *what)
@@ -163,6 +177,7 @@ private:
         std::fflush(stdout);
     }
     int m_waiting;
+    bool m_doNotDisturb = false;
 };
 
 class TestWindow : public QRasterWindow

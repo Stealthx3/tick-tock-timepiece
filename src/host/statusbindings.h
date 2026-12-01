@@ -12,8 +12,7 @@
 
 #pragma once
 
-#include <KConfigWatcher>
-#include <KSharedConfig>
+#include <QDBusConnection>
 #include <QObject>
 #include <QStringList>
 
@@ -93,23 +92,28 @@ private:
     bool m_on = false;
 };
 
-/// `do-not-disturb`: tick-tock-notifications' own setting, [General]
-/// DoNotDisturb in tick-tock-notificationsrc, which that program rereads when
-/// it changes (its docs/status.md). Writing the file works whether or not it
-/// is running.
+/// `do-not-disturb`: tick-tock-notifications' setting, over its D-Bus
+/// interface org.ticktock.Notifications at /Notifications: the DoNotDisturb
+/// property, its DoNotDisturbChanged(b) signal and SetDoNotDisturb(b). Each
+/// component writes only its own group of ticktockrc (decision 18), so this
+/// no longer writes notifications' setting itself. Unavailable (dimmed)
+/// while tick-tock-notifications is not running. Nothing blocks.
 class DoNotDisturbBinding : public SwitchBinding
 {
     Q_OBJECT
 public:
-    explicit DoNotDisturbBinding(QObject *parent = nullptr);
+    explicit DoNotDisturbBinding(QObject *parent = nullptr, const QDBusConnection &bus = QDBusConnection::sessionBus());
 
 protected:
     void switchSource(bool on) override;
 
+private Q_SLOTS:
+    void onChanged(bool on);
+
 private:
     void read();
-    KSharedConfig::Ptr m_config;
-    KConfigWatcher::Ptr m_watcher;
+    QDBusConnection m_bus;
+    int m_generation = 0; ///< Drops an answer to an older read.
 };
 
 /// `night-light-on`: KWin's night light (org.kde.KWin.NightLight), the
