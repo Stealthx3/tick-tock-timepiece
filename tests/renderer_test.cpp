@@ -1193,7 +1193,7 @@ private Q_SLOTS:
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
         QObject *pie = m_view->property("pie").value<QObject *>();
-        QMetaObject::invokeMethod(m_view, "resetFanZooms"); // fans remember their zoom in the config file
+        QMetaObject::invokeMethod(m_view, "resetZooms"); // fans remember their zoom in the config file
         QSignalSpy saved(m_view, SIGNAL(zoomChangedByUser(qreal)));
         const QPointF c = m_view->property("clockRect").toRectF().center();
         // Ctrl and the wheel over the bare clock: one notch in.
@@ -1202,13 +1202,28 @@ private Q_SLOTS:
         QVERIFY(qAbs(m_view->property("zoomScale").toDouble() - 1.12) < 1e-6);
         QCOMPARE(saved.size(), 1);
         QVERIFY(!pie->property("open").toBool());
+        // Saved in the pie engine's remembered zoom, under the clock's key,
+        // beside its fans' (integration decision, 2026-12-01).
+        auto *remembered = m_engine.singletonInstance<QObject *>("org.ticktock.pieengine", "RememberedZoom");
+        QVERIFY(remembered);
+        const auto clockZoom = [&] {
+            qreal z = 0;
+            QMetaObject::invokeMethod(remembered, "zoomFor", Q_RETURN_ARG(qreal, z), Q_ARG(QString, QStringLiteral("timepiece/clock")));
+            return z;
+        };
+        QVERIFY(qAbs(clockZoom() - 1.12) < 1e-6);
         // Without Ctrl the wheel does not zoom.
         QWheelEvent plain(c, w->mapToGlobal(c), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QGuiApplication::sendEvent(w, &plain);
         QVERIFY(qAbs(m_view->property("zoomScale").toDouble() - 1.12) < 1e-6);
-        // A setting read back (a settings page) is followed, not saved again.
-        m_view->setProperty("zoom", 1.25);
+        // A change made elsewhere (a settings page) is followed, not saved again.
+        QMetaObject::invokeMethod(remembered, "setZoomFor", Q_ARG(QString, QStringLiteral("timepiece/clock")), Q_ARG(qreal, 1.25));
+        QVERIFY(qAbs(m_view->property("zoomScale").toDouble() - 1.25) < 1e-6);
         QCOMPARE(saved.size(), 1);
+        // A zoom only shown (the host's SetZoom test hook) is not saved.
+        m_view->setProperty("zoom", 2.0);
+        QVERIFY(qAbs(clockZoom() - 1.25) < 1e-6);
+        m_view->setProperty("zoom", 1.25);
         // The home fan opens at its own zoom, not the clock's.
         const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
         QTest::mouseClick(w, Qt::LeftButton, {}, clock);
@@ -1225,7 +1240,7 @@ private Q_SLOTS:
         pie->metaObject()->invokeMethod(pie, "dismiss");
         QTRY_VERIFY(!pie->property("open").toBool());
         m_view->setProperty("zoom", 1.0);
-        QMetaObject::invokeMethod(m_view, "resetFanZooms");
+        QMetaObject::invokeMethod(m_view, "resetZooms");
     }
 
     // Rule 4.2 with the maintainer's decision of 2026-11-30: at a fan zoom
@@ -1258,7 +1273,7 @@ private Q_SLOTS:
             QVERIFY2(px >= -0.5 && px <= 800.5, qPrintable(QString::number(px)));
         }
         pie->metaObject()->invokeMethod(pie, "dismiss");
-        QMetaObject::invokeMethod(m_view, "resetFanZooms");
+        QMetaObject::invokeMethod(m_view, "resetZooms");
         w->resize(1280, 800);
         QTRY_COMPARE(m_controller->property("screen").toRectF().width(), 1280.0);
     }
