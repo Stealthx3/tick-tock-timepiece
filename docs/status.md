@@ -579,8 +579,9 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - One notch is ×1.12, the engine's `zoomStep`.
 - **Each element's own zoom** (maintainer decision, updated 2026-12-01):
   - **The clock's zoom is the person's setting.** It is saved when they zoom (`zoomChangedByUser`, `[Timepiece] Zoom` in `ticktock-timepiecerc`) and followed live when it changes elsewhere, such as a settings page (`KConfigWatcher`). It is shown within the limits and never written back clamped, so it is never reset silently.
-  - **Each of the clock's fans keeps its own zoom.** TEMPORARY SEAM: kept by kind for the session (`fanZooms`); a fan opens at 1 and is zoomed to it right after the summon (`applyZoomToFan`); its own zoom input updates it. The clock's zoom does not carry over to the fans.
-  - When tick-tock-pie-engine#10 (per-key remembered zoom) is in the pin, the clock moves to `RememberedZoom` key `timepiece/clock` (with a one-time copy of `[Timepiece] Zoom`), and each fan opens with its key (`timepiece/home`, `timepiece/status`, `timepiece/tray`, `timepiece/app`), with no seam.
+  - **Each of the clock's fans keeps its own zoom**, through the pie engine's `RememberedZoom` (tick-tock-pie-engine#10): the summon passes the fan's key, and the engine opens the fan at its remembered zoom and keeps what its own zoom input sets. Keys: `timepiece/home`, `timepiece/tray`, `timepiece/app`, and `timepiece/status` for the status pie with its lists and Night light's pad. The clock's zoom does not carry over to the fans.
+  - When tick-tock-home draws the home fan itself, The Timepiece calls `SummonAnchoredKeyed(iisss)` with `timepiece/home` (tick-tock-home-search#16) when home offers it (found by introspection), and falls back to `SummonAnchored(iiss)`, under home's own key, otherwise. Host test `home-link` covers it.
+  - Still to move: the clock's zoom, to `RememberedZoom` key `timepiece/clock`, with a one-time copy of `[Timepiece] Zoom`.
 - **The bare clock:** tick-tock-input's matrix format 5 rows (`when: timepiece`), through a `PieInputArea` over the clock with `onTimepiece` true, which gives `timepieceZoomRequested(delta)`. Covered: Ctrl and the wheel, a pinch, Ctrl with plus, = or minus. It sits under the clock's MouseArea, so clicks stay the clock's. The keys need the keyboard: see the next section.
 - **A zoom applies at once**, not as a slide.
 - **Fans that would be cut off** (maintainer decision, adding to rule 4.2):
@@ -616,6 +617,13 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - Ctrl and = zoom the clock and save it;
   - leaving gives the keyboard back, and typing reaches the app again.
   - The fake-input driver's scroll is continuous, which `PieInputArea` counts as a touchpad's (a touchpad zooms with a pinch), so Ctrl and the wheel are the renderer test's.
+
+## The fans' remembered zoom from the pie engine: built, in review
+
+- The session seam is gone (`fanZooms`, `applyZoomToFan`). Each fan opens through `summonFanJson`'s last argument, its zoom key, and `RememberedZoom` in `~/.config/ticktockrc` `[Pie][Zoom]` keeps it per device.
+- The fit check reads the fan's own zoom from `RememberedZoom.zoomFor(key)`.
+- The renderer test keeps its remembered zooms in its own config folder (`XDG_CONFIG_HOME`), and resets the fans' keys first.
+- **Results in the lab (2026-12-01)**, with tick-tock-pie-engine main (56d7c1e): Plasma 6.8.3 25/25; Plasma 6.6.7 LTS 23/23; no Plasma installed 4/4.
 
 ## Next
 

@@ -482,30 +482,19 @@ Item {
     // ---- Each element's own zoom (maintainer decision, 2026-11-30: every
     // pie and The Timepiece remember their own zoom, per device; an
     // accessibility setting). The clock's zoom is `zoom` above, kept by the
-    // host. Each of the clock's fans remembers its own zoom as a pie.
-    // TEMPORARY SEAM until tick-tock-pie-engine's remembered zoom per key
-    // lands: a fan's zoom is kept here, by kind, for the session; it opens at
-    // 1 and is zoomed to it right after the summon (applyZoomToFan); while it
-    // is open, its own zoom input (through PieInputArea) updates it.
-    property var fanZooms: ({})
-    function fanKey(kind) { return kind.startsWith("app:") ? "app" : kind.startsWith("list:") ? "list" : kind.startsWith("pad:") ? "pad" : kind }
-    function fanZoom(kind) { return fanZooms[fanKey(kind)] || 1 }
-    property bool applyingZoom: false
-    function applyZoomToFan(kind) {
-        const n = Math.round(Math.log(fanZoom(kind)) / Math.log(zoomStep))
-        if (n !== 0) pie.zoomBy(n)
+    // host. Each of the clock's fans remembers its own through the pie
+    // engine's RememberedZoom (tick-tock-pie-engine#10, docs/zoom.md there),
+    // by its key: the summon passes it, and the engine opens the fan at it
+    // and keeps its zoom input.
+    function fanZoomKey(kind) {
+        return "timepiece/" + (kind.startsWith("app:") ? "app" : kind === "home" || kind === "tray" ? kind : "status")
     }
-    Connections {
-        target: pie
-        function onChanged() {
-            if (root.applyingZoom || !pie.open || root.openPie === "") return
-            const key = root.fanKey(root.openPie)
-            if (Math.abs(pie.zoom - root.fanZoom(key)) > 1e-6) {
-                const m = Object.assign({}, root.fanZooms)
-                m[key] = pie.zoom
-                root.fanZooms = m
-            }
-        }
+    function fanZoom(kind) { return RememberedZoom.zoomFor(fanZoomKey(kind)) }
+    /// Sets a fan's remembered zoom (tests, the host's test hooks).
+    function setFanZoom(kind, zoom) { RememberedZoom.setZoomFor(fanZoomKey(kind), zoom) }
+    /// Back to the default for every fan of The Timepiece (tests).
+    function resetFanZooms() {
+        for (const k of ["home", "status", "tray", "app"]) RememberedZoom.reset("timepiece/" + k)
     }
     readonly property real clockSize: 44 * zoomScale
     /// The wide digital face spells out the time, day and date in a capsule
@@ -754,12 +743,9 @@ Item {
         openPie = kind
         controller.held = true
         let ok
-        // The fan opens at zoom 1 and is then zoomed to The Timepiece's: not
-        // a change of zoom to follow (applyZoomToFan).
-        applyingZoom = true
         if (typeof pie.summonFanJson === "function") {
             ok = pie.summonFanJson(json, f.x, f.y, f.corner ? PieController.CornerFan : PieController.EdgeFan,
-                                   f.spanStart, hubless, dead, PieController.NodeChain, kind === "home", held)
+                                   f.spanStart, hubless, dead, PieController.NodeChain, kind === "home", held, fanZoomKey(kind))
         } else {
             // FALLBACK for an engine without the anchored fan: an edge fan
             // with a hub, placed by the engine's edge rule.
@@ -769,10 +755,7 @@ Item {
             console.warn("Timepiece: the", kind, "pie was refused:", pie.lastError)
             openPie = ""
             controller.held = false
-        } else {
-            applyZoomToFan(kind)
         }
-        applyingZoom = false
         return ok
     }
     function closePie() { if (pie.open) pie.dismiss() }

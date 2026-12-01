@@ -681,9 +681,7 @@ public Q_SLOTS:
     /// "status", "tray"; tests and the Dell check).
     void SetFanZoom(const QString &kind, double zoom)
     {
-        QVariantMap m = mapProperty(m_root, "fanZooms");
-        m[kind] = zoom;
-        m_root->setProperty("fanZooms", m);
+        QMetaObject::invokeMethod(m_root, "setFanZoom", Q_ARG(QVariant, kind), Q_ARG(QVariant, zoom));
     }
     /// Opens one of The Timepiece's fans, "home", "status" or "tray", as a
     /// click would (tests and the Dell check, where no input can be faked).

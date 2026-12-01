@@ -65,6 +65,25 @@ public Q_SLOTS:
     }
 };
 
+// tick-tock-home with the keyed summon (tick-tock-home-search#16).
+class KeyedHome : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ticktock.Home")
+public:
+    QString last;
+    QString plain;
+public Q_SLOTS:
+    void SummonAnchored(int x, int y, const QString &anchor, const QString &screen)
+    {
+        plain = u"%1,%2 %3 %4"_s.arg(x).arg(y).arg(anchor, screen);
+    }
+    void SummonAnchoredKeyed(int x, int y, const QString &anchor, const QString &screen, const QString &zoomKey)
+    {
+        last = u"%1,%2 %3 %4 %5"_s.arg(x).arg(y).arg(anchor, screen, zoomKey);
+    }
+};
+
 class OldHome : public QObject
 {
     Q_OBJECT
@@ -112,6 +131,21 @@ class HomeLinkTest : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    // tick-tock-home-search#16: when the keyed summon is offered it is used,
+    // with the clock's home fan's own zoom key.
+    void keyedSummonCarriesTheZoomKey()
+    {
+        KeyedHome home;
+        serve(u"keyed"_s, &home);
+        HomeLink link(nullptr, QDBusConnection::sessionBus());
+        QTRY_VERIFY(link.available());
+        link.setScreen(QPointF(100, 0), u"DP-1"_s);
+        QVERIFY(link.summon(40, 700, u"top"_s));
+        QTRY_COMPARE(home.last, u"140,700 top DP-1 timepiece/home"_s);
+        QVERIFY(home.plain.isEmpty());
+        stop(u"keyed"_s);
+    }
+
     void noHomeNoSummon()
     {
         HomeLink link(nullptr, QDBusConnection::sessionBus());

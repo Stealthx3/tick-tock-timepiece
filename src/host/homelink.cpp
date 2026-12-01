@@ -69,7 +69,10 @@ void HomeLink::check()
             }
             return found && sig == expected;
         };
-        setAvailable(offers(method, signature));
+        // SummonAnchoredKeyed(iisss) (tick-tock-home-search#16): the same,
+        // with the fan's zoom key, so it remembers its own zoom.
+        m_keyed = offers(u"SummonAnchoredKeyed"_s, u"iisss"_s);
+        setAvailable(m_keyed || offers(method, signature));
         setMenuAvailable(offers(u"Menu"_s, QString()) && offers(u"Activate"_s, u"s"_s));
     });
 }
@@ -123,8 +126,11 @@ bool HomeLink::summon(qreal x, qreal y, const QString &anchor)
     if (!m_available) {
         return false;
     }
-    QDBusMessage call = QDBusMessage::createMethodCall(homeService, homePath, homeInterface, method);
+    QDBusMessage call = QDBusMessage::createMethodCall(homeService, homePath, homeInterface, m_keyed ? u"SummonAnchoredKeyed"_s : method);
     call << int(qRound(m_origin.x() + x)) << int(qRound(m_origin.y() + y)) << anchor << m_screen;
+    if (m_keyed) {
+        call << u"timepiece/home"_s; // the clock's home fan remembers its own zoom
+    }
     auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(call, 2000), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
         c->deleteLater();
