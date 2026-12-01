@@ -511,6 +511,51 @@ private Q_SLOTS:
         QTest::mouseRelease(w, Qt::LeftButton, {}, p);
         QCOMPARE(home->property("activated").toString(), QStringLiteral("windows"));
 
+        // The pie navigation rule (tick-tock-pie-engine#39): movement alone
+        // never opens a submenu, however far the stroke goes; releasing the
+        // held press on Apps opens it, as a new pie where it happened.
+        home->setProperty("activated", QString());
+        QTest::mouseMove(w, clock + QPoint(1, 0)); // rest on the clock first (see above)
+        QTest::mouseMove(w, clock);
+        QTest::mousePress(w, Qt::LeftButton, {}, clock);
+        QVERIFY(pie->property("open").toBool());
+        p = slicePoint(pie, QStringLiteral("Apps"));
+        const QPoint far = clock + (p - clock) * 2; // well past the rim
+        for (int i = 1; i <= 8; ++i) {
+            QTest::mouseMove(w, clock + (far - clock) * i / 8);
+        }
+        QCOMPARE(pie->property("levels").toList().size(), 1);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Apps|Windows|Power"));
+        for (int i = 1; i <= 4; ++i) {
+            QTest::mouseMove(w, far + (p - far) * i / 4);
+        }
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Konsole"));
+        QCOMPARE(home->property("activated").toString(), QString());
+        QMetaObject::invokeMethod(pie, "dismiss");
+
+        // Out to a slice and back to the clock, then let go: it cancels
+        // (rule 1.4), and nothing runs.
+        QTest::mouseMove(w, clock + QPoint(1, 0));
+        QTest::mouseMove(w, clock);
+        QTest::mousePress(w, Qt::LeftButton, {}, clock);
+        p = slicePoint(pie, QStringLiteral("Power"));
+        for (int i = 1; i <= 6; ++i) {
+            QTest::mouseMove(w, clock + (p - clock) * i / 6);
+        }
+        for (int i = 1; i <= 6; ++i) {
+            QTest::mouseMove(w, p + (clock - p) * i / 6);
+        }
+        QTest::mouseRelease(w, Qt::LeftButton, {}, clock);
+        QVERIFY(!pie->property("open").toBool());
+        QCOMPARE(home->property("activated").toString(), QString());
+
+        // A press released where it began is a click: the fan stays open (rule 4.2).
+        QTest::mouseClick(w, Qt::LeftButton, {}, clock);
+        QVERIFY(pie->property("open").toBool());
+        QMetaObject::invokeMethod(pie, "dismiss");
+
         // Menu() gives nothing: the fallback, tick-tock-home's own pie.
         home->setProperty("menuAvailable", false);
         QTest::mouseClick(w, Qt::LeftButton, {}, clock);
