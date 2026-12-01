@@ -244,12 +244,19 @@ TrayHost::TrayHost(QObject *parent)
         bus.connect(watcherService, watcherPath, watcherService, u"StatusNotifierItemUnregistered"_s, this, SLOT(removeItem(QString)));
         QDBusMessage get = QDBusMessage::createMethodCall(watcherService, watcherPath, u"org.freedesktop.DBus.Properties"_s, u"Get"_s);
         get << watcherService << u"RegisteredStatusNotifierItems"_s;
-        const QDBusMessage reply = bus.call(get, QDBus::Block, 1000);
-        if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
-            for (const QString &item : reply.arguments().first().value<QDBusVariant>().variant().toStringList()) {
-                addItem(item);
+        // Without blocking: a slow watcher (kded) never holds up The
+        // Timepiece's start. An item that registers meanwhile arrives by
+        // its signal; addItem() ignores one it already has.
+        auto *w = new QDBusPendingCallWatcher(bus.asyncCall(get, 1000), this);
+        connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *pending) {
+            pending->deleteLater();
+            const QDBusMessage reply = pending->reply();
+            if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
+                for (const QString &item : reply.arguments().first().value<QDBusVariant>().variant().toStringList()) {
+                    addItem(item);
+                }
             }
-        }
+        });
     }
     // Announce this host, so items register (the specification's handshake).
     const QString hostName = u"org.kde.StatusNotifierHost-%1"_s.arg(QCoreApplication::applicationPid());

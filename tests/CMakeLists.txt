@@ -72,6 +72,13 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_homelink_test PRIVATE Qt6::DBus Qt6::Test)
     add_test(NAME tick-tock-timepiece.host.home-link
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_homelink_test>)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Gui)
+    add_executable(timepiece_trayhost_test host/trayhost_test.cpp ${PROJECT_SOURCE_DIR}/src/host/trayhost.cpp ${PROJECT_SOURCE_DIR}/src/host/dbusmenu.cpp)
+    target_include_directories(timepiece_trayhost_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_trayhost_test PRIVATE Qt6::DBus Qt6::Gui Qt6::Test)
+    add_test(NAME tick-tock-timepiece.host.tray-host
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_trayhost_test>)
+    set_tests_properties(tick-tock-timepiece.host.tray-host PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_executable(timepiece_windowslink_test host/windowslink_test.cpp ${PROJECT_SOURCE_DIR}/src/host/windowslink.cpp)
     target_include_directories(timepiece_windowslink_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
     target_link_libraries(timepiece_windowslink_test PRIVATE Qt6::DBus Qt6::Test)

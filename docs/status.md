@@ -651,6 +651,11 @@ Rule 4.12 shows each tray app by its icon. Apps that send their icon only as pix
 - **Apps that ship their own icons:** an `IconName` that is an absolute file is read from that file. A name found under the app's `IconThemePath` (laid out as an icon theme) is read from there, .svg first, then the largest .png or .xpm. Both come after the icon theme and before the pixmap. The name may not hold a path. The walk through the folder and the file size are bounded.
 - **More tests:** e2e `tray` adds an app with its own `IconThemePath` (a bare StatusNotifierItem served by `timepiece-test-trayapp --theme-path`). It ships a 16 px green and a 48 px blue icon, and shows the blue one.
 
+## The tray's start without blocking on kded's watcher: built, in review
+
+- With someone else's StatusNotifierWatcher (kded in a Plasma session), `TrayHost` read the items already registered with a blocking `Get` (1 s) in its constructor, which held up The Timepiece's start. It is now async. An item that registers meanwhile arrives by the watcher's signal, and `addItem()` ignores one it already has.
+- Test: new host `tray-host` (a stand-in watcher on a private bus). The items are not there when the constructor returns and arrive after it; a later item arrives once; the host registers itself.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
