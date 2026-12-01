@@ -24,11 +24,112 @@
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
+#include <QDirIterator>
+#include <QFileInfo>
+#include <QIcon>
+#include <QImageReader>
 
 using namespace Qt::StringLiterals;
 
 namespace
 {
+TrayHost *s_host = nullptr;
+int s_pixmapSerial = 0;
+const QString pixmapPrefix = u"tray-pixmap/"_s;
+
+/// The largest of a StatusNotifierItem's pixmaps (IconPixmap,
+/// AttentionIconPixmap: a(iiay), each ARGB32 in network byte order), or a
+/// null image.
+QImage largestPixmap(const QVariant &value)
+{
+    if (!value.canConvert<QDBusArgument>()) {
+        return {};
+    }
+    const QDBusArgument arg = value.value<QDBusArgument>();
+    if (arg.currentType() != QDBusArgument::ArrayType) {
+        return {};
+    }
+    QImage best;
+    arg.beginArray();
+    while (!arg.atEnd()) {
+        int w = 0;
+        int h = 0;
+        QByteArray data;
+        arg.beginStructure();
+        arg >> w >> h >> data;
+        arg.endStructure();
+        // Bounded: an app's bytes are not trusted with any size.
+        if (w <= 0 || h <= 0 || w > 1024 || h > 1024 || data.size() < qsizetype(w) * h * 4 || qint64(w) * h <= qint64(best.width()) * best.height()) {
+            continue;
+        }
+        QImage image(w, h, QImage::Format_ARGB32);
+        const auto *src = reinterpret_cast<const uchar *>(data.constData());
+        for (int y = 0; y < h; ++y) {
+            auto *line = reinterpret_cast<QRgb *>(image.scanLine(y));
+            for (int x = 0; x < w; ++x) {
+                const uchar *px = src + 4 * (qsizetype(y) * w + x);
+                line[x] = qRgba(px[1], px[2], px[3], px[0]);
+            }
+        }
+        best = image;
+    }
+    arg.endArray();
+    return best;
+}
+
+/// An icon the app ships itself: `name` as an absolute file, or a file
+/// named `name` (.svg first, then the largest .png or .xpm) under its
+/// IconThemePath, laid out as an icon theme. A null image otherwise.
+QImage appIcon(const QString &themePath, const QString &name)
+{
+    constexpr qint64 maxBytes = 4 * 1024 * 1024;
+    constexpr int maxEntries = 4000; // a bound on the walk through the app's folder
+    const QSize svgSize(64, 64);
+    const auto load = [&](const QString &file) {
+        const QFileInfo info(file);
+        if (!info.isFile() || info.size() > maxBytes) {
+            return QImage();
+        }
+        QImageReader reader(file);
+        if (file.endsWith(u".svg"_s) || file.endsWith(u".svgz"_s)) {
+            reader.setScaledSize(svgSize);
+        }
+        const QSize size = reader.size();
+        if (size.isValid() && (size.width() > 1024 || size.height() > 1024)) {
+            reader.setScaledSize(size.scaled(1024, 1024, Qt::KeepAspectRatio));
+        }
+        return reader.read();
+    };
+    if (name.isEmpty()) {
+        return {};
+    }
+    if (QFileInfo(name).isAbsolute()) {
+        return load(name);
+    }
+    // A name, not a path: nothing outside the app's folder.
+    if (themePath.isEmpty() || name.contains(u'/') || name.startsWith(u'.')) {
+        return {};
+    }
+    QString svg;
+    QString best;
+    QSize bestSize;
+    QDirIterator it(themePath, {name + u".svg"_s, name + u".svgz"_s, name + u".png"_s, name + u".xpm"_s}, QDir::Files, QDirIterator::Subdirectories);
+    for (int n = 0; it.hasNext() && n < maxEntries; ++n) {
+        const QString file = it.next();
+        if (file.endsWith(u".svg"_s) || file.endsWith(u".svgz"_s)) {
+            svg = file;
+            break;
+        }
+        const QSize size = QImageReader(file).size();
+        if (best.isEmpty() || size.width() * size.height() > bestSize.width() * bestSize.height()) {
+            best = file;
+            bestSize = size;
+        }
+    }
+    QImage image = svg.isEmpty() ? QImage() : load(svg);
+    return image.isNull() && !best.isEmpty() ? load(best) : image;
+}
+
 const QString watcherService = u"org.kde.StatusNotifierWatcher"_s;
 const QString watcherPath = u"/StatusNotifierWatcher"_s;
 const QString itemInterface = u"org.kde.StatusNotifierItem"_s;
@@ -126,6 +227,7 @@ void StatusNotifierWatcherAdaptor::RegisterStatusNotifierHost(const QString &ser
 TrayHost::TrayHost(QObject *parent)
     : QObject(parent)
 {
+    s_host = this;
     QDBusConnection bus = QDBusConnection::sessionBus();
     const bool someoneWatches = bus.interface() && bus.interface()->isServiceRegistered(watcherService).value();
     if (!someoneWatches) {
@@ -175,6 +277,26 @@ QVariantList TrayHost::items() const
                            {u"category"_s, i.category}};
     }
     return out;
+}
+
+TrayHost::~TrayHost()
+{
+    if (s_host == this) {
+        s_host = nullptr;
+    }
+}
+
+QImage TrayHost::pixmap(const QString &icon)
+{
+    if (!s_host || !icon.startsWith(pixmapPrefix)) {
+        return {};
+    }
+    for (const Item &i : std::as_const(s_host->m_items)) {
+        if (i.icon == icon) {
+            return i.pixmap;
+        }
+    }
+    return {};
 }
 
 QStringList TrayHost::describe() const
@@ -264,8 +386,37 @@ void TrayHost::readItem(const QString &id)
         }
         i->status = p.value(u"Status"_s).toString();
         i->category = p.value(u"Category"_s).toString();
-        const QString attentionIcon = p.value(u"AttentionIconName"_s).toString();
-        i->icon = i->status == u"NeedsAttention"_s && !attentionIcon.isEmpty() ? attentionIcon : p.value(u"IconName"_s).toString();
+        // The icon theme's icon by name, else the app's own icon (an
+        // absolute file, or one in its IconThemePath), else its pixmap (open
+        // point 17, formerly the title's first letter), else the name as it
+        // is. Asking for attention, the attention icon first.
+        const bool attention = i->status == u"NeedsAttention"_s;
+        const QString name = p.value(u"IconName"_s).toString();
+        const QString attentionName = attention ? p.value(u"AttentionIconName"_s).toString() : QString();
+        const QString themePath = p.value(u"IconThemePath"_s).toString();
+        const auto themed = [](const QString &n) {
+            return !n.isEmpty() && QIcon::hasThemeIcon(n) && !QFileInfo(n).isAbsolute();
+        };
+        i->pixmap = QImage();
+        i->icon.clear();
+        const auto pick = [&](const QString &iconName, const QVariant &pixmaps) {
+            if (themed(iconName)) {
+                i->icon = iconName;
+                return true;
+            }
+            i->pixmap = appIcon(themePath, iconName);
+            if (i->pixmap.isNull()) {
+                i->pixmap = largestPixmap(pixmaps);
+            }
+            return !i->pixmap.isNull();
+        };
+        if (!(attention && pick(attentionName, p.value(u"AttentionIconPixmap"_s))) && !pick(name, p.value(u"IconPixmap"_s))) {
+            i->icon = attentionName.isEmpty() ? name : attentionName;
+        }
+        if (!i->pixmap.isNull()) {
+            // A new name each time, so the image is read again.
+            i->icon = pixmapPrefix + QString::number(++s_pixmapSerial);
+        }
         i->itemIsMenu = p.value(u"ItemIsMenu"_s).toBool();
         i->menuPath = p.value(u"Menu"_s).value<QDBusObjectPath>().path();
         Q_EMIT itemsChanged();

@@ -62,7 +62,6 @@
 #include <cmath>
 
 #include <KConfigGroup>
-#include <KConfigWatcher>
 #include <KSharedConfig>
 #include <LayerShellQt/Window>
 #ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
@@ -81,8 +80,8 @@ QString rectString(const QRectF &r)
     return u"%1,%2,%3,%4"_s.arg(qRound(r.x())).arg(qRound(r.y())).arg(qRound(r.width())).arg(qRound(r.height()));
 }
 
-// "image://icon/<name>": tray icons from the icon theme. Items that send only
-// pixmaps (IconPixmap) fall back to their first letter for now (PLACEHOLDER).
+// "image://icon/<name>": tray icons from the icon theme, or "tray-pixmap/<n>"
+// for an app that sends only pixmaps (TrayHost::pixmap).
 class IconProvider : public QQuickImageProvider
 {
 public:
@@ -92,11 +91,15 @@ public:
     }
     QPixmap requestPixmap(const QString &id, QSize *size, const QSize &requested) override
     {
-        const QIcon icon = QIcon::fromTheme(id);
         const QSize s = requested.isValid() ? requested : QSize(22, 22);
         if (size) {
             *size = s;
         }
+        const QImage own = TrayHost::pixmap(id);
+        if (!own.isNull()) {
+            return QPixmap::fromImage(own.scaled(s, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        }
+        const QIcon icon = QIcon::fromTheme(id);
         return icon.isNull() ? QPixmap() : icon.pixmap(s);
     }
 };
@@ -127,6 +130,45 @@ void commitWindowStateForTests(QWindow *window)
 KConfigGroup settings()
 {
     return KConfigGroup(KSharedConfig::openConfig(u"ticktock-timepiecerc"_s), u"Timepiece"_s);
+}
+
+/// The clock's zoom moved from [Timepiece] Zoom in ticktock-timepiecerc to the
+/// pie engine's remembered zoom ([Pie][Zoom] timepiece/clock in ticktockrc),
+/// so a settings page finds every element's zoom in one place (integration
+/// decision, 2026-12-01). Copied once, before the QML loads, as saved (not
+/// clamped). It is an accessibility setting, so it is never lost: the old
+/// entry goes only once the new one is on disk; a value already under the new
+/// key wins.
+void migrateClockZoom()
+{
+    KConfigGroup old = settings();
+    if (!old.hasKey("Zoom")) {
+        return;
+    }
+    const QString key = u"timepiece/clock"_s;
+    const auto zoomGroup = [](KConfig &rc) {
+        return rc.group(u"Pie"_s).group(u"Zoom"_s);
+    };
+    {
+        KConfig rc(u"ticktockrc"_s, KConfig::SimpleConfig);
+        KConfigGroup zoom = zoomGroup(rc);
+        if (!zoom.hasKey(key)) {
+            zoom.writeEntry(key, old.readEntry("Zoom", QString()));
+            if (!rc.sync()) {
+                qCWarning(lcTimepiece) << "could not move the clock's zoom to ticktockrc; kept in ticktock-timepiecerc";
+                return;
+            }
+        }
+    }
+    // Read back from disk before letting go of the old entry.
+    KConfig check(u"ticktockrc"_s, KConfig::SimpleConfig);
+    if (!zoomGroup(check).hasKey(key)) {
+        qCWarning(lcTimepiece) << "the clock's zoom did not reach ticktockrc; kept in ticktock-timepiecerc";
+        return;
+    }
+    old.deleteEntry("Zoom");
+    old.sync();
+    qCInfo(lcTimepiece) << "moved the clock's zoom to [Pie][Zoom]" << key << "in ticktockrc";
 }
 
 /// Per tray app (rule 4.15; maintainer decision 40), by the app's stable key
@@ -291,17 +333,8 @@ public:
         // Keep what people chose (rule 4.15).
         connect(m_root, SIGNAL(faceChanged()), this, SLOT(saveSettings()));
         // The clock's zoom is the person's setting (an accessibility one,
-        // maintainer 2026-11-30): saved when they zoom, and followed live when
-        // it changes elsewhere, such as a settings page. TEMPORARY SEAM: in
-        // [Timepiece] Zoom until tick-tock-pie-engine's remembered zoom per
-        // key holds it.
-        connect(m_root, SIGNAL(zoomChangedByUser(qreal)), this, SLOT(saveZoom(qreal)));
-        m_configWatcher = KConfigWatcher::create(KSharedConfig::openConfig(u"ticktock-timepiecerc"_s));
-        connect(m_configWatcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &group, const QByteArrayList &names) {
-            if (group.name() == u"Timepiece"_s && names.contains("Zoom")) {
-                readZoom();
-            }
-        });
+        // maintainer 2026-11-30): the renderer keeps it in the pie engine's
+        // remembered zoom, key "timepiece/clock" (migrateClockZoom()).
         connect(m_root, SIGNAL(alwaysShownChanged()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(trayVisibilityChanged()), this, SLOT(saveTraySettings()));
         connect(m_root, SIGNAL(trayFullScreenChanged()), this, SLOT(saveTraySettings()));
@@ -663,6 +696,23 @@ public Q_SLOTS:
         return {};
     }
     /// The first tray item's id whose title is `title`, or "".
+    /// A tray item's icon: "<icon> <width>x<height> <center colour>" for one
+    /// the app sent as a pixmap, otherwise its icon name (tests).
+    QString TrayIcon(const QString &id)
+    {
+        for (const QVariant &v : m_tray->items()) {
+            const QVariantMap item = v.toMap();
+            if (item.value(u"id"_s).toString() == id) {
+                const QString icon = item.value(u"icon"_s).toString();
+                const QImage image = TrayHost::pixmap(icon);
+                if (image.isNull()) {
+                    return icon;
+                }
+                return u"%1 %2x%3 %4"_s.arg(icon).arg(image.width()).arg(image.height()).arg(image.pixelColor(image.width() / 2, image.height() / 2).name());
+            }
+        }
+        return {};
+    }
     QString TrayItemId(const QString &title)
     {
         for (const QVariant &v : m_tray->items()) {
@@ -786,22 +836,6 @@ private Q_SLOTS:
         m_lastTrayActivated = id;
     }
 
-    void saveZoom(qreal zoom)
-    {
-        KConfigGroup cfg = settings();
-        cfg.writeEntry("Zoom", zoom, KConfig::Notify);
-        cfg.sync();
-    }
-    void readZoom()
-    {
-        KConfigGroup cfg = settings();
-        cfg.config()->reparseConfiguration();
-        if (cfg.hasKey("Zoom")) {
-            // As saved: shown within the limits, never written back clamped.
-            m_root->setProperty("zoom", cfg.readEntry("Zoom", 1.0));
-        }
-    }
-
     void saveSettings()
     {
         KConfigGroup cfg = settings();
@@ -852,7 +886,6 @@ private Q_SLOTS:
     }
 
 private:
-    KConfigWatcher::Ptr m_configWatcher;
     std::unique_ptr<KeyCatcher> m_keys;
     QQuickWindow *m_window;
     QQuickItem *m_root;
@@ -895,6 +928,8 @@ int main(int argc, char **argv)
     parser.addOptions({placement, rebead, motion, moveModifier});
     parser.process(app);
 
+    // Before the QML: the pie engine's RememberedZoom reads ticktockrc once it is created.
+    migrateClockZoom();
     QQmlApplicationEngine engine;
     engine.addImageProvider(u"icon"_s, new IconProvider);
     engine.load(QUrl(u"qrc:/qt/qml/org/ticktock/timepiecehost/TimepieceSurface.qml"_s));
@@ -913,9 +948,6 @@ int main(int argc, char **argv)
         }
         if (cfg.hasKey("AlwaysShow")) {
             timepiece->setProperty("alwaysShown", cfg.readEntry("AlwaysShow", QStringList()));
-        }
-        if (cfg.hasKey("Zoom")) {
-            timepiece->setProperty("zoom", cfg.readEntry("Zoom", 1.0));
         }
         QVariantMap visibility, fullScreen, screens, schedule;
         const KConfigGroup tray = traySettings();

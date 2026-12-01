@@ -578,10 +578,9 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - `zoom` (0.5 to 3.0, the engine's limits) scales every size: the clock, the bands, the core pill, the core buttons, the icons and glyphs, the ticks and the face's lines. The order along the edge and the centering stay.
   - One notch is ×1.12, the engine's `zoomStep`.
 - **Each element's own zoom** (maintainer decision, updated 2026-12-01):
-  - **The clock's zoom is the person's setting.** It is saved when they zoom (`zoomChangedByUser`, `[Timepiece] Zoom` in `ticktock-timepiecerc`) and followed live when it changes elsewhere, such as a settings page (`KConfigWatcher`). It is shown within the limits and never written back clamped, so it is never reset silently.
+  - **The clock's zoom is the person's setting.** It is saved when they zoom and followed live when it changes elsewhere, such as a settings page. Since the clock key (below) it lives in the pie engine's `RememberedZoom`, key `timepiece/clock`. It is shown within the limits and never written back clamped, so it is never reset silently.
   - **Each of the clock's fans keeps its own zoom**, through the pie engine's `RememberedZoom` (tick-tock-pie-engine#10): the summon passes the fan's key, and the engine opens the fan at its remembered zoom and keeps what its own zoom input sets. Keys: `timepiece/home`, `timepiece/tray`, `timepiece/app`, and `timepiece/status` for the status pie with its lists and Night light's pad. The clock's zoom does not carry over to the fans.
   - When tick-tock-home draws the home fan itself, The Timepiece calls `SummonAnchoredKeyed(iisss)` with `timepiece/home` (tick-tock-home-search#16) when home offers it (found by introspection), and falls back to `SummonAnchored(iiss)`, under home's own key, otherwise. Host test `home-link` covers it.
-  - Still to move: the clock's zoom, to `RememberedZoom` key `timepiece/clock`, with a one-time copy of `[Timepiece] Zoom`.
 - **The bare clock:** tick-tock-input's matrix format 5 rows (`when: timepiece`), through a `PieInputArea` over the clock with `onTimepiece` true, which gives `timepieceZoomRequested(delta)`. Covered: Ctrl and the wheel, a pinch, Ctrl with plus, = or minus. It sits under the clock's MouseArea, so clicks stay the clock's. The keys need the keyboard: see the next section.
 - **A zoom applies at once**, not as a slide.
 - **Fans that would be cut off** (maintainer decision, adding to rule 4.2):
@@ -624,6 +623,33 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - The fit check reads the fan's own zoom from `RememberedZoom.zoomFor(key)`.
 - The renderer test keeps its remembered zooms in its own config folder (`XDG_CONFIG_HOME`), and resets the fans' keys first.
 - **Results in the lab (2026-12-01)**, with tick-tock-pie-engine main (56d7c1e): Plasma 6.8.3 25/25; Plasma 6.6.7 LTS 23/23; no Plasma installed 4/4.
+
+## The clock's zoom under its own key: built, in review
+
+Integration decision (2026-12-01): the clock's zoom moves to the pie engine's `RememberedZoom`, so the settings page finds every element's zoom in one place.
+
+- **Where:** `~/.config/ticktockrc`, `[Pie][Zoom]`, key `timepiece/clock`, beside its fans' keys (`timepiece/home`, `/status`, `/tray`, `/app`).
+- **Renderer:** `zoom` starts at `RememberedZoom.zoomFor("timepiece/clock")` and follows its `zoomChanged(key)`. `zoomBy()` (Ctrl and the wheel, a pinch, Ctrl with plus or minus) writes it with `setZoomFor`. Setting `zoom` directly shows a zoom without saving it (the host's `SetZoom` test hook). `resetFanZooms()` became `resetZooms()` and covers the clock's key too (tests).
+- **Host:** the old save path is gone (`saveZoom`, `readZoom`, the `KConfigWatcher` on `ticktock-timepiecerc`, the startup read).
+- **One-time copy, never losing the value** (an accessibility setting): `migrateClockZoom()` runs before the QML loads. When `[Timepiece] Zoom` is in `ticktock-timepiecerc`, it copies the value as saved (not clamped) to `timepiece/clock`, unless that key already holds one, which wins. It reads the new key back from disk, and only then deletes the old entry. If the write fails, the old entry stays and a warning is logged; the next start tries again.
+- **Downgrade:** an older Timepiece started after the move finds no `[Timepiece] Zoom` and shows zoom 1. The value is still in `ticktockrc`.
+- **Tests:**
+  - renderer `eachElementHasItsOwnZoom`: a zoom from the clock is saved under `timepiece/clock`; a change written there from elsewhere is followed and not saved again; a zoom only shown is not saved;
+  - e2e `zoom`: an old `[Timepiece] Zoom=1.5` is shown at start, is in `ticktockrc` as `timepiece/clock=1.5`, and is gone from `ticktock-timepiecerc`; Ctrl and = saves under `timepiece/clock`.
+- **Results in the lab (2026-12-01):** Plasma 6.8.3 25/25; Plasma 6.6.7 LTS 23/23; no Plasma installed 4/4.
+
+## Tray apps that send only pixmaps (former open point 17): built, in review
+
+Rule 4.12 shows each tray app by its icon. Apps that send their icon only as pixmaps (`IconPixmap`, no icon name; common with Electron and older toolkits) used to show their title's first letter.
+
+- **Host:** `TrayHost` reads `IconPixmap` and `AttentionIconPixmap`. Each is a list of ARGB32 images in network byte order; the largest is kept, bounded at 1024 × 1024 and checked against its byte count.
+- **Order:** the icon theme's icon by name first, then the app's pixmap, then the name as it is. While the app asks for attention, its attention icon or attention pixmap comes first.
+- **Served:** the item's `icon` becomes `tray-pixmap/<n>`, with a new `n` on each change so QML reads it again. `image://icon/` serves it scaled to the size asked for. Bands, the tray settings window and the peek show it without change.
+- **Tests:**
+  - e2e `tray`: a second test app sends only a red pixmap (`timepiece-test-trayapp --pixmap`), and it shows in a band with that pixmap;
+  - the new test hook `TrayIcon(id)` reports the pixmap's size and centre colour.
+- **Apps that ship their own icons:** an `IconName` that is an absolute file is read from that file. A name found under the app's `IconThemePath` (laid out as an icon theme) is read from there, .svg first, then the largest .png or .xpm. Both come after the icon theme and before the pixmap. The name may not hold a path. The walk through the folder and the file size are bounded.
+- **More tests:** e2e `tray` adds an app with its own `IconThemePath` (a bare StatusNotifierItem served by `timepiece-test-trayapp --theme-path`). It ships a 16 px green and a 48 px blue icon, and shows the blue one.
 
 ## A tray app's menu read without blocking (former open point 23): built, in review
 
@@ -690,6 +716,14 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
   - Updated (2026-12-01): every pie and The Timepiece remember their **own** zoom, per element and per device: the clock its own, each of its fans its own. It is an accessibility setting: kept reliably, never reset silently, followed live.
 - **The clock takes the keyboard while the pointer is over it** (maintainer decision, 2026-12-01). On Wayland a wheel carries no modifiers, so Ctrl and the wheel, and Ctrl with plus or minus, need the keyboard. It is held only while the pointer is over the clock itself, with no pie open and nothing dragged, and given back on leave, when a pie opens, and on any focus loss. Trade-off: keys typed while the pointer rests on the clock go to the clock. Related: open point 45 (the surface learns modifiers only once it has the keyboard). Built.
 
+## Met interface needs
+
+Kept for the record; nothing left to do here.
+
+- tick-tock-pie-engine: the anchored, hubless fan (tick-tock-pie-engine#3); the remembered zoom per key and the zoom key on `summonFanJson` (#10, used since tick-tock-timepiece#33).
+- tick-tock-input: matrix format 5, zoom over the bare clock (tick-tock-input#12).
+- tick-tock-shell: WirePlumber and PipeWire in `ci/install-deps.sh` (tick-tock-shell#17). Checked in the lab on 2026-12-01: the 6.6 LTS image's build finds `libwireplumber-0.5`, so the microphone glyph is built there too.
+
 ## Open points
 
 Questions the design documents do not answer; each has a marked placeholder in code (`PLACEHOLDER` or `GUESS` comments).
@@ -712,17 +746,16 @@ Questions the design documents do not answer; each has a marked placeholder in c
     - Plate 3, "Clock, core and bands" (p. 87), is not among tick-tock-shell's plate images; it was matched from pp. 92 and 103.
     - Only Ember is drawn: how the pills look in other themes belongs to tick-tock-themes.
     - The amber's shade is also a placeholder.
-14. **Default clock face:** plan section 10 says the classic face is the one drawn; the placeholder draws two hands. The five faces are not built yet.
+14. **The clock faces' details:** the default face is classic, the one plan section 10 says is drawn. All five faces are built (tick-tock-timepiece#3, rule 4.3, plate p. 85), but each with a placeholder look: the ticks' and numerals' sizes and the digital face's type are not given (see 13).
 15. **Which screen The Timepiece is on** with several monitors: the primary screen for now.
 16. **Toolchain and names** from M0 still stand (CMake package `TickTockTimepiece`, QML URI `org.ticktock.timepiece`). There is now also a program, `tick-tock-timepiece`, with desktop file `org.ticktock.Timepiece.desktop` and D-Bus name `org.ticktock.Timepiece`.
-17. **Tray icons that send only pixmaps** (`IconPixmap`, no icon name) show their title's first letter for now.
 18. **Radio items in a tray app's menu** are flip slices of their own. DBusMenu does not name a radio group, so they are not one slice with its options in a ring (rule 2.27).
 19. **Always show and the per-app visibility setting:** Always show counts as "always", except when the app is set to "never".
 20. **Which band right-click opens what:** a band holding a status glyph opens the status pie (rule 4.13). A band of tray icons only opens the Tray pie on a right-click (rule 4.15). A tray icon's own right-click opens its app's pie (rule 4.14).
 21. **Fans from a band in a corner placement** are quarter fans, like the clock's (see 10).
 22. **The wide digital face on a side edge** keeps the round clock's length along the edge, and its capsule is wider than the pills there. No plate shows that case.
 
-24. **The status pie's values are read when it opens.** A value that changes while it is open shows in the dial and in flip slices, but not in a slice's description ("56%") until the pie opens again.
+24. **The status pie's values are read when it opens.** A value that changes while it is open shows in the dial and in flip slices, but not in a slice's description ("56%") until the pie opens again. It cannot be fixed here alone: the pie engine can change a flip slice's state while a pie is open (`PieController.setChecked`), but not a slice's description, and the menu model is a shared interface (interface needs). Recommended default: an engine call `setDescription(path, text)` shaped like `setChecked`. The Timepiece would then call it from the status sources' change signals.
 25. **The dial near the edge:** tick-tock-controls moves it just far enough to stay whole on screen (its open point 11). From the status band it covers The Timepiece's bands while open, drawn over them.
 26. **Night light off in System Settings:** the flip shows off, and turning it on does nothing. Nor does it lift another program's inhibition. Turning night light itself on would mean changing KWin's settings, which is not done here.
 27. **Power profile names** (PLACEHOLDER, English): Power save, Balanced, Performance. Battery's slice shows the charge ("81%", "charging"), or the current profile with no battery. With no profiles offered, it is a placeholder.
@@ -739,18 +772,15 @@ Questions the design documents do not answer; each has a marked placeholder in c
 
 ## Interface needs
 
-- **tick-tock-pie-engine:** the remembered zoom (maintainer: "Remember everywhere") and a zoom for `summonFanJson`, to replace The Timepiece's `zoomBy` seam; and its fan radius (`Metrics::radius`) readable from QML, which The Timepiece mirrors as 150 to tell whether a fan fits.
-- **tick-tock-input:** the matrix row for zoom over the bare clock (Ctrl and the wheel, a pinch, Ctrl and plus or minus with nothing open); until then The Timepiece handles the wheel and the pinch itself.
-
-- **tick-tock-pie-engine:** the anchored, hubless fan. Proposed in [tick-tock-pie-engine#3](https://github.com/Stealthx3/tick-tock-pie-engine/pull/3). It adds no menu-format change.
+- **tick-tock-pie-engine:** its fan radius (`Metrics::radius`) readable from QML, which The Timepiece mirrors as 150 to tell whether a fan fits.
+- **tick-tock-pie-engine:** changing a slice's description while the pie is open, for example `setDescription(path, text)` beside `setChecked` (open point 24). A shared-interface change: for the engine and integration sessions to decide.
 - **tick-tock-home-search:** none open. `org.ticktock.Home` `Menu()`, `Activate(path)` and `SummonAnchored` are merged (tick-tock-home-search#6), and The Timepiece uses them (decision 42).
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged.
-- **tick-tock-shell (`ci/install-deps.sh`):** WirePlumber and PipeWire for the microphone glyph, in tick-tock-shell#17. Once it lands, the 6.6 LTS build includes the glyph with no change here; to confirm in the lab.
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.
 - **tick-tock-notifications:** the recall button's count and what clicking it does. **tick-tock-windows:** the overview button.
 - **tick-tock-input:** PieInputArea is used as merged (matrix format version 2). Still wanted, for rule 4.21: home opened without a pointer brings a hidden Timepiece back, so it needs a signal saying the home pie opened without a pointer.
-- **tick-tock-shell (lab):** a render node in the lab guest (the full kernel with `vgem`, or a virtio-gpu device) and `--device /dev/dri` in `in-container.sh`. Then nested KWin composites and the e2e tests no longer need `TICKTOCK_TIMEPIECE_COMMIT_STATE`. The integration build should also start passing `TICKTOCK_PIEENGINE_QML_DIR` (or build the engine first), so this project's renderer and e2e tests run there.
+- **tick-tock-shell (lab):** a render node in the lab guest (`in-container.sh` already passes `/dev/dri/renderD128` when the guest has one; the guest's 3D is the maintainer's host change, `docs/LAB.md` there) (the full kernel with `vgem`, or a virtio-gpu device) and `--device /dev/dri` in `in-container.sh`. Then nested KWin composites and the e2e tests no longer need `TICKTOCK_TIMEPIECE_COMMIT_STATE`. The integration build should also start passing `TICKTOCK_PIEENGINE_QML_DIR` (or build the engine first), so this project's renderer and e2e tests run there.
 - **tick-tock-shell (standing rules):** the host layer now also needs libtaskmanager (plasma-workspace), KF6 Config and wayland-client. Qt's private Gui headers are optional, for the e2e tests only. `CLAUDE.md`'s "Requirements" line is the integration session's to update. CI's `with-plasma` job installs `plasma-workspace` and `wayland` for it.

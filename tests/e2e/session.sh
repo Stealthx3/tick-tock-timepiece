@@ -254,8 +254,17 @@ zoom)
     # The clock takes the keyboard only while the pointer is over it
     # (maintainer decision, 2026-12-01), and typing goes back to the active
     # app once it leaves.
+    # A clock zoom saved by an earlier version, in [Timepiece] Zoom, moves once
+    # to the pie engine's [Pie][Zoom] timepiece/clock (integration decision,
+    # 2026-12-01) and is never lost.
+    mkdir -p "$XDG_CONFIG_HOME"
+    printf '[Timepiece]\nZoom=1.5\n' >>"$XDG_CONFIG_HOME/ticktock-timepiecerc"
     window Typer
     start_app
+    checkmatch old-zoom-kept "* 1.5" "$(prop Zoom)"
+    checkmatch old-zoom-moved "*timepiece/clock=1.5*" "$(cat "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | tr '\n' ' ')"
+    checkmatch old-zoom-entry-gone "no" "$(grep -q '^Zoom=' "$XDG_CONFIG_HOME/ticktock-timepiecerc" && echo yes || echo no)"
+    call SetZoom double:1 # shown, not saved: the steps below start at zoom 1
     win Typer "w.frameGeometry = {x: 60, y: 40, width: 400, height: 300};"
     "$TT_FAKE" move 260 190 sleep 150 click left sleep 500 key 48 sleep 300
     checkmatch the-app-has-the-keyboard "*key b*" "$(cat "$h/window-Typer.log" 2>/dev/null | tr '\n' ' ')"
@@ -274,7 +283,7 @@ zoom)
     "$TT_FAKE" keydown 29 sleep 100 key 13 sleep 100 keyup 29 sleep 300
     info "zoom after Ctrl and =: $(prop Zoom)"
     checkmatch ctrl-plus-zooms "*1.1*" "$(prop Zoom)"
-    checkmatch zoom-saved "*Zoom=1.1*" "$(cat "$XDG_CONFIG_HOME/ticktock-timepiecerc" 2>/dev/null | tr '\n' ' ')"
+    checkmatch zoom-saved "*timepiece/clock=1.1*" "$(cat "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | tr '\n' ' ')"
     # Given back on leave. In the nested KWin a modifier from the fake-input
     # driver re-creates the seat's pointer, and a leave right after it can be
     # lost; a second's pause first (to check on real hardware: Dell).
@@ -380,6 +389,37 @@ tray)
     checkmatch registered "*Test tray NeedsAttention*" "$(prop TrayItems)"
     icon=$(ask IconRect "string:$id"); info "icon=$icon"
     check shows-in-a-band yes "$(echo "$icon" | awk -F, '{ print ($3 > 0) ? "yes" : "no" }')"
+    # An app that sends its icon only as a pixmap (IconPixmap) shows that
+    # pixmap, not its title's first letter (former open point 17).
+    "$TT_TRAYAPP" "$h/trayapp-pixmap.log" --pixmap >"$h/trayapp-pixmap-out.log" 2>&1 &
+    pixapp=$!
+    i=0
+    while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Pixmap tray")" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    pid=$(ask TrayItemId "string:Pixmap tray")
+    info "pixmap tray icon: $(ask TrayIcon "string:$pid")"
+    checkmatch shows-its-pixmap "tray-pixmap/* #ff0000" "$(ask TrayIcon "string:$pid")"
+    check pixmap-icon-in-a-band yes "$(ask IconRect "string:$pid" | awk -F, '{ print ($3 > 0) ? "yes" : "no" }')"
+    call Snapshot "string:$h/tray-pixmap.png"
+    kill "$pixapp" 2>/dev/null
+    wait "$pixapp" 2>/dev/null
+    i=0
+    while [ "$i" -lt 50 ] && [ -n "$(ask TrayItemId "string:Pixmap tray")" ]; do sleep 0.1; i=$((i + 1)); done
+    # An app that ships its icon in its own folder (IconThemePath, or an
+    # absolute file): that icon, the largest size of it.
+    "$TT_TRAYAPP" "$h/trayapp-own.log" --theme-path "$h/own-icons" >"$h/trayapp-own-out.log" 2>&1 &
+    ownapp=$!
+    i=0
+    while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Own icon tray")" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    oid=$(ask TrayItemId "string:Own icon tray")
+    info "own icon tray icon: $(ask TrayIcon "string:$oid")"
+    checkmatch shows-its-own-icon "tray-pixmap/* 48x48 #0000ff" "$(ask TrayIcon "string:$oid")"
+    kill "$ownapp" 2>/dev/null
+    wait "$ownapp" 2>/dev/null
+    i=0
+    while [ "$i" -lt 50 ] && [ -n "$(ask TrayItemId "string:Own icon tray")" ]; do sleep 0.1; i=$((i + 1)); done
+    icon=$(ask IconRect "string:$id")
     # Rule 4.14: a right-click opens the app's own menu as a fan from the icon, its hub naming the app.
     "$TT_FAKE" move "$(cx "$icon")" "$(cy "$icon")" sleep 150 click right sleep 600
     check app-pie-open "boolean true" "$(prop PieOpen)"
