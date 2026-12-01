@@ -772,6 +772,14 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - **Also found there:** a binding loop on `liveStatusDescriptions` (#42). Its change handler called `pie.setDescription`, which changes what the binding reads. The descriptions are now sent once the binding settles (`Qt.callLater`), and `statusPieControls` fails on any binding-loop warning.
 - Checked: Debian 13 (Qt 6.8, on the Dell, in a container), renderer 30 of 30; lab `arch-plasma`, renderer and e2e `statuspie`.
 
+## The Timepiece's own animation speed: built, in review
+
+- **`[Timepiece] TimepieceSpeed`** in `ticktockrc`: the shell settings list's "the Timepiece" effect, with tick-tock-themes' values (off, faster, fast, standard, slow, slower). Absent or empty, it follows `[Animation] AllEffects`, which is read and never written. Standard is today's look (maintainer, 2026-12-01).
+- **The host** reads both through `TimepieceSettings`, follows changes live (`KConfigWatcher`), and sets the renderer's `motionScale`: off 0, faster 0.5, fast 0.75, standard 1, slow 1.5, slower 2. `--motion` still overrides it (tests).
+- **What it scales:** The Timepiece's motion (moving out of the way, the bead, the sliver, the drag's glide, the hand, the peek).
+- **What it doesn't:** the pies follow it only to 0 (their speed is the pie engine's effect), and the controls keep `AnimationSpeed`.
+- **Test:** e2e `show` restarts without `--motion` and checks that `AllEffects=slower` gives 2, then `TimepieceSpeed=fast` gives 0.75, while the controls stay at 2.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).

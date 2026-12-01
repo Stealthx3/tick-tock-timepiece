@@ -30,10 +30,22 @@ writes through this class's config.
       <whatsthis>Status glyph ids shown even when nothing is off, in use or needs attention (rule 4.12). PLACEHOLDER default: Volume (docs/status.md, open point 12).</whatsthis>
       <default>volume</default>
     </entry>
+    <entry name="TimepieceSpeed" type="String">
+      <label>The Timepiece's animation speed</label>
+      <whatsthis>off, faster, fast, standard, slow or slower: the shell settings list's "the Timepiece" effect (moving out of the way, the bead, the sliver, the peek). Empty follows [Animation] AllEffects. Standard is today's look.</whatsthis>
+      <default></default>
+    </entry>
     <entry name="MoveModifier" type="String">
       <label>The modifier for a press-drag move</label>
       <whatsthis>meta or alt: held with a press-drag, it moves The Timepiece (decision 35, way 2).</whatsthis>
       <default>meta</default>
+    </entry>
+  </group>
+  <!-- Shared, owned by the shell's settings (tick-tock-themes' conventions): read here, never written. -->
+  <group name="Animation">
+    <entry name="AllEffects" type="String">
+      <label>Every effect's speed</label>
+      <default>standard</default>
     </entry>
   </group>
 </kcfg>
