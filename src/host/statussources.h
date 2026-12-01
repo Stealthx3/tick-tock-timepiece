@@ -11,6 +11,7 @@
 #pragma once
 
 #include <QDBusConnection>
+#include <QDBusMessage>
 #include <QObject>
 #include <QSet>
 #include <QStringList>
@@ -99,6 +100,8 @@ private:
     bool m_offline = false;
     QString m_vpnName;
     bool m_readPending = false;
+    bool m_reading = false; ///< A read is on its way (off the GUI thread).
+    bool m_readAgain = false; ///< Something changed while it was.
     QSet<QString> m_watched;
 };
 
@@ -149,6 +152,7 @@ private Q_SLOTS:
     void scheduleRead();
 
 private:
+    void applyObjects(const QDBusMessage &reply);
     QDBusConnection m_bus;
     bool m_available = false;
     bool m_powered = false;
@@ -156,5 +160,7 @@ private:
     QVariantList m_devices;
     QStringList m_adapters;
     bool m_readPending = false;
+    bool m_reading = false; ///< GetManagedObjects is on its way.
+    bool m_readAgain = false; ///< Something changed while it was.
     QSet<QString> m_watched;
 };

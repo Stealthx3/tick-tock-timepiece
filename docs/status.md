@@ -695,6 +695,19 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - that a click on the recall button reaches the service (`ToggleRecall`);
   - that the count is 0 once the service goes.
 
+## NetworkManager and BlueZ read without blocking: built, in review
+
+- **Before:** the status sources read NetworkManager with a chain of blocking calls on every property change: its properties, each device until the Wi-Fi one, and each active connection, 500 ms each. BlueZ was read with one blocking `GetManagedObjects`. A slow or hung service froze The Timepiece for that long, at start too.
+- **Now:**
+  - NetworkManager is read on a thread-pool worker (Qt Core's `QThreadPool`, no new dependency). The snapshot is applied on the GUI thread, which also subscribes to the paths it found.
+  - BlueZ's `GetManagedObjects` is an async call.
+  - Both keep one read in flight, and read once more if something changed meanwhile.
+- **Still blocking:**
+  - the network list (`networks()`), read when a hold on Wi-Fi opens it;
+  - `connectTo`'s lookups of saved connections and access points.
+  Both happen on a user's action, not in the background. To move later.
+- **Tests:** host `status-sources` (stand-in NetworkManager and BlueZ on a private bus) waits for the first values, as it already did.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
