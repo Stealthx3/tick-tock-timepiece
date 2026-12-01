@@ -98,7 +98,7 @@ Branch `tray-and-faces`. Needs tick-tock-pie-engine with menu format version 2 (
   - Move and Clock face are radio groups: the slice shows the current choice, and its options open from it (rule 2.27). Move's ten placements show as a list until the reel is wired.
   - Always show has one flip slice per icon.
   - Size, Order, Notifications and Configure… stay dimmed in their slots (PLACEHOLDER: not designed or not built).
-  - Placement, face and Always show are kept in `ticktock-timepiecerc` (PLACEHOLDER file).
+  - Placement, face and Always show are kept in `ticktockrc`, `[Timepiece]` (decision 18; formerly `ticktock-timepiecerc`).
 - **The five faces** (rule 4.3, plate p. 85), in `ClockFace.qml` with a placeholder look:
   - minimal: two hands;
   - classic: hour ticks;
@@ -226,7 +226,7 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
 - **Settings are kept by the tray app's own `Id`** (the StatusNotifierItem property), not by its `service/path`.
   - Before, Always show for a tray app was lost whenever the app restarted: KStatusNotifierItem registers under a bus name that holds its process id.
   - `TrayHost` items now carry `appId`, and `Timepiece.trayKey` picks the key.
-- **Saved** in `ticktock-timepiecerc`, `[TrayApps][<key>]`: `Visibility` (left out for the default) and `FullScreen`. They are loaded at start.
+- **Saved** in `ticktockrc`, `[Timepiece][TrayApps][<key>]` (formerly `ticktock-timepiecerc`, `[TrayApps][<key>]`): `Visibility` (left out for the default) and `FullScreen`. They are loaded at start.
 - **In full screen is kept but not acted on yet:** the tray app peeking over full-screen apps (the exception to rule 4.20) is next.
 - **D-Bus (tests):** `TraySettingsOpen`, `TraySettings`.
 - **Tests:**
@@ -290,7 +290,7 @@ Maintainer decision 35, way 2.
 
 - **Meta held with a press-drag** on the clock or a band moves The Timepiece at once, with the same follow, outline and landing as the hold. A plain press still opens the pie, and a plain stroke still chooses.
 - **Meta works.** KWin's own Meta-drag window move does not take a press on a layer surface (checked in the nested KWin, Plasma 6.8.3 and 6.6.7), so Meta is the default.
-  - Alt also works, as a setting: `[Timepiece] MoveModifier=alt` in `ticktock-timepiecerc`, or `--move-modifier alt`.
+  - Alt also works, as a setting: `[Timepiece] MoveModifier=alt` in `ticktockrc`, or `--move-modifier alt`.
 - **How it is read:**
   - The layer surface has no keyboard until one of its pies is open, so it cannot see Meta at the moment of the press. The press opens the pie as usual, which gives the surface the keyboard and the modifiers.
   - On the first move past the drag distance with the modifier held, the move starts and the pie closes. The pie can show for that moment (PLACEHOLDER, open point 45).
@@ -393,7 +393,7 @@ Integration decision 42, with tick-tock-home-search#6 merged.
 
 Decision 40. The data model is in `src/core/tray.h`; the look is a placeholder.
 
-- **Stored** in `ticktock-timepiecerc`, `[TrayApps][<app key>]`, next to `Visibility` and `FullScreen`:
+- **Stored** in `ticktockrc`, `[Timepiece][TrayApps][<app key>]`, next to `Visibility` and `FullScreen`:
   - `Screens=DP-1,eDP-1`: the screens (connector names) on which the icon may show or peek. With no `Screens` key it may show on every screen; an empty list means none.
   - `Schedule=Mon,Tue,Wed,Thu,Fri 09:00-17:00; Sat 10:00-12:00`: ranges separated by `;`, each made of days and a time range.
     - Days are `Mon`…`Sun`, as a list or a span such as `Mon-Fri`.
@@ -675,6 +675,27 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - With an engine from before #18, nothing changes: the values are read when the pie opens, as before.
 - Test: renderer `statusPieControls`. With the pie open, the volume goes to 0.56 and the battery to 64 %, and their slices show "56%" and "64%".
 
+## Settings in ticktockrc, through KConfigXT (decision 18): built, in review
+
+- **Decision 18** (maintainer, 2026-12-01): settings are hybrid. Every repository has KConfigXT-generated classes, all writing their own group in one `~/.config/ticktockrc`. The conventions and the list of groups are tick-tock-themes' `docs/settings-conventions.md` (tick-tock-themes#24).
+- **`[Timepiece]`:** `timepiecesettings.kcfg` generates `TimepieceSettings` (on `KCoreConfigSkeleton`, so the host still needs only KF6 ConfigCore). It holds:
+  - `Placement` (default `bottom-center`);
+  - `Face` (default `classic`);
+  - `AlwaysShow` (default `volume`, PLACEHOLDER, open point 12);
+  - `MoveModifier` (default `meta`).
+  Defaults are not written to the file.
+- **`[Timepiece][TrayApps][<app key>]`:** the per-app tray settings (`Visibility`, `FullScreen`, `Screens`, `Schedule`). They are keyed by app, so they are read and written through the class's config, not as KConfigXT entries.
+- **The zoom keys** are the pie engine's `[Pie][Zoom]` (`timepiece/clock`, `/home`, `/status`, `/tray`, `/app`). The clock's moved there in tick-tock-timepiece#34; `migrateClockZoom()` still runs first.
+- **Moving the older file:** `migrateSettings()` runs once at start, after the zoom.
+  - It copies `ticktock-timepiecerc` into `[Timepiece]`, and its `[TrayApps][<app>]` into `[Timepiece][TrayApps][<app>]`, while `[Timepiece]` is still empty. A `[Timepiece]` already there wins.
+  - It reads the copy back from disk, then renames the older file to `ticktock-timepiecerc.migrated`. It is never deleted.
+  - If the copy fails, or the clock's zoom is still in the older file, it keeps the older file and tries again at the next start.
+- **Still writing another component's group:** Do not disturb writes tick-tock-notifications' own setting. Under the conventions a component writes only its own group, so it moves to `org.ticktock.Notifications` (`SetDoNotDisturb`) next.
+- **Tests:** e2e `zoom` starts with an older file holding a zoom, `MoveModifier=alt` and a tray app's `Visibility=never`, and checks that:
+  - all three reach `ticktockrc`;
+  - the older file is now `ticktock-timepiecerc.migrated`.
+  The `traypie`, `peek`, `trayrules`, `modifierdrag` and `drag` cases seed and check `ticktockrc`.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
@@ -698,10 +719,11 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
   - Built.
 - **39, the tray peek** (maintainer decision, 2026-11-30): only that tray icon appears, at its usual spot in the band, on an overlay-layer surface above the full-screen app. It fades after the attention ends. Built.
 - **32, the microphone glyph** (maintainer decision, 2026-11-30): built for release 1. It shows while any app captures audio, from PipeWire's capture streams (or WirePlumber's view of them), placed after Volume. Built.
+- **18, settings storage** (maintainer decision, 2026-12-01): hybrid; KConfigXT-generated classes, all in one `~/.config/ticktockrc`; the Timepiece's zoom keys migrate. Built (see its section).
 - **40, the tray settings' Per screen and On a schedule** (maintainer decision, 2026-11-30): build both.
   - Per screen: the screens on which the app's icon may show or peek; the default is all.
   - On a schedule: one or more time ranges with weekdays during which the chosen visibility applies. Outside them it falls back to the default.
-  - Both are saved in `ticktock-timepiecerc`, next to Visibility and FullScreen.
+  - Both are saved next to Visibility and FullScreen (now in `ticktockrc`, `[Timepiece][TrayApps][<key>]`).
   - The window stays a marked placeholder with plain controls; the data model is kept simple and documented.
   - Built (see its section).
 
@@ -790,6 +812,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
 - **tick-tock-home-search:** none open. `org.ticktock.Home` `Menu()`, `Activate(path)` and `SummonAnchored` are merged (tick-tock-home-search#6), and The Timepiece uses them (decision 42).
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
+- **tick-tock-themes (settings conventions, `docs/settings-conventions.md`), in review as tick-tock-themes#28:** `[Timepiece]` in the list of groups: `Placement`, `Face`, `AlwaysShow`, `MoveModifier`, and `[Timepiece][TrayApps][<app key>]` with `Visibility`, `FullScreen`, `Screens`, `Schedule`. It was moved from `ticktock-timepiecerc` (renamed `.migrated`).
 - **tick-tock-controls:** none new; the status pie uses `ControlHost`, `ControlLayer`, `OutputVolume` and `ScreenBrightness` as merged.
 - **tick-tock-notifications:** optional, a `DoNotDisturbChanged` signal on `org.ticktock.Notifications`, if Do not disturb should go over D-Bus instead of the shared settings file (open point 28).
 - **tick-tock-shell (integration build):** pass `TICKTOCK_CONTROLS_QML_DIR` (or build tick-tock-controls first), like `TICKTOCK_PIEENGINE_QML_DIR`, so the renderer and e2e tests run there.

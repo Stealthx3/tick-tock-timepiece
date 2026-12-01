@@ -41,6 +41,8 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDBusServiceWatcher>
+#include <QFile>
+#include <QStandardPaths>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJSValue>
@@ -61,9 +63,12 @@
 
 #include <cmath>
 
+#include <KConfig>
 #include <KConfigGroup>
 #include <KSharedConfig>
 #include <LayerShellQt/Window>
+
+#include "timepiecesettings.h"
 #ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
 #include <qpa/qplatformnativeinterface.h>
 #include <wayland-client-protocol.h>
@@ -127,9 +132,18 @@ void commitWindowStateForTests(QWindow *window)
 #endif
 }
 
-KConfigGroup settings()
+/// The Timepiece's settings: [Timepiece] in ticktockrc (maintainer decision
+/// 18, 2026-12-01; timepiecesettings.kcfg). Created after migrateSettings().
+TimepieceSettings &timepieceSettings()
 {
-    return KConfigGroup(KSharedConfig::openConfig(u"ticktock-timepiecerc"_s), u"Timepiece"_s);
+    static TimepieceSettings settings;
+    return settings;
+}
+
+/// The file The Timepiece used before decision 18.
+QString olderSettingsFile()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/ticktock-timepiecerc"_s;
 }
 
 /// The clock's zoom moved from [Timepiece] Zoom in ticktock-timepiecerc to the
@@ -141,7 +155,11 @@ KConfigGroup settings()
 /// key wins.
 void migrateClockZoom()
 {
-    KConfigGroup old = settings();
+    if (!QFile::exists(olderSettingsFile())) {
+        return;
+    }
+    KConfig olderFile(olderSettingsFile(), KConfig::SimpleConfig);
+    KConfigGroup old = olderFile.group(u"Timepiece"_s);
     if (!old.hasKey("Zoom")) {
         return;
     }
@@ -167,20 +185,86 @@ void migrateClockZoom()
         return;
     }
     old.deleteEntry("Zoom");
-    old.sync();
+    olderFile.sync();
     qCInfo(lcTimepiece) << "moved the clock's zoom to [Pie][Zoom]" << key << "in ticktockrc";
 }
 
+/// Decision 18: ticktock-timepiecerc moves into [Timepiece] of ticktockrc, as
+/// tick-tock-themes' settings conventions say: copied once, while that group
+/// is still empty, then the older file is renamed to
+/// ticktock-timepiecerc.migrated, never deleted. Its [TrayApps][<app>] become
+/// [Timepiece][TrayApps][<app>]. Runs after migrateClockZoom(), and keeps the
+/// older file while the clock's zoom is still in it.
+void migrateSettings()
+{
+    const QString path = olderSettingsFile();
+    if (!QFile::exists(path)) {
+        return;
+    }
+    QStringList keys; // "app/key" for tray apps, "key" for [Timepiece]
+    {
+        KConfig older(path, KConfig::SimpleConfig);
+        const KConfigGroup timepiece = older.group(u"Timepiece"_s);
+        if (timepiece.hasKey("Zoom")) {
+            qCWarning(lcTimepiece) << "the clock's zoom has not moved yet; ticktock-timepiecerc is kept for the next start";
+            return;
+        }
+        const KConfigGroup trayApps = older.group(u"TrayApps"_s);
+        KConfig rc(u"ticktockrc"_s, KConfig::SimpleConfig);
+        KConfigGroup group = rc.group(u"Timepiece"_s);
+        if (group.keyList().isEmpty() && group.groupList().isEmpty()) {
+            for (const QString &key : timepiece.keyList()) {
+                group.writeEntry(key, timepiece.readEntry(key, QString()));
+                keys << key;
+            }
+            for (const QString &app : trayApps.groupList()) {
+                const KConfigGroup from = trayApps.group(app);
+                KConfigGroup to = group.group(u"TrayApps"_s).group(app);
+                for (const QString &key : from.keyList()) {
+                    to.writeEntry(key, from.readEntry(key, QString()));
+                    keys << app + u'/' + key;
+                }
+            }
+            if (!rc.sync()) {
+                qCWarning(lcTimepiece) << "could not copy ticktock-timepiecerc into ticktockrc; kept for the next start";
+                return;
+            }
+        } else {
+            qCInfo(lcTimepiece) << "ticktockrc already holds [Timepiece]; it wins over ticktock-timepiecerc";
+        }
+    }
+    // Read back from disk before setting the older file aside.
+    if (!keys.isEmpty()) {
+        KConfig check(u"ticktockrc"_s, KConfig::SimpleConfig);
+        const KConfigGroup group = check.group(u"Timepiece"_s);
+        for (const QString &k : std::as_const(keys)) {
+            const bool there = k.contains(u'/') ? group.group(u"TrayApps"_s).group(k.section(u'/', 0, -2)).hasKey(k.section(u'/', -1))
+                                                : group.hasKey(k);
+            if (!there) {
+                qCWarning(lcTimepiece) << "the setting" << k << "did not reach ticktockrc; ticktock-timepiecerc is kept";
+                return;
+            }
+        }
+    }
+    const QString aside = path + u".migrated"_s;
+    QFile::remove(aside); // an older copy set aside earlier
+    if (!QFile::rename(path, aside)) {
+        qCWarning(lcTimepiece) << "could not rename ticktock-timepiecerc to ticktock-timepiecerc.migrated";
+        return;
+    }
+    qCInfo(lcTimepiece) << "moved" << keys.size() << "settings from ticktock-timepiecerc to [Timepiece] in ticktockrc";
+}
+
 /// Per tray app (rule 4.15; maintainer decision 40), by the app's stable key
-/// (Timepiece.trayKey), in [TrayApps][<key>]:
+/// (Timepiece.trayKey), in [Timepiece][TrayApps][<key>] of ticktockrc:
 ///   Visibility=always|attention|never   (absent: attention)
 ///   FullScreen=true                     (peeks over full-screen apps)
 ///   Screens=DP-1,eDP-1                  (absent: every screen; empty: none)
 ///   Schedule=Mon,Tue 09:00-17:00; ...   (absent: no schedule; tray.h)
-/// PLACEHOLDER file layout.
+/// Keyed by app, so outside the KConfigXT class, through its config.
 KConfigGroup traySettings()
 {
-    return KConfigGroup(KSharedConfig::openConfig(u"ticktock-timepiecerc"_s), u"TrayApps"_s);
+    return KConfigGroup(timepieceSettings().sharedConfig(), u"Timepiece"_s).group(u"TrayApps"_s);
 }
 
 /// A QML `var` property as a map.
@@ -840,17 +924,13 @@ private Q_SLOTS:
 
     void saveSettings()
     {
-        KConfigGroup cfg = settings();
-        const QString placement = defaultPlacement();
-        const QString f = face();
-        const QStringList always = m_root->property("alwaysShown").toStringList();
-        if (cfg.readEntry("Placement") == placement && cfg.readEntry("Face") == f && cfg.readEntry("AlwaysShow", QStringList()) == always) {
-            return;
+        TimepieceSettings &s = timepieceSettings();
+        s.setPlacement(defaultPlacement());
+        s.setFace(face());
+        s.setAlwaysShow(m_root->property("alwaysShown").toStringList());
+        if (s.isSaveNeeded()) {
+            s.save();
         }
-        cfg.writeEntry("Placement", placement);
-        cfg.writeEntry("Face", f);
-        cfg.writeEntry("AlwaysShow", always);
-        cfg.sync();
     }
 
     void saveTraySettings()
@@ -932,6 +1012,7 @@ int main(int argc, char **argv)
 
     // Before the QML: the pie engine's RememberedZoom reads ticktockrc once it is created.
     migrateClockZoom();
+    migrateSettings();
     QQmlApplicationEngine engine;
     engine.addImageProvider(u"icon"_s, new IconProvider);
     engine.load(QUrl(u"qrc:/qt/qml/org/ticktock/timepiecehost/TimepieceSurface.qml"_s));
@@ -943,14 +1024,10 @@ int main(int argc, char **argv)
     QObject *controller = window->property("controller").value<QObject *>();
     auto *timepiece = window->property("timepiece").value<QQuickItem *>();
     {
-        const KConfigGroup cfg = settings();
-        controller->setProperty("defaultPlacement", parser.isSet(placement) ? parser.value(placement) : cfg.readEntry("Placement", u"bottom-center"_s));
-        if (cfg.hasKey("Face")) {
-            timepiece->setProperty("face", cfg.readEntry("Face"));
-        }
-        if (cfg.hasKey("AlwaysShow")) {
-            timepiece->setProperty("alwaysShown", cfg.readEntry("AlwaysShow", QStringList()));
-        }
+        const TimepieceSettings &s = timepieceSettings();
+        controller->setProperty("defaultPlacement", parser.isSet(placement) ? parser.value(placement) : s.placement());
+        timepiece->setProperty("face", s.face());
+        timepiece->setProperty("alwaysShown", s.alwaysShow());
         QVariantMap visibility, fullScreen, screens, schedule;
         const KConfigGroup tray = traySettings();
         for (const QString &key : tray.groupList()) {
@@ -980,7 +1057,7 @@ int main(int argc, char **argv)
     // Decision 35, way 2: Meta, unless KWin's own Meta-drag takes the press
     // (docs/status.md records which one works); then Alt.
     {
-        const QString key = parser.isSet(moveModifier) ? parser.value(moveModifier) : settings().readEntry("MoveModifier", u"meta"_s);
+        const QString key = parser.isSet(moveModifier) ? parser.value(moveModifier) : timepieceSettings().moveModifier();
         timepiece->setProperty("moveModifier", int(key == u"alt"_s ? Qt::AltModifier : Qt::MetaModifier));
     }
 
