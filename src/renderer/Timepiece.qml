@@ -448,15 +448,18 @@ Item {
         target: RememberedZoom
         function onZoomChanged(key) { if (key === root.clockZoomKey) root.zoom = RememberedZoom.zoomFor(key) }
     }
-    readonly property real minZoom: 0.5
-    readonly property real maxZoom: 3.0
+    /// The pie engine's sizes at zoom 1 (PieController.metrics,
+    /// tick-tock-pie-engine#16). The values after `||` are FALLBACKS for an
+    /// engine from before it, which does not expose them.
+    readonly property var engineMetrics: pie.metrics || ({})
+    readonly property real minZoom: engineMetrics.minZoom || 0.5
+    readonly property real maxZoom: engineMetrics.maxZoom || 3.0
     readonly property real zoomScale: Math.max(minZoom, Math.min(maxZoom, zoom))
-    /// One zoom notch: the pie engine's Metrics::zoomStep (×1.12, the motion
-    /// studies' 12%), mirrored here.
-    readonly property real zoomStep: 1.12
-    /// The fans' rim at zoom 1: the pie engine's Metrics::radius, mirrored
-    /// here (the engine does not expose it to QML yet).
-    readonly property real fanRadius: 150
+    /// One zoom notch: the engine's zoomStep (×1.12, the motion studies' 12%).
+    readonly property real zoomStep: engineMetrics.zoomStep || 1.12
+    /// The fans' rim at zoom 1: the engine's radius. A fan's rim is this
+    /// times its own zoom (the fit-or-flip check, rule 4.2).
+    readonly property real fanRadius: engineMetrics.radius || 150
     /// Zooms The Timepiece by `notches` (Ctrl and the wheel, a pinch), as a
     /// pie zooms (rule 1.15).
     function zoomBy(notches) {
