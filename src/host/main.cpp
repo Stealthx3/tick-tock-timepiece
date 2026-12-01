@@ -355,6 +355,8 @@ class TimepieceHost : public QObject
     /// The Timepiece's own speed (motionScale; tests).
     Q_PROPERTY(double MotionScale READ motionScale)
     Q_PROPERTY(QString FanLevel READ fanLevel)
+    /// How many fans have opened since the start (tests).
+    Q_PROPERTY(int FansOpened READ fansOpened)
     /// The clock holds the keyboard (the pointer over it; tests).
     Q_PROPERTY(bool ClockKeyboard READ clockKeyboard)
     Q_PROPERTY(int RecallCount READ recallCount)
@@ -498,6 +500,10 @@ public:
     bool revealed() const
     {
         return m_controller->property("revealed").toBool();
+    }
+    int fansOpened() const
+    {
+        return m_root->property("fansOpened").toInt();
     }
     double motionScale() const
     {

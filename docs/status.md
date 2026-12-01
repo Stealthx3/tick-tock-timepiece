@@ -799,9 +799,21 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - out to Power and back to the clock, then release, cancels and runs nothing;
   - a click still leaves the fan open (rule 4.2).
 
+## No pie flash under a modifier drag (open point 45, on the clock): built, in review
+
+- **Before:** a Meta-drag (or Alt-drag) from the clock opened the home pie on the press and closed it on the first move. The surface learned the modifier only once it had the keyboard.
+- **Now:** the clock takes the keyboard while the pointer is over it (since tick-tock-timepiece#32), so the press knows the modifier.
+  - With the move modifier held, the press opens nothing.
+  - Moved past the drag distance, it moves The Timepiece as before.
+  - Released without a move, it was a click: the fan opens then, as after a click.
+  - The status band does the same when it knows the modifier at the press (open point 45 keeps the rest).
+- **Tests:**
+  - e2e `modifierdrag`, for Meta and Alt: no fan opened during the drag (new test property `FansOpened`), and a click with the modifier opens home;
+  - renderer `modifierDragMovesAtOnce`: no pie on the modifier's press, and the click case.
+
 ## Next
 
-- Open point 45 (the pie's moment under a Meta-drag).
+- Open point 45 from the status band (needs a decision: the keyboard over the bands too).
 
 ## Decision log
 
@@ -911,7 +923,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
     - (GUESS) an app capturing a speaker's monitor, such as a screen recorder taking desktop sound, counts as capturing audio; paused streams and level meters do not.
 33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
 41. **Tray settings wording and window**: decided in artbook 5.13 (plate p. 98) and built. Still PLACEHOLDER: the empty state "No tray apps", and a new schedule's first range. Former placeholder wording: "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "Per screen", "On a schedule", "Screens", "Schedule", the weekday names, "to", "Remove", "Add a time", "(not running)"; also the new schedule's first range, weekdays 09:00 to 17:00. Kept apps that are not running are listed by key, since their title is not known.
-45. **The pie's moment under a Meta-drag:** the pie the press opens shows until the first move past the drag distance, because the surface learns the modifiers only after it has the keyboard. Taking the keyboard on hover, or KWin passing the modifiers with the press, would avoid it.
+45. **The pie's moment under a Meta-drag, from the status band:** on the clock it is gone (see "No pie flash under a modifier drag"). The band does not take the keyboard on hover, so a press there may not know the modifier yet: the status pie shows until the first move past the drag distance. Taking the keyboard over the bands too would close it, but keys typed while the pointer rests there would then go to the band (the same trade-off as the clock's, decided for the clock only).
 
 ## Interface needs
 

@@ -657,12 +657,22 @@ modifierdrag)
             steps="$steps move $((x + (1200 - x) * i / 12)) $((y + (200 - y) * i / 12)) sleep 30"
             i=$((i + 1))
         done
+        fans=$(prop FansOpened)
         "$TT_FAKE" move "$x" "$y" sleep 150 keydown "$key" sleep 100 down left sleep 150 $steps sleep 200 up left sleep 100 keyup "$key" sleep 600
         info "$mod-drag: default $(prop DefaultPlacement), placement $(prop Placement), pie $(prop PieOpen), chosen '$(prop LastActivated)'"
+        # Open point 45: the clock has the keyboard under the pointer, so the
+        # press knows the modifier and no pie opens at all.
+        check "$mod-drag-no-pie-flash" "$fans" "$(prop FansOpened)"
         check "$mod-drag-moves" right-top "$(prop DefaultPlacement)"
         check "$mod-drag-no-pie" "boolean false" "$(prop PieOpen)"
         check "$mod-drag-chose-nothing" "" "$(prop LastActivated)"
         call Snapshot "string:$h/modifierdrag-$mod.png"
+        # The modifier with a click (no move): the home pie opens, as after a click.
+        clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+        "$TT_FAKE" move "$x" "$y" sleep 150 keydown "$key" sleep 100 click left sleep 100 keyup "$key" sleep 400
+        check "$mod-click-opens-home" "boolean true" "$(prop PieOpen)"
+        check "$mod-click-which-pie" home "$(prop OpenPie)"
+        "$TT_FAKE" key 1 sleep 300
         stop_app
         rm -f "$XDG_CONFIG_HOME/ticktockrc"
     done

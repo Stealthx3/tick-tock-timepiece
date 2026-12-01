@@ -651,6 +651,7 @@ private Q_SLOTS:
             m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
             const QPoint from = m_view->property("clockRect").toRectF().center().toPoint();
             QTest::mousePress(w, Qt::LeftButton, mod, from);
+            QVERIFY(!pie->property("open").toBool()); // open point 45: no pie under the modifier's press
             QPoint p = from;
             for (int i = 1; i <= 10; ++i) {
                 p = from + (QPoint(1200, 200) - from) * i / 10;
@@ -661,6 +662,17 @@ private Q_SLOTS:
             QTest::mouseRelease(w, Qt::LeftButton, mod, p);
             QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("right-top"));
         }
+        // The modifier with a click (no move): the home pie opens, as after a click.
+        m_view->setProperty("moveModifier", int(Qt::MetaModifier));
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mousePress(w, Qt::LeftButton, Qt::MetaModifier, clock);
+        QVERIFY(!pie->property("open").toBool());
+        QTest::mouseRelease(w, Qt::LeftButton, Qt::MetaModifier, clock);
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
+        QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("bottom-center"));
+        pie->metaObject()->invokeMethod(pie, "dismiss");
         // The other modifier does not move it.
         m_view->setProperty("moveModifier", int(Qt::MetaModifier));
         m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
