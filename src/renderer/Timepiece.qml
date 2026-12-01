@@ -62,7 +62,9 @@ Item {
     /// { id, appId, title, icon, status ("Passive", "Active",
     /// "NeedsAttention"), itemIsMenu }), `menuJson(id)` (the app's own menu as a menu document,
     /// or "" without one), `activate(id, x, y)` (global coordinates) and
-    /// `menuEvent(id, menuItemId)`. Null: no tray.
+    /// `menuEvent(id, menuItemId)`. Optionally `requestMenu(id)` with a
+    /// `menuReady(id, json)` signal, the same menu without blocking (open
+    /// point 23), used when offered. Null: no tray.
     property var tray: null
     readonly property var trayItems: tray ? tray.items : []
     /// What settings keep a tray app by: its own Id (appId), which stays the
@@ -710,7 +712,8 @@ Item {
     // (the Tray pie, from the clock or a tray band) or "app:<id>" (a tray
     // app's own menu, from its icon). `from` is the rectangle it radiates from;
     // `here` opens the home pie here even when tick-tock-home offers it.
-    function openFan(kind, held, from, here) {
+    // `given`: a tray app's menu already read (requestMenu), for "app:<id>".
+    function openFan(kind, held, from, here, given) {
         const r = from || (kind === "status" ? statusBandRect : clockRect)
         const fromClock = r === clockRect || (r.x === clockRect.x && r.y === clockRect.y && r.width === clockRect.width)
         // 1. tick-tock-home's menu, drawn here (decision 42).
@@ -731,13 +734,22 @@ Item {
             }
         }
         if (kind === "home") homeExternal = false
-        // 3. The placeholder home menu.
         const isApp = kind.startsWith("app:")
+        // A tray app's menu is read without blocking when the tray offers it
+        // (open point 23): its pie opens when the menu arrives (menuReady).
+        if (isApp && given === undefined && tray && typeof tray.requestMenu === "function") {
+            pendingAppMenu = { kind: kind, held: held, from: r }
+            tray.requestMenu(kind.slice(4))
+            return true
+        }
+        pendingAppMenu = null
+        // 3. The placeholder home menu.
         const json = kind === "home" ? (homeJson || homeMenu)
                    : kind === "status" ? statusMenuJson()
                    : kind === "tray" ? trayPieMenu
                    : kind.startsWith("list:") ? listMenuJson(kind.slice(5))
                    : kind.startsWith("pad:") ? padMenuJson(kind.slice(4))
+                   : isApp && given !== undefined ? given
                    : (tray && isApp ? tray.menuJson(kind.slice(4)) : "")
         if (!json) {
             console.info("Timepiece: nothing to open for", kind)
@@ -773,6 +785,27 @@ Item {
         return ok
     }
     function closePie() { if (pie.open) pie.dismiss() }
+    /// A tray app's menu being read (open point 23): { kind, held, from }.
+    property var pendingAppMenu: null
+    /// A tray icon is held down: a menu that arrives before the release
+    /// opens held, so press, drag and release still chooses.
+    property bool trayIconPressed: false
+    Connections {
+        target: root.tray
+        ignoreUnknownSignals: true
+        function onMenuReady(id, json) {
+            const p = root.pendingAppMenu
+            if (!p || p.kind !== "app:" + id) return
+            root.pendingAppMenu = null
+            // The person moved on meanwhile: nothing opens over it.
+            if (pie.open || root.dragging !== "" || !root.shown) return
+            if (!json) {
+                console.info("Timepiece: nothing to open for", p.kind)
+                return
+            }
+            root.openFan(p.kind, p.held && root.trayIconPressed, p.from, false, json)
+        }
+    }
 
     // ---- Dragging (rules 4.15, 4.18) -----------------------------------------
     // The Timepiece: press and hold still on the clock or a band, then drag;
@@ -1181,6 +1214,7 @@ Item {
                                         root.trayActivated(icon.modelData.id)
                                     }
                                 }
+                                onPressedChanged: root.trayIconPressed = pressed
                                 onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerMoved(p.x, p.y) } }
                                 onReleased: (mouse) => { if (pie.open && mouse.button === Qt.RightButton) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerReleased(p.x, p.y) } }
                             }

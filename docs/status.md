@@ -651,6 +651,20 @@ Rule 4.12 shows each tray app by its icon. Apps that send their icon only as pix
 - **Apps that ship their own icons:** an `IconName` that is an absolute file is read from that file. A name found under the app's `IconThemePath` (laid out as an icon theme) is read from there, .svg first, then the largest .png or .xpm. Both come after the icon theme and before the pixmap. The name may not hold a path. The walk through the folder and the file size are bounded.
 - **More tests:** e2e `tray` adds an app with its own `IconThemePath` (a bare StatusNotifierItem served by `timepiece-test-trayapp --theme-path`). It ships a 16 px green and a 48 px blue icon, and shows the blue one.
 
+## A tray app's menu read without blocking (former open point 23): built, in review
+
+A right-click on a tray app's icon used to read its menu synchronously (AboutToShow, then GetLayout, up to 0.5 s each), with the surface frozen until a slow app answered.
+
+- **Host:** `fetchDBusMenuLayoutAsync` (`dbusmenu.h`) makes the same two calls without blocking. `TrayHost::requestMenu(id)` uses it and emits `menuReady(id, json)`, with "" for no menu or no answer. Both the built-in reader and tick-tock-context-pies' translator build the document from the fetched layout (`menuDocument`). `menuJson(id)` stays as the blocking form.
+- **Renderer:** when the tray offers `requestMenu`, `openFan("app:<id>")` asks for the menu and opens the pie when it arrives:
+  - held if the icon is still pressed, so press, drag and release still chooses;
+  - open as after a click if it was released;
+  - not at all if there is no menu, or if another pie opened, The Timepiece was dragged, or it folded meanwhile.
+- **Tests:**
+  - renderer `trayAppIconAndPie`: the fake tray answers on the next event-loop pass;
+  - renderer `trayMenuArrivesLater` covers a late menu after the release, a held one, no menu, and a pie opened meanwhile;
+  - e2e `tray`: a real app's menu.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
@@ -740,7 +754,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
 20. **Which band right-click opens what:** a band holding a status glyph opens the status pie (rule 4.13). A band of tray icons only opens the Tray pie on a right-click (rule 4.15). A tray icon's own right-click opens its app's pie (rule 4.14).
 21. **Fans from a band in a corner placement** are quarter fans, like the clock's (see 10).
 22. **The wide digital face on a side edge** keeps the round clock's length along the edge, and its capsule is wider than the pills there. No plate shows that case.
-23. **A right-click on a tray app's icon reads its menu synchronously** (up to 0.5 s per call) before the fan opens. To make asynchronous if real apps are slow.
 
 24. **The status pie's values are read when it opens.** A value that changes while it is open shows in the dial and in flip slices, but not in a slice's description ("56%") until the pie opens again. It cannot be fixed here alone: the pie engine can change a flip slice's state while a pie is open (`PieController.setChecked`), but not a slice's description, and the menu model is a shared interface (interface needs). Recommended default: an engine call `setDescription(path, text)` shaped like `setChecked`. The Timepiece would then call it from the status sources' change signals.
 25. **The dial near the edge:** tick-tock-controls moves it just far enough to stay whole on screen (its open point 11). From the status band it covers The Timepiece's bands while open, drawn over them.

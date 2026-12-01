@@ -7,6 +7,7 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
 #include <QDBusVariant>
 #include <QDateTime>
 #include <QJsonArray>
@@ -106,24 +107,70 @@ QString dbusMenuDocument(const DBusMenuNode &root, const QString &itemId, const 
     return QString::fromUtf8(QJsonDocument(doc).toJson(QJsonDocument::Compact));
 }
 
-QString fetchDBusMenuDocument(const QString &service, const QString &path, const QString &itemId, const QString &title, const QString &statusLine, int timeoutMs)
+namespace
 {
-    if (service.isEmpty() || path.isEmpty() || path == u"/"_s) {
-        return {};
-    }
-    QDBusConnection bus = QDBusConnection::sessionBus();
+bool hasMenu(const QString &service, const QString &path)
+{
+    return !service.isEmpty() && !path.isEmpty() && path != u"/"_s;
+}
+QDBusMessage aboutToShow(const QString &service, const QString &path)
+{
     QDBusMessage about = QDBusMessage::createMethodCall(service, path, menuInterface, u"AboutToShow"_s);
     about << 0;
-    bus.call(about, QDBus::Block, timeoutMs);
-
+    return about;
+}
+QDBusMessage getLayout(const QString &service, const QString &path)
+{
     QDBusMessage layout = QDBusMessage::createMethodCall(service, path, menuInterface, u"GetLayout"_s);
     layout << 0 << -1 << QStringList();
-    const QDBusMessage reply = bus.call(layout, QDBus::Block, timeoutMs);
+    return layout;
+}
+QVariant layoutOf(const QDBusMessage &reply)
+{
     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().size() < 2) {
         return {};
     }
-    const DBusMenuNode root = readDBusMenuLayout(reply.arguments().at(1).value<QDBusArgument>());
-    return dbusMenuDocument(root, itemId, title, statusLine);
+    return reply.arguments().at(1);
+}
+}
+
+QVariant fetchDBusMenuLayout(const QString &service, const QString &path, int timeoutMs)
+{
+    if (!hasMenu(service, path)) {
+        return {};
+    }
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    bus.call(aboutToShow(service, path), QDBus::Block, timeoutMs);
+    return layoutOf(bus.call(getLayout(service, path), QDBus::Block, timeoutMs));
+}
+
+void fetchDBusMenuLayoutAsync(const QString &service, const QString &path, QObject *context, std::function<void(const QVariant &layout)> done, int timeoutMs)
+{
+    if (!hasMenu(service, path)) {
+        QMetaObject::invokeMethod(context, [done] { done({}); }, Qt::QueuedConnection);
+        return;
+    }
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    auto *about = new QDBusPendingCallWatcher(bus.asyncCall(aboutToShow(service, path), timeoutMs), context);
+    // AboutToShow's answer does not matter (many apps do not implement it):
+    // the layout is read once it has answered, failed or timed out.
+    QObject::connect(about, &QDBusPendingCallWatcher::finished, context, [service, path, context, done, timeoutMs](QDBusPendingCallWatcher *about) {
+        about->deleteLater();
+        auto *layout = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(getLayout(service, path), timeoutMs), context);
+        QObject::connect(layout, &QDBusPendingCallWatcher::finished, context, [done](QDBusPendingCallWatcher *layout) {
+            layout->deleteLater();
+            done(layoutOf(layout->reply()));
+        });
+    });
+}
+
+QString fetchDBusMenuDocument(const QString &service, const QString &path, const QString &itemId, const QString &title, const QString &statusLine, int timeoutMs)
+{
+    const QVariant layout = fetchDBusMenuLayout(service, path, timeoutMs);
+    if (!layout.isValid()) {
+        return {};
+    }
+    return dbusMenuDocument(readDBusMenuLayout(layout.value<QDBusArgument>()), itemId, title, statusLine);
 }
 
 void sendDBusMenuClicked(const QString &service, const QString &path, int id)
