@@ -4,5 +4,5 @@ The standing rules allow a temporary patch here only while its change is an upst
 
 | Patch | Project | Merge request | State |
 |---|---|---|---|
-| `kwin/0001-layershell-give-the-keyboard-back.patch` | KWin, against master (made on 3835565) | Not filed yet: the maintainer files it under their own KDE account. The bug and MR text are in `kwin/0001-layershell-give-the-keyboard-back.md`. | **Drafted.** Built and tested with `kwin/build-and-test.sh`: see that file's results in `docs/status.md`. |
+| `kwin/0001-layershell-give-the-keyboard-back.patch` | KWin, against master (made on 3835565) | Not filed yet: the maintainer files it under their own KDE account. The bug and MR text are in `kwin/0001-layershell-give-the-keyboard-back.md`. | **Drafted; built and tested** (2026-12-01): applies to master 63ea98b; on `Plasma/6.8`, KWin's layer-shell test passes whole, the new case included. Details in `docs/status.md`. |
 | `kwin/0001-layershell-give-the-keyboard-back-plasma-6.8.patch` | KWin `Plasma/6.8` | — | The same change on the release branch (`wantsInput()` there), for building it in the lab. |

@@ -609,6 +609,10 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - The wheel's Ctrl comes with the connection's keyboard state, so Ctrl and the wheel over the clock work too.
   - The main surface's focus-loss check moved to the key surface; leaving the main surface also gives the clock's keyboard back.
 - **The upstream fix** is drafted in `patches/kwin/` (bug report and merge request text, `0001-layershell-give-the-keyboard-back.patch`, `build-and-test.sh`): hand activation on when a layer surface gives up the keyboard. The maintainer files it. The Timepiece does not depend on it.
+  - **Built and tested (2026-12-01, the Dell, in podman, two build jobs):**
+    - The patch applies to KWin master 63ea98b. The `Plasma/6.8` backport is built on 0fc3780.
+    - KWin's `kwin-testLayerShellV1Window` passes whole, with the render node passed in (`--device /dev/dri/renderD128`). That includes the patch's new `testDeactivateGivesFocusBack`: a layer surface that drops the keyboard hands activation back to the app.
+    - Without a render node, `testScreenEdge` crashes in `EffectsHandler::activeFullScreenEffect()` (no effects without compositing). That crash comes from the environment, not the patch, and the script's usage line now passes the device.
 - **Seen in the nested KWin only:** a modifier from the fake-input driver re-creates the seat's pointer, and a leave right after it can be lost. The e2e test pauses a second before leaving. To check with real devices on the Dell. The 5 s idle hold that covered it is off by default (`clockKeyboardIdleMs`: 0), as the integration session asked.
 - **Tests (e2e `zoom`):**
   - a test app has the keyboard, and typing comes back to it after a pie opens and closes;

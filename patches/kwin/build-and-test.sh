@@ -13,7 +13,10 @@
 # TICKTOCK_KWIN_BASE (default: Plasma/6.8, the release the image's KDE matches).
 #
 # A big build: run it on the Dell (tick-tock-shell's scripts/dell.sh), e.g.
-#   podman run --rm -v "$HOME/src:/src:Z" -w /src/tick-tock-timepiece \
+# KWin's integration tests need a render node: without one, testScreenEdge
+# crashes in EffectsHandler (no effects without compositing). Pass it in:
+#   podman run --rm --device /dev/dri/renderD128 --group-add keep-groups \
+#       -e CMAKE_BUILD_PARALLEL_LEVEL=2 -v "$HOME/src:/src:Z" -w /src/tick-tock-timepiece \
 #       docker.io/library/archlinux:latest sh patches/kwin/build-and-test.sh
 set -eu
 here="${TICKTOCK_TIMEPIECE_DIR:-/src/tick-tock-timepiece}"
