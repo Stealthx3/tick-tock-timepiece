@@ -730,7 +730,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
 22. **The wide digital face on a side edge** keeps the round clock's length along the edge, and its capsule is wider than the pills there. No plate shows that case.
 23. **A right-click on a tray app's icon reads its menu synchronously** (up to 0.5 s per call) before the fan opens. To make asynchronous if real apps are slow.
 
-24. **The status pie's values are read when it opens.** A value that changes while it is open shows in the dial and in flip slices, but not in a slice's description ("56%") until the pie opens again.
+24. **The status pie's values are read when it opens.** A value that changes while it is open shows in the dial and in flip slices, but not in a slice's description ("56%") until the pie opens again. It cannot be fixed here alone: the pie engine can change a flip slice's state while a pie is open (`PieController.setChecked`), but not a slice's description, and the menu model is a shared interface (interface needs). Recommended default: an engine call `setDescription(path, text)` shaped like `setChecked`. The Timepiece would then call it from the status sources' change signals.
 25. **The dial near the edge:** tick-tock-controls moves it just far enough to stay whole on screen (its open point 11). From the status band it covers The Timepiece's bands while open, drawn over them.
 26. **Night light off in System Settings:** the flip shows off, and turning it on does nothing. Nor does it lift another program's inhibition. Turning night light itself on would mean changing KWin's settings, which is not done here.
 27. **Power profile names** (PLACEHOLDER, English): Power save, Balanced, Performance. Battery's slice shows the charge ("81%", "charging"), or the current profile with no battery. With no profiles offered, it is a placeholder.
@@ -748,6 +748,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
 ## Interface needs
 
 - **tick-tock-pie-engine:** its fan radius (`Metrics::radius`) readable from QML, which The Timepiece mirrors as 150 to tell whether a fan fits.
+- **tick-tock-pie-engine:** changing a slice's description while the pie is open, for example `setDescription(path, text)` beside `setChecked` (open point 24). A shared-interface change: for the engine and integration sessions to decide.
 - **tick-tock-home-search:** none open. `org.ticktock.Home` `Menu()`, `Activate(path)` and `SummonAnchored` are merged (tick-tock-home-search#6), and The Timepiece uses them (decision 42).
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.
