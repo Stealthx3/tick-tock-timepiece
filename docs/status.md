@@ -608,7 +608,7 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - It sends every key to the open pie's `PieInputArea`, or the clock's.
   - The wheel's Ctrl comes with the connection's keyboard state, so Ctrl and the wheel over the clock work too.
   - The main surface's focus-loss check moved to the key surface; leaving the main surface also gives the clock's keyboard back.
-- **The upstream fix** is drafted in `patches/kwin/` (bug report and merge request text, `0001-layershell-give-the-keyboard-back.patch`, `build-and-test.sh`): hand activation on when a layer surface gives up the keyboard. The maintainer files it. The Timepiece does not depend on it.
+- **The upstream fix** is drafted in `patches/kwin/` (bug report and merge request text, `0001-layershell-give-the-keyboard-back.patch`, `build-and-test.sh`): hand activation on when a layer surface gives up the keyboard. The maintainer files it (decision 47, 2026-12-01). The key surface stays until it lands in every supported Plasma release. The Timepiece does not depend on it.
   - **Built and tested (2026-12-01, the Dell, in podman, two build jobs):**
     - The patch applies to KWin master 63ea98b. The `Plasma/6.8` backport is built on 0fc3780.
     - KWin's `kwin-testLayerShellV1Window` passes whole, with the render node passed in (`--device /dev/dri/renderD128`). That includes the patch's new `testDeactivateGivesFocusBack`: a layer surface that drops the keyboard hands activation back to the app.
@@ -783,6 +783,9 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 - **19, more than one screen** (maintainer decision, 2026-12-01): notifications follow The Timepiece's screen; The Timepiece adds a `Screen` property. Built.
 - **46, the Wi-Fi list while it loads** (maintainer decision, 2026-12-01): open an empty list with a spinner until the scan is in; don't show the last list. Built, with the pie engine's busy item (see its section).
 - **18, settings storage** (maintainer decision, 2026-12-01): hybrid; KConfigXT-generated classes, all in one `~/.config/ticktockrc`; the Timepiece's zoom keys migrate. Built (see its section).
+- **1, the clock click** (maintainer decision, 2026-12-01): The Timepiece owns the click on the clock (rule 4.2). tick-tock-input's "click or tap the clock" lines stay as documentation.
+- **Corner fans** (former open points 10 and 21; maintainer decisions 7 and 8 and the overnight calls, 2026-12-01): confirmed as built. In a corner placement every fan is a quarter fan, from the clock and from a band alike (rule 4.2), and a fan flips to the side with room only when it would be cut off.
+- **47, the KWin patch** (maintainer decision, 2026-12-01): the maintainer files it from `patches/kwin/`. The workaround (the key surface) stays until it lands.
 - **40, the tray settings' Per screen and On a schedule** (maintainer decision, 2026-11-30): build both.
   - Per screen: the screens on which the app's icon may show or peek; the default is all.
   - On a schedule: one or more time ranges with weekdays during which the chosen visibility applies. Outside them it falls back to the default.
@@ -835,7 +838,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
    - Aligned: clock, recall, overview, then one band, mirrored at the right or bottom end.
    - Which band is "the status band" when both hold status glyphs, and how the status band and the tray band (rules 4.13, 4.15) relate when icons are split across both sides: any band holding a status glyph opens the status pie.
 9. **The status pie has no hub**, like the clock's fan (it "rests on the inner edge like the clock's fan", rule 4.13): hubless, with the plate past the apex. Tray app pies keep a hub naming the app (rule 4.14).
-10. **Fans in a corner placement:** every fan is a quarter fan, from the clock and from a band further along the edge alike. Rule 4.2 says only "in a corner it opens as a quarter fan".
 11. **Clicking the clock or band whose pie is open closes it**, like a Start button; clicking the other one switches pies. The engine's rule for a click on the home pie's own hub is to do nothing (engine open point 7).
 12. **Which status glyphs always show by default** (rule 4.12: "people choose"): none is named. The placeholder shows Volume so there is one status band.
 13. **Sizes and the pills' details** (PLACEHOLDERS; the plates draw the shapes but give no values):
@@ -851,7 +853,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
 18. **Radio items in a tray app's menu** are flip slices of their own. DBusMenu does not name a radio group, so they are not one slice with its options in a ring (rule 2.27).
 19. **Always show and the per-app visibility setting:** Always show counts as "always", except when the app is set to "never".
 20. **Which band right-click opens what:** a band holding a status glyph opens the status pie (rule 4.13). A band of tray icons only opens the Tray pie on a right-click (rule 4.15). A tray icon's own right-click opens its app's pie (rule 4.14).
-21. **Fans from a band in a corner placement** are quarter fans, like the clock's (see 10).
 22. **The wide digital face on a side edge** keeps the round clock's length along the edge, and its capsule is wider than the pills there. No plate shows that case.
 
 25. **The dial near the edge:** tick-tock-controls moves it just far enough to stay whole on screen (its open point 11). From the status band it covers The Timepiece's bands while open, drawn over them.
