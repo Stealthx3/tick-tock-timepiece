@@ -7,7 +7,7 @@
 // `inputRegion`, which the host turns into the surface's input region.
 //
 // The shapes follow the artbook's plates (rules 4.6, 4.7; pp. 87, 92, 103):
-// the clock bulging past the pills; a raised core pill with pointed ends
+// the clock bulging past the pills; a raised core pill with round ends
 // holding the recall and overview buttons; dark outer bands with a tapered
 // end and the clock's ticks, running on under the core to the clock. Colours
 // are the active theme's (tick-tock-themes' ThemePalette), and its look draws
@@ -455,9 +455,15 @@ Item {
     // until the shell's Theme setting exists). Not `id: palette`: every Item
     // has a `palette` property of its own, which would win inside it.
     ThemePalette { id: themePalette }
-    // The pills: the bands are the theme's surface (window), the core pill its
-    // fill (button), raised above them; rims and ticks are its text, faint.
+    // The pills: the bands are the theme's surface (window); the core pill is
+    // raised above them (coreColor); rims and ticks are its text, faint.
     function withAlpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
+    /// The core pill's colour: the plates' #1d232e (pp. 92, 103), a raised,
+    /// bluish grey over the bands' surface. PLACEHOLDER: no Ember token gives
+    /// it (ThemePalette.button, the fill over the surface, comes to #181b22,
+    /// darker and greyer), so it is the plates' value until tick-tock-themes
+    /// has a token for a raised pill.
+    readonly property color coreColor: "#1d232e"
     readonly property color amber: "#f2a516" // PLACEHOLDER shade (rule 4.1: the amber aim hand)
     /// The attention dot's amber (artbook 5.13, plate p. 103; final). The
     /// themes thread will expose it; kept here until then.
@@ -872,7 +878,7 @@ Item {
         // clock's ticks along the edge that faces the screen's edge; they run
         // on under the core to the clock, so the pills are unbroken behind
         // the face. Over them, the core pill: raised and lighter, with
-        // pointed ends, holding the recall and overview buttons, the clock
+        // round ends (maintainer decision), holding the recall and overview buttons, the clock
         // in its middle when centered and at its end when aligned.
         // Each is drawn along a horizontal axis and turned for a side edge.
         function axisStart(r) { return root.vertical ? r.y : r.x }
@@ -971,26 +977,14 @@ Item {
             Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
             Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
             Behavior on opacity { NumberAnimation { duration: root.beadMs } }
-            Shape {
+            // A true pill with round ends (maintainer decision on the Dell,
+            // 2026-11-30, over the plates' pointed ends), raised over the bands.
+            Rectangle {
                 anchors.fill: parent
-                preferredRendererType: Shape.CurveRenderer
-                ShapePath {
-                    id: corePath
-                    // Pointed ends, cut at about a fifth of its thickness (plates).
-                    readonly property real c: corePill.height * 0.22
-                    readonly property real w: corePill.width
-                    readonly property real t: corePill.height
-                    fillColor: themePalette.button
-                    strokeColor: root.withAlpha(themePalette.text, 0.14)
-                    strokeWidth: 1
-                    startX: corePath.c; startY: 0.5
-                    PathLine { x: corePath.w - corePath.c; y: 0.5 }
-                    PathLine { x: corePath.w - 0.5; y: corePath.t / 2 }
-                    PathLine { x: corePath.w - corePath.c; y: corePath.t - 0.5 }
-                    PathLine { x: corePath.c; y: corePath.t - 0.5 }
-                    PathLine { x: 0.5; y: corePath.t / 2 }
-                    PathLine { x: corePath.c; y: 0.5 }
-                }
+                radius: height / 2
+                color: root.coreColor
+                border.color: root.withAlpha(themePalette.text, 0.14)
+                border.width: 1
             }
         }
 

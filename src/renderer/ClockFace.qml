@@ -37,14 +37,17 @@ Item {
     readonly property string timeText: two(now.getHours()) + ":" + two(now.getMinutes())
 
     // The active theme's colours (tick-tock-themes' ThemePalette).
-    // The face is the theme's hub colour (base), pressed its fill (button).
+    // The face is the theme's surface (window, as the plates draw it),
+    // pressed its fill (button).
     ThemePalette { id: themePalette }
 
     // The face's plate: a disc, or a capsule for the wide digital faceRoot.
     Rectangle {
         anchors.fill: parent
         radius: height / 2
-        color: faceRoot.pressed ? themePalette.button : themePalette.base
+        // The plates draw the face in the surface's colour (#0e1118), not the
+        // hub's (base, #151a23 in Ember).
+        color: faceRoot.pressed ? themePalette.button : themePalette.window
         border.color: faceRoot.hovered ? themePalette.highlight : themePalette.mid
         border.width: faceRoot.hovered ? 2 : 1
     }
