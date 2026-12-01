@@ -227,6 +227,51 @@ private Q_SLOTS:
         }
     }
 
+    // tick-tock-pie-engine#35: only one pie is open at a time across the
+    // session, so another program's pie closes this one (closed(Dismissed),
+    // nothing run), a control open in it too. The Timepiece lets go of
+    // everything: the whole-surface input, the held state, the pie's name.
+    void closedFromElsewhereLetsGo()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QObject *controls = m_view->property("controls").value<QObject *>();
+        const QRectF resting = m_view->property("inputRegion").toRectF();
+        QSignalSpy activated(m_view, SIGNAL(activated(QString, QVariant, QString, QVariant)));
+        const auto closedElsewhere = [&] {
+            QMetaObject::invokeMethod(pie, "dismiss"); // what the engine does for another pie: closed(Dismissed)
+            QVERIFY(!pie->property("open").toBool());
+            QCOMPARE(m_view->property("openPie").toString(), QString());
+            QVERIFY(!m_view->property("pieOpen").toBool());
+            QVERIFY(!m_controller->property("held").toBool());
+            QVERIFY(!controls->property("controlActive").toBool());
+            QCOMPARE(m_view->property("inputRegion").toRectF(), resting);
+            QCOMPARE(activated.size(), 0);
+        };
+        // The home fan, held by a press on the clock.
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mouseMove(w, clock);
+        QTest::mousePress(w, Qt::LeftButton, {}, clock);
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(m_view->property("inputRegion").toRectF(), QRectF(0, 0, 1280, 800));
+        closedElsewhere();
+        QTest::mouseRelease(w, Qt::LeftButton, {}, clock); // the release after it runs nothing
+        QVERIFY(!pie->property("open").toBool());
+        QCOMPARE(activated.size(), 0);
+        // The status fan.
+        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        QTest::mouseMove(w, band);
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QVERIFY(pie->property("open").toBool());
+        closedElsewhere();
+        // Clicking the band again opens it as usual.
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("status"));
+        QMetaObject::invokeMethod(pie, "dismiss");
+    }
+
     // Rule 4.13: clicking the status band opens the status pie, a fan of
     // eight from the band, left to right.
     void statusPieOpensFromTheBand()

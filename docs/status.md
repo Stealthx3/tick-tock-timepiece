@@ -780,6 +780,16 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - **What it doesn't:** the pies follow it only to 0 (their speed is the pie engine's effect), and the controls keep `AnimationSpeed`.
 - **Test:** e2e `show` restarts without `--motion` and checks that `AllEffects=slower` gives 2, then `TimepieceSpeed=fast` gives 0.75, while the controls stay at 2.
 
+## One pie at a time (tick-tock-pie-engine#35): checked, test added
+
+- From tick-tock-pie-engine#35, opening any pie closes every other one across the session: `closed(Dismissed)`, nothing run, and a control open in it closes too.
+- The Timepiece lets go on that signal, as on any dismiss. Everything hangs on `pie.open` and `onClosed`:
+  - the whole-surface input region, the key surface and `PieInputArea`;
+  - the held state, the open pie's name and the list hold.
+- New renderer test `closedFromElsewhereLetsGo`: the home fan held by a press and the status fan are closed from outside. Nothing runs, the release after it does nothing, input goes back to the footprint, and the band opens its pie again.
+- Lab `arch-plasma` with tick-tock-pie-engine#35 (a26d0de): all 27 tests pass.
+- **Edge left as is:** a tray app's menu that arrives late opens its pie unless The Timepiece's own pie, a drag or a fold came first. If another program's pie opened in the meantime, this one closes that one. The engine does not tell a component that another program's pie is open.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
