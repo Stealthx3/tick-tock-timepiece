@@ -42,6 +42,7 @@
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
 #include <QFile>
+#include <QHash>
 #include <QStandardPaths>
 #include <QGuiApplication>
 #include <QIcon>
@@ -65,6 +66,7 @@
 
 #include <KConfig>
 #include <KConfigGroup>
+#include <KConfigWatcher>
 #include <KSharedConfig>
 #include <LayerShellQt/Window>
 
@@ -138,6 +140,16 @@ TimepieceSettings &timepieceSettings()
 {
     static TimepieceSettings settings;
     return settings;
+}
+
+/// A speed name's scale for the durations (tick-tock-themes' ticktockrc
+/// conventions): off 0, faster 0.5, fast 0.75, standard 1, slow 1.5, slower
+/// 2; anything else is standard.
+double speedScale(const QString &speed)
+{
+    static const QHash<QString, double> scales{{u"off"_s, 0.0},      {u"faster"_s, 0.5}, {u"fast"_s, 0.75},
+                                               {u"standard"_s, 1.0}, {u"slow"_s, 1.5},   {u"slower"_s, 2.0}};
+    return scales.value(speed, 1.0);
 }
 
 /// The file The Timepiece used before decision 18.
@@ -340,6 +352,8 @@ class TimepieceHost : public QObject
     Q_PROPERTY(double Zoom READ zoom)
     /// The controls' speed from tick-tock-controls' AnimationSpeed (tests).
     Q_PROPERTY(double ControlsMotionScale READ controlsMotionScale)
+    /// The Timepiece's own speed (motionScale; tests).
+    Q_PROPERTY(double MotionScale READ motionScale)
     Q_PROPERTY(QString FanLevel READ fanLevel)
     /// The clock holds the keyboard (the pointer over it; tests).
     Q_PROPERTY(bool ClockKeyboard READ clockKeyboard)
@@ -484,6 +498,10 @@ public:
     bool revealed() const
     {
         return m_controller->property("revealed").toBool();
+    }
+    double motionScale() const
+    {
+        return m_root->property("motionScale").toDouble();
     }
     double controlsMotionScale() const
     {
@@ -1048,7 +1066,8 @@ int main(int argc, char **argv)
     parser.addHelpOption();
     QCommandLineOption placement(u"placement"_s, u"Default placement, for example bottom-center (rule 4.8); otherwise the saved one."_s, u"name"_s);
     QCommandLineOption rebead(u"rebead-ms"_s, u"How long an opened bead waits before folding back (tests)."_s, u"ms"_s);
-    QCommandLineOption motion(u"motion"_s, u"Effects speed: 1 is the default half-speed look, 0 no animation."_s, u"scale"_s, u"1"_s);
+    QCommandLineOption motion(u"motion"_s,
+                              u"Effects speed, over the saved one: 1 is the standard look, 0 no animation (tests)."_s, u"scale"_s);
     QCommandLineOption moveModifier(u"move-modifier"_s,
                                     u"The modifier that moves The Timepiece with a press-drag (maintainer decision 35): meta or alt."_s, u"key"_s);
     parser.addOptions({placement, rebead, motion, moveModifier});
@@ -1097,7 +1116,26 @@ int main(int argc, char **argv)
     if (parser.isSet(rebead)) {
         controller->setProperty("rebeadDelay", parser.value(rebead).toInt());
     }
-    timepiece->setProperty("motionScale", parser.value(motion).toDouble());
+    // The Timepiece's speed: [Timepiece] TimepieceSpeed, else [Animation]
+    // AllEffects, in ticktockrc, followed live; --motion overrides it.
+    if (parser.isSet(motion)) {
+        timepiece->setProperty("motionScale", parser.value(motion).toDouble());
+    } else {
+        const auto apply = [timepiece] {
+            const TimepieceSettings &s = timepieceSettings();
+            const QString speed = s.timepieceSpeed().isEmpty() ? s.allEffects() : s.timepieceSpeed();
+            timepiece->setProperty("motionScale", speedScale(speed));
+            qCInfo(lcTimepiece) << "animation speed" << speed;
+        };
+        apply();
+        static KConfigWatcher::Ptr watcher = KConfigWatcher::create(timepieceSettings().sharedConfig());
+        QObject::connect(watcher.data(), &KConfigWatcher::configChanged, timepiece, [apply](const KConfigGroup &group) {
+            if (group.name() == u"Timepiece"_s || group.name() == u"Animation"_s) {
+                timepieceSettings().load();
+                apply();
+            }
+        });
+    }
     // Decision 35, way 2: Meta, unless KWin's own Meta-drag takes the press
     // (docs/status.md records which one works); then Alt.
     {
