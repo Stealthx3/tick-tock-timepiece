@@ -316,6 +316,24 @@ zoom)
     call Snapshot "string:$h/zoom-3-top-right.png"
     "$TT_FAKE" key 1 sleep 400
     ;;
+recall)
+    # The recall button's count from tick-tock-notifications (a stand-in
+    # here), read without blocking at start and followed on WaitingChanged;
+    # a click reaches it; when it goes, the count is 0.
+    window Notifications --notifications 3
+    start_app
+    waitprop RecallCount "int32 3" 20 || true
+    check count-at-start 3 "$(prop RecallCount | awk '{ print $NF }')"
+    dbus-send --session --type=method_call --dest=org.ticktock.Notifications /Notifications org.ticktock.Notifications.SetWaiting int32:5
+    sleep 0.5
+    check count-follows 5 "$(prop RecallCount | awk '{ print $NF }')"
+    rb=$(prop RecallRect); info "recall button: $rb"
+    "$TT_FAKE" move "$(cx "$rb")" "$(cy "$rb")" sleep 150 click left sleep 600
+    checkmatch click-reaches-it "*ToggleRecall*" "$(cat "$h/window-Notifications.log" 2>/dev/null | tr '\n' ' ')"
+    pkill -f "timepiece-test-window Notifications" 2>/dev/null
+    sleep 1
+    check gone-is-zero 0 "$(prop RecallCount | awk '{ print $NF }')"
+    ;;
 bead)
     window Alpha
     start_app --rebead-ms 1500

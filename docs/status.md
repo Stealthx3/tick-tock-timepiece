@@ -683,6 +683,18 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - The Timepiece itself is still always on the primary screen (open point 15), so `Screen` names the primary output for now.
 - Test: e2e `show` checks that `Screen` names an output and that the signal is exported.
 
+## The recall count without blocking: built, in review
+
+- **Before:** the recall button's count and its clicks went through `QDBusInterface`, whose constructor introspects the service with a blocking call. The count was then read with a blocking `Get` (D-Bus's 25 s default). A slow or hung tick-tock-notifications could freeze The Timepiece, at start too.
+- **Now:**
+  - `Waiting` is read with an async `Get` (2 s). A reply older than a `WaitingChanged` signal is dropped.
+  - `ToggleRecall` and `OpenHistory` are sent with async calls, and a failure is logged.
+- **Test:** the new e2e `recall` case uses a stand-in for org.ticktock.Notifications (`timepiece-test-window Notifications --notifications 3`). It checks:
+  - the count at start (3);
+  - that it follows `WaitingChanged` (5);
+  - that a click on the recall button reaches the service (`ToggleRecall`);
+  - that the count is 0 once the service goes.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
