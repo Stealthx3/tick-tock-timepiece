@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// timepiece-test-window <title> [--player | --dialog]: a plain window for the
+// timepiece-test-window <title> [--player | --dialog | --notifications N]: a plain window for the
 // end-to-end tests. With --dialog it also opens a dialog, "<title> dialog",
 // transient for it (rule 4.17: a dialog counts as its parent). With --player
 // it is also an MPRIS media player
@@ -121,6 +121,50 @@ private:
     Player *m_p;
 };
 
+// --notifications N: no window; a stand-in for tick-tock-notifications'
+// org.ticktock.Notifications at /Notifications, with N waiting. SetWaiting
+// changes the count (WaitingChanged); ToggleRecall and OpenHistory print
+// their name on standard output.
+class Notifications : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ticktock.Notifications")
+    Q_PROPERTY(int Waiting READ waiting)
+public:
+    explicit Notifications(int waiting)
+        : m_waiting(waiting)
+    {
+    }
+    int waiting() const
+    {
+        return m_waiting;
+    }
+public Q_SLOTS:
+    void SetWaiting(int count)
+    {
+        m_waiting = count;
+        Q_EMIT WaitingChanged(count);
+    }
+    void ToggleRecall()
+    {
+        said("ToggleRecall");
+    }
+    void OpenHistory()
+    {
+        said("OpenHistory");
+    }
+Q_SIGNALS:
+    void WaitingChanged(int count);
+
+private:
+    static void said(const char *what)
+    {
+        std::printf("%s\n", what);
+        std::fflush(stdout);
+    }
+    int m_waiting;
+};
+
 class TestWindow : public QRasterWindow
 {
 public:
@@ -151,6 +195,13 @@ int main(int argc, char **argv)
     }
     const QString title = QString::fromLocal8Bit(argv[1]);
     app.setDesktopFileName(QStringLiteral("timepiece-test-window"));
+    if (argc > 3 && qstrcmp(argv[2], "--notifications") == 0) {
+        static Notifications notifications(QString::fromLocal8Bit(argv[3]).toInt());
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        bus.registerObject(QStringLiteral("/Notifications"), &notifications, QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
+        bus.registerService(QStringLiteral("org.ticktock.Notifications"));
+        return app.exec();
+    }
     TestWindow w(title);
     Player player(title);
     if (argc > 2 && qstrcmp(argv[2], "--player") == 0) {

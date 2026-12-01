@@ -651,6 +651,18 @@ Rule 4.12 shows each tray app by its icon. Apps that send their icon only as pix
 - **Apps that ship their own icons:** an `IconName` that is an absolute file is read from that file. A name found under the app's `IconThemePath` (laid out as an icon theme) is read from there, .svg first, then the largest .png or .xpm. Both come after the icon theme and before the pixmap. The name may not hold a path. The walk through the folder and the file size are bounded.
 - **More tests:** e2e `tray` adds an app with its own `IconThemePath` (a bare StatusNotifierItem served by `timepiece-test-trayapp --theme-path`). It ships a 16 px green and a 48 px blue icon, and shows the blue one.
 
+## The recall count without blocking: built, in review
+
+- **Before:** the recall button's count and its clicks went through `QDBusInterface`, whose constructor introspects the service with a blocking call. The count was then read with a blocking `Get` (D-Bus's 25 s default). A slow or hung tick-tock-notifications could freeze The Timepiece, at start too.
+- **Now:**
+  - `Waiting` is read with an async `Get` (2 s). A reply older than a `WaitingChanged` signal is dropped.
+  - `ToggleRecall` and `OpenHistory` are sent with async calls, and a failure is logged.
+- **Test:** the new e2e `recall` case uses a stand-in for org.ticktock.Notifications (`timepiece-test-window Notifications --notifications 3`). It checks:
+  - the count at start (3);
+  - that it follows `WaitingChanged` (5);
+  - that a click on the recall button reaches the service (`ToggleRecall`);
+  - that the count is 0 once the service goes.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
