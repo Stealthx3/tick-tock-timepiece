@@ -765,6 +765,13 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - The Timepiece's own motion (dodge, bead, fans) still follows only `--motion`. A `[Timepiece]` speed key, after the shell settings list's "the Timepiece" effect, is a later step.
 - Test: e2e `show` starts with `[Animation] AllEffects=slower` and checks `ControlsMotionScale` (a new test property) is 2.
 
+## The renderer test with hover-opened submenus (pins round 7): built, in review
+
+- **Found** by tick-tock-shell#35 on Debian 13 (Qt 6.8): `homeMenuDrawnHere` saw "Konsole" for "Apps|Windows|Power". Qt Quick sends a hover at its last known pointer position as the scene changes. A position left over a slice by an earlier test aimed Apps, and since tick-tock-pie-engine#25 hovering opens a submenu.
+- **Fix:** the test rests the pointer on the clock (the fan's dead zone) before it clicks.
+- **Also found there:** a binding loop on `liveStatusDescriptions` (#42). Its change handler called `pie.setDescription`, which changes what the binding reads. The descriptions are now sent once the binding settles (`Qt.callLater`), and `statusPieControls` fails on any binding-loop warning.
+- Checked: Debian 13 (Qt 6.8, on the Dell, in a container), renderer 30 of 30; lab `arch-plasma`, renderer and e2e `statuspie`.
+
 ## The Timepiece's own animation speed: built, in review
 
 - **`[Timepiece] TimepieceSpeed`** in `ticktockrc`: the shell settings list's "the Timepiece" effect, with tick-tock-themes' values (off, faster, fast, standard, slow, slower). Absent or empty, it follows `[Animation] AllEffects`, which is read and never written. Standard is today's look (maintainer, 2026-12-01).
