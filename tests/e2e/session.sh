@@ -270,7 +270,9 @@ zoom)
     checkmatch the-app-has-the-keyboard "*key b*" "$(cat "$h/window-Typer.log" 2>/dev/null | tr '\n' ' ')"
     # Typing comes back to the app after a pie opens and closes.
     call OpenFan string:home
-    "$TT_FAKE" sleep 400 key 1 sleep 600 key 46 sleep 400
+    sleep 0.3
+    check a-pie-opened "boolean true" "$(prop PieOpen)"
+    "$TT_FAKE" sleep 100 key 1 sleep 600 key 46 sleep 400
     checkmatch typing-comes-back-after-a-pie "*key c*" "$(cat "$h/window-Typer.log" 2>/dev/null | tr '\n' ' ')"
     check no-keyboard-at-rest "boolean false" "$(prop ClockKeyboard)"
     clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")

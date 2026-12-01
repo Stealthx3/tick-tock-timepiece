@@ -13,7 +13,10 @@
 # TICKTOCK_KWIN_BASE (default: Plasma/6.8, the release the image's KDE matches).
 #
 # A big build: run it on the Dell (tick-tock-shell's scripts/dell.sh), e.g.
-#   podman run --rm -v "$HOME/src:/src:Z" -w /src/tick-tock-timepiece \
+# KWin's integration tests need a render node: without one, testScreenEdge
+# crashes in EffectsHandler (no effects without compositing). Pass it in:
+#   podman run --rm --device /dev/dri/renderD128 --group-add keep-groups \
+#       -e CMAKE_BUILD_PARALLEL_LEVEL=2 -v "$HOME/src:/src:Z" -w /src/tick-tock-timepiece \
 #       docker.io/library/archlinux:latest sh patches/kwin/build-and-test.sh
 set -eu
 here="${TICKTOCK_TIMEPIECE_DIR:-/src/tick-tock-timepiece}"
@@ -54,4 +57,4 @@ echo "built"
 # KWin's integration tests run a compositor of their own: they need a runtime folder.
 export XDG_RUNTIME_DIR=/tmp/runtime-kwin-tests
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
-QT_QPA_PLATFORM=offscreen ctest --test-dir "$w/build" -R 'layershellv1window' --output-on-failure 2>&1 | tail -40
+QT_QPA_PLATFORM=offscreen ctest --test-dir "$w/build" -N | grep -i layershell; ctest --test-dir "$w/build" -R '[Ll]ayer[Ss]hell[Vv]1[Ww]indow' --output-on-failure >"$w/ctest.log" 2>&1; grep -E '^(PASS|FAIL|QFATAL|QWARN|Totals)|Received signal|   Loc:|^#[0-9]+ ' "$w/ctest.log" | head -60; tail -8 "$w/ctest.log"

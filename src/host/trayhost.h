@@ -101,6 +101,10 @@ public:
     /// action is "tray.menu" with the item and the DBusMenu id (`id`, or
     /// `ref` from the translator).
     Q_INVOKABLE QString menuJson(const QString &id);
+    /// The same without blocking (open point 23): menuReady(id, json)
+    /// follows, always later, with "" when the app has no menu or does not
+    /// answer (0.5 s per call). The renderer opens the app's pie then.
+    Q_INVOKABLE void requestMenu(const QString &id);
     /// A click on the icon (global coordinates): the item's Activate.
     Q_INVOKABLE void activate(const QString &id, int x, int y);
     /// A menu item was chosen in the app's pie.
@@ -115,6 +119,7 @@ public:
 
 Q_SIGNALS:
     void itemsChanged();
+    void menuReady(const QString &id, const QString &json);
 
 private Q_SLOTS:
     void onItemChanged();
@@ -137,6 +142,8 @@ private:
     };
     void readItem(const QString &id);
     Item *find(const QString &id);
+    /// menuJson()'s document from a fetched layout (fetchDBusMenuLayout).
+    QString menuDocument(const Item &i, const QVariant &layout) const;
 
     StatusNotifierWatcher *m_ownWatcher = nullptr;
     QList<Item> m_items;
