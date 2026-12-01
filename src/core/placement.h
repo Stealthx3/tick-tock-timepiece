@@ -184,6 +184,31 @@ struct FanFacing {
 FanFacing fanFacing(Placement p);
 FanFacing fanFacing(Edge e);
 
+/// Whether a fan of `radius` with its apex at `apex`, facing `f`, lies whole
+/// on `screen` (its rim's ends and every quarter point between them).
+bool fanFits(const FanFacing &f, Point apex, double radius, const Rect &screen);
+
+/// Where a fan opens and how it faces.
+struct FanPlacement {
+    FanFacing facing;
+    Point apex;
+};
+
+/// The fan to open when the usual one would be cut off by the screen (high
+/// zoom, a small screen). Maintainer decision, 2026-11-30, adding to rule
+/// 4.2 (which keeps the quarter fan in a corner and the half fan on an
+/// edge): "the fan switches position, like the recall". Tried in order, the
+/// first that fits whole is taken:
+///   1. the usual fan at its apex;
+///   2. the usual fan shifted along the edge, past the clock, just far
+///      enough to fit (as the recall's pie goes past the pill);
+///   3. for a quarter fan, the other quarter into the screen; for a half fan,
+///      a quarter fan toward the side with more room; each at its apex, then
+///      shifted.
+/// If none fits, the usual fan at its apex. `radius` is the fan's at the
+/// current zoom; the apex moves only along the edge.
+FanPlacement fittingFan(const FanFacing &usual, Edge e, Point apex, double radius, const Rect &screen);
+
 /// The fan's apex: on the inner edge of the pills (the edge facing into the
 /// screen), at `along` on the Timepiece's axis (x on a horizontal edge, y on a
 /// side edge). The clock bulges past the pills and covers the lowest strip

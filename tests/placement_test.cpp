@@ -140,6 +140,46 @@ private Q_SLOTS:
         const Rect l = footprint(Placement::LeftTop, extent, screen, 6);
         QCOMPARE(fanApex(Edge::Left, l, 32, 100), (Point{44, 100}));
     }
+
+    // Maintainer decision, 2026-11-30, adding to rule 4.2: a fan that would
+    // be cut off by the screen shifts along the edge past the clock, or flips
+    // to the side with room; otherwise it stays as rule 4.2 has it.
+    void fansShiftOrFlipWhenCutOff()
+    {
+        const Rect screen{0, 0, 1280, 800};
+        const FanFacing half = fanFacing(Edge::Bottom);
+        // Room for it: unchanged.
+        FanPlacement f = fittingFan(half, Edge::Bottom, {640, 756}, 150, screen);
+        QCOMPARE(f.facing.spanStart, 270.0);
+        QCOMPARE(f.apex, (Point{640, 756}));
+        // Near the left end: the half fan shifts right, just far enough.
+        f = fittingFan(half, Edge::Bottom, {100, 756}, 150, screen);
+        QVERIFY(!f.facing.corner);
+        QCOMPARE(f.apex, (Point{150, 756}));
+        // Wider than the screen: a quarter fan toward the side with room,
+        // shifted to fit (the left quarter here: both sides have the same room).
+        f = fittingFan(half, Edge::Bottom, {640, 756}, 700, screen);
+        QVERIFY(f.facing.corner);
+        QCOMPARE(f.facing.spanStart, 270.0);
+        QCOMPARE(f.apex, (Point{700, 756}));
+        // A corner keeps its quarter fan while it fits...
+        const FanFacing corner = fanFacing(Placement::BottomLeft);
+        f = fittingFan(corner, Edge::Bottom, {30, 756}, 150, screen);
+        QCOMPARE(f.facing.spanStart, corner.spanStart);
+        QCOMPARE(f.apex, (Point{30, 756}));
+        // ...and shifts along the edge when it would be cut off.
+        f = fittingFan(corner, Edge::Bottom, {1200, 756}, 150, screen);
+        QCOMPARE(f.facing.spanStart, corner.spanStart);
+        QCOMPARE(f.apex, (Point{1130, 756}));
+        // A side edge: a quarter fan from near the bottom flips upward.
+        const FanFacing leftBottom = fanFacing(Placement::LeftTop); // right to down
+        f = fittingFan(leftBottom, Edge::Left, {28, 760}, 150, screen);
+        QVERIFY(fanFits(f.facing, f.apex, 150, screen));
+        // Too deep for the screen: nothing fits, the usual fan stays.
+        f = fittingFan(half, Edge::Bottom, {640, 756}, 900, screen);
+        QCOMPARE(f.facing.spanStart, 270.0);
+        QCOMPARE(f.apex, (Point{640, 756}));
+    }
 };
 
 QTEST_GUILESS_MAIN(PlacementTest)

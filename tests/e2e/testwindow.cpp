@@ -16,7 +16,10 @@
 #include <QDBusMessage>
 #include <QGuiApplication>
 #include <QPainter>
+#include <QKeyEvent>
 #include <QRasterWindow>
+
+#include <cstdio>
 
 #include <memory>
 
@@ -131,6 +134,12 @@ protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter(this).fillRect(QRect(QPoint(), size()), QColor(0x6a, 0x7f, 0x8c));
+    }
+    // Keys it receives, for the tests ("key <text>" on standard output).
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        std::printf("key %s\n", qPrintable(event->text()));
+        std::fflush(stdout);
     }
 };
 

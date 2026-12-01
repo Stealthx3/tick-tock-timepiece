@@ -246,6 +246,61 @@ covering)
     waitprop Placement bottom-right
     check more-covers bottom-right "$(prop Placement)"
     ;;
+zoom)
+    # Rule 1.15 on The Timepiece (maintainer decisions, 2026-11-30): Ctrl and
+    # the wheel over the bare clock zoom the clock, and it is saved as the
+    # person's setting; each fan keeps its own zoom; at a fan zoom where the
+    # fan would be cut off it moves to fit.
+    # The clock takes the keyboard only while the pointer is over it
+    # (maintainer decision, 2026-12-01), and typing goes back to the active
+    # app once it leaves.
+    window Typer
+    start_app
+    win Typer "w.frameGeometry = {x: 60, y: 40, width: 400, height: 300};"
+    "$TT_FAKE" move 260 190 sleep 150 click left sleep 500 key 48 sleep 300
+    checkmatch the-app-has-the-keyboard "*key b*" "$(cat "$h/window-Typer.log" 2>/dev/null | tr '\n' ' ')"
+    # Typing comes back to the app after a pie opens and closes.
+    call OpenFan string:home
+    "$TT_FAKE" sleep 400 key 1 sleep 600 key 46 sleep 400
+    checkmatch typing-comes-back-after-a-pie "*key c*" "$(cat "$h/window-Typer.log" 2>/dev/null | tr '\n' ' ')"
+    check no-keyboard-at-rest "boolean false" "$(prop ClockKeyboard)"
+    clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+    info "clock at zoom 1: $clock"
+    "$TT_FAKE" move "$x" "$y" sleep 500
+    check keyboard-over-the-clock "boolean true" "$(prop ClockKeyboard)"
+    # Ctrl and = (Ctrl and plus, unshifted). The fake-input driver's scroll is
+    # continuous, which PieInputArea counts as a touchpad's (a touchpad zooms
+    # with a pinch); a mouse wheel's Ctrl and scroll is the renderer test's.
+    "$TT_FAKE" keydown 29 sleep 100 key 13 sleep 100 keyup 29 sleep 300
+    info "zoom after Ctrl and =: $(prop Zoom)"
+    checkmatch ctrl-plus-zooms "*1.1*" "$(prop Zoom)"
+    checkmatch zoom-saved "*Zoom=1.1*" "$(cat "$XDG_CONFIG_HOME/ticktock-timepiecerc" 2>/dev/null | tr '\n' ' ')"
+    # Given back on leave. In the nested KWin a modifier from the fake-input
+    # driver re-creates the seat's pointer, and a leave right after it can be
+    # lost; a second's pause first (to check on real hardware: Dell).
+    "$TT_FAKE" sleep 1000 move 260 190 sleep 500
+    check keyboard-given-back "boolean false" "$(prop ClockKeyboard)"
+    "$TT_FAKE" key 30 sleep 500
+    checkmatch typing-reaches-the-app "*key a*" "$(cat "$h/window-Typer.log" 2>/dev/null | tr '\n' ' ')"
+    call SetZoom double:2
+    sleep 0.5
+    check clock-twice-as-big 88 "$(prop ClockRect | cut -d, -f3)"
+    call OpenFan string:home
+    sleep 0.5
+    info "home fan with the clock at zoom 2: $(prop FanLevel)"
+    checkmatch fan-keeps-its-own-zoom "* 150" "$(prop FanLevel)"
+    call Snapshot "string:$h/zoom-2.png"
+    "$TT_FAKE" key 1 sleep 400
+    # The home fan at its own zoom 3, from the top-right corner: whole on screen.
+    call SetDefaultPlacement string:top-right
+    call SetFanZoom string:home double:3
+    sleep 1
+    call OpenFan string:home
+    sleep 0.5
+    info "home fan at zoom 3, top right: $(prop FanLevel)"
+    call Snapshot "string:$h/zoom-3-top-right.png"
+    "$TT_FAKE" key 1 sleep 400
+    ;;
 bead)
     window Alpha
     start_app --rebead-ms 1500

@@ -31,6 +31,9 @@ Item {
 
     readonly property bool analog: faceRoot.face === "minimal" || faceRoot.face === "classic" || faceRoot.face === "detailed"
     readonly property real size: Math.min(width, height)
+    /// Line widths follow the face's size (44 px at zoom 1), so a zoomed
+    /// clock keeps its proportions (rule 1.15).
+    readonly property real unit: size / 44
     readonly property real minuteAngle: now.getMinutes() * 6 + now.getSeconds() * 0.1
     readonly property real hourAngle: (now.getHours() % 12) * 30 + now.getMinutes() * 0.5
     function two(n) { return n < 10 ? "0" + n : "" + n }
@@ -58,7 +61,7 @@ Item {
         delegate: Rectangle {
             required property int index
             readonly property bool major: faceRoot.face === "classic" || index % 5 === 0
-            width: major ? 2 : 1
+            width: (major ? 2 : 1) * faceRoot.unit
             height: major ? faceRoot.size * 0.1 : faceRoot.size * 0.05
             x: faceRoot.width / 2 - width / 2
             y: faceRoot.height / 2 - faceRoot.size / 2 + 2
@@ -95,7 +98,7 @@ Item {
     // Analog hands. The hour hand hides while the amber hand aims.
     Rectangle {
         visible: faceRoot.analog
-        width: 3; height: faceRoot.size * 0.26
+        width: 3 * faceRoot.unit; height: faceRoot.size * 0.26
         x: faceRoot.width / 2 - width / 2; y: faceRoot.height / 2 - height
         color: themePalette.text
         opacity: faceRoot.aiming ? 0 : 1
@@ -104,7 +107,7 @@ Item {
     }
     Rectangle {
         visible: faceRoot.face === "detailed" && !faceRoot.aiming
-        width: 1; height: faceRoot.size * 0.4
+        width: Math.max(1, faceRoot.unit); height: faceRoot.size * 0.4
         x: faceRoot.width / 2; y: faceRoot.height / 2 - height
         color: themePalette.highlight
         transform: Rotation { origin.x: 0.5; origin.y: faceRoot.size * 0.4; angle: faceRoot.now.getSeconds() * 6 }
@@ -161,7 +164,7 @@ Item {
         objectName: "minuteHand"
         readonly property real len: faceRoot.analog ? faceRoot.size * 0.38 : faceRoot.size * 0.42
         visible: faceRoot.analog || faceRoot.pressed
-        width: 2; height: len
+        width: 2 * faceRoot.unit; height: len
         x: faceRoot.width / 2 - width / 2; y: faceRoot.height / 2 - height
         color: faceRoot.amber
         transform: Rotation {

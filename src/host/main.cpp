@@ -54,11 +54,15 @@
 #include <QRegion>
 #include <QScreen>
 #include <QTimer>
+#include <QPainter>
+#include <QRasterWindow>
+#include <QKeyEvent>
 #include <QtMath>
 
 #include <cmath>
 
 #include <KConfigGroup>
+#include <KConfigWatcher>
 #include <KSharedConfig>
 #include <LayerShellQt/Window>
 #ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
@@ -145,6 +149,44 @@ QVariantMap mapProperty(const QObject *o, const char *name)
 }
 } // namespace
 
+/// The keyboard for The Timepiece (rule 1.11 for its pies; maintainer
+/// decision 2026-12-01 for the clock's zoom keys): a 1 x 1 transparent layer
+/// surface of its own, mapped with exclusive keyboard only while a pie is open
+/// or the pointer is over the clock, and unmapped as soon as neither holds.
+/// Unmapping is what hands the keyboard back: KWin keeps it on a surface that
+/// stays mapped and only drops its interactivity (docs/status.md, the KWin
+/// patch). It takes no pointer input; every key goes to `target()`.
+class KeyCatcher : public QRasterWindow
+{
+public:
+    std::function<QObject *()> target;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setCompositionMode(QPainter::CompositionMode_Source);
+        p.fillRect(QRect(QPoint(), size()), Qt::transparent);
+    }
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        forward(e);
+    }
+    void keyReleaseEvent(QKeyEvent *e) override
+    {
+        forward(e);
+    }
+
+private:
+    void forward(QKeyEvent *e)
+    {
+        if (QObject *t = target ? target() : nullptr) {
+            std::unique_ptr<QEvent> copy(e->clone());
+            QCoreApplication::sendEvent(t, copy.get());
+        }
+    }
+};
+
 class TimepieceHost : public QObject
 {
     Q_OBJECT
@@ -162,6 +204,12 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString OverviewRect READ overviewRect)
     Q_PROPERTY(bool OverviewAvailable READ overviewAvailable)
     Q_PROPERTY(bool OverviewLit READ overviewLit)
+    /// The Timepiece's zoom (rule 1.15), and the open fan's level (tests):
+    /// "form spanStart x,y radius", or "".
+    Q_PROPERTY(double Zoom READ zoom)
+    Q_PROPERTY(QString FanLevel READ fanLevel)
+    /// The clock holds the keyboard (the pointer over it; tests).
+    Q_PROPERTY(bool ClockKeyboard READ clockKeyboard)
     Q_PROPERTY(int RecallCount READ recallCount)
     Q_PROPERTY(QString InputRegion READ inputRegion)
     Q_PROPERTY(bool Mapped READ mapped)
@@ -221,9 +269,39 @@ public:
         , m_watcher(watcher)
         , m_tray(tray)
     {
+        // The key catcher: see KeyCatcher.
+        m_keys = std::make_unique<KeyCatcher>();
+        QSurfaceFormat format = m_keys->format();
+        format.setAlphaBufferSize(8);
+        m_keys->setFormat(format);
+        m_keys->setFlags(Qt::FramelessWindowHint);
+        m_keys->setScreen(m_window->screen());
+        m_keys->resize(1, 1);
+        m_keys->setMask(QRegion(-1, -1, 1, 1)); // no pointer input
+        auto *keysLayer = LayerShellQt::Window::get(m_keys.get());
+        keysLayer->setLayer(LayerShellQt::Window::LayerTop);
+        keysLayer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorBottom | LayerShellQt::Window::AnchorLeft));
+        keysLayer->setExclusiveZone(0);
+        keysLayer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
+        keysLayer->setScope(u"tick-tock-timepiece-keys"_s);
+        m_keys->target = [this]() -> QObject * {
+            return m_root->findChild<QQuickItem *>(pieOpen() ? u"pieInput"_s : u"clockZoomInput"_s);
+        };
         connect(m_root, SIGNAL(trayActivated(QString)), this, SLOT(onTrayActivated(QString)));
         // Keep what people chose (rule 4.15).
         connect(m_root, SIGNAL(faceChanged()), this, SLOT(saveSettings()));
+        // The clock's zoom is the person's setting (an accessibility one,
+        // maintainer 2026-11-30): saved when they zoom, and followed live when
+        // it changes elsewhere, such as a settings page. TEMPORARY SEAM: in
+        // [Timepiece] Zoom until tick-tock-pie-engine's remembered zoom per
+        // key holds it.
+        connect(m_root, SIGNAL(zoomChangedByUser(qreal)), this, SLOT(saveZoom(qreal)));
+        m_configWatcher = KConfigWatcher::create(KSharedConfig::openConfig(u"ticktock-timepiecerc"_s));
+        connect(m_configWatcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &group, const QByteArrayList &names) {
+            if (group.name() == u"Timepiece"_s && names.contains("Zoom")) {
+                readZoom();
+            }
+        });
         connect(m_root, SIGNAL(alwaysShownChanged()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(trayVisibilityChanged()), this, SLOT(saveTraySettings()));
         connect(m_root, SIGNAL(trayFullScreenChanged()), this, SLOT(saveTraySettings()));
@@ -233,6 +311,19 @@ public:
         connect(m_root, SIGNAL(inputRegionChanged()), this, SLOT(applyInputRegion()));
         connect(m_controller, SIGNAL(changed()), this, SLOT(applyPresence()));
         connect(m_root, SIGNAL(pieOpenChanged()), this, SLOT(applyKeyboard()));
+        connect(m_root, SIGNAL(wantsClockKeyboardChanged()), this, SLOT(applyKeyboard()));
+        connect(m_root, SIGNAL(pressingChanged()), this, SLOT(applyKeyboard()));
+        // The pointer leaving the surface gives the clock's keyboard back
+        // even when Qt Quick's hover has not caught up (it can lag after the
+        // clock is resized under the pointer by a zoom).
+        m_window->installEventFilter(this);
+        // Any focus loss while the clock holds the keyboard gives it back for
+        // good, until the pointer leaves the clock and comes back.
+        connect(m_keys.get(), &QWindow::activeChanged, this, [this] {
+            if (!m_keys->isActive() && m_keys->isVisible() && !pieOpen() && m_root->property("wantsClockKeyboard").toBool()) {
+                m_root->setProperty("clockKeyboardRevoked", true);
+            }
+        });
         connect(m_root, SIGNAL(activated(QString, QVariant, QString, QVariant)), this, SLOT(onActivated(QString, QVariant, QString, QVariant)));
         connect(m_watcher, &WindowWatcher::changed, this, &TimepieceHost::pushWindows);
         connect(m_root, SIGNAL(recallClicked()), this, SLOT(onRecallClicked()));
@@ -286,6 +377,43 @@ public:
     QString overviewRect() const
     {
         return rectString(m_root->property("overviewRect").toRectF());
+    }
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        // The keyboard moving to our own key surface is not a deactivation:
+        // Qt Quick would cancel a press in progress (a drag, a pie's stroke,
+        // rule 4.2) on the main surface.
+        if (watched == m_window && (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::FocusOut)
+            && QGuiApplication::focusWindow() == m_keys.get()) {
+            return true;
+        }
+        if (watched == m_window && event->type() == QEvent::Leave) {
+            if (clockKeyboard()) {
+                m_root->setProperty("clockKeyboardRevoked", true);
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+    bool clockKeyboard() const
+    {
+        return !pieOpen() && m_root->property("wantsClockKeyboard").toBool();
+    }
+    double zoom() const
+    {
+        return m_root->property("zoomScale").toDouble();
+    }
+    QString fanLevel() const
+    {
+        const QVariantList levels = m_pie->property("levels").toList();
+        if (levels.isEmpty()) {
+            return {};
+        }
+        const QVariantMap l = levels.first().toMap();
+        return u"%1 %2 %3,%4 %5"_s.arg(l.value(u"form"_s).toInt())
+            .arg(l.value(u"spanStart"_s).toDouble())
+            .arg(qRound(l.value(u"x"_s).toDouble()))
+            .arg(qRound(l.value(u"y"_s).toDouble()))
+            .arg(qRound(l.value(u"radius"_s).toDouble()));
     }
     bool overviewAvailable() const
     {
@@ -544,6 +672,27 @@ public Q_SLOTS:
         }
         return {};
     }
+    /// Sets The Timepiece's zoom (tests and the Dell check).
+    void SetZoom(double zoom)
+    {
+        m_root->setProperty("zoom", zoom);
+    }
+    /// Sets the remembered zoom of one of The Timepiece's fans ("home",
+    /// "status", "tray"; tests and the Dell check).
+    void SetFanZoom(const QString &kind, double zoom)
+    {
+        QVariantMap m = mapProperty(m_root, "fanZooms");
+        m[kind] = zoom;
+        m_root->setProperty("fanZooms", m);
+    }
+    /// Opens one of The Timepiece's fans, "home", "status" or "tray", as a
+    /// click would (tests and the Dell check, where no input can be faked).
+    bool OpenFan(const QString &kind)
+    {
+        QVariant ok;
+        QMetaObject::invokeMethod(m_root, "openFan", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, kind), Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, false));
+        return ok.toBool();
+    }
     /// Saves what The Timepiece draws to a PNG file (tests, plate comparison).
     bool Snapshot(const QString &path)
     {
@@ -616,16 +765,20 @@ private Q_SLOTS:
 
     void applyKeyboard()
     {
-        // Esc and keys reach an open pie (exclusive while it is open, like the pie
-        // overlay of milestone M1); otherwise The Timepiece never takes the keyboard.
-        auto *layer = LayerShellQt::Window::get(m_window);
+        // Keys reach an open pie (Esc, the arrows; rule 1.11), and the clock's
+        // zoom keys while the pointer is over it (maintainer decision,
+        // 2026-12-01). Both through the key catcher, a surface of its own that
+        // is unmapped when neither holds, so the keyboard goes back to the app.
+        // The Timepiece's own surface never takes the keyboard.
         qCDebug(lcTimepiece) << "pie open" << pieOpen() << openPie();
-        if (pieOpen()) {
-            layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
-            m_window->requestActivate();
-            m_root->forceActiveFocus();
-        } else {
-            layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+        // Also through a press or a drag: losing the key surface's focus in
+        // the middle of one would cancel it (Qt cancels the press when the
+        // application loses keyboard focus).
+        const bool want = pieOpen() || m_root->property("wantsClockKeyboard").toBool() || m_root->property("pressing").toBool();
+        if (want && !m_keys->isVisible()) {
+            m_keys->show();
+        } else if (!want && m_keys->isVisible()) {
+            m_keys->hide();
         }
         applyInputRegion(); // commits the new interactivity too, in tests
     }
@@ -633,6 +786,22 @@ private Q_SLOTS:
     void onTrayActivated(const QString &id)
     {
         m_lastTrayActivated = id;
+    }
+
+    void saveZoom(qreal zoom)
+    {
+        KConfigGroup cfg = settings();
+        cfg.writeEntry("Zoom", zoom, KConfig::Notify);
+        cfg.sync();
+    }
+    void readZoom()
+    {
+        KConfigGroup cfg = settings();
+        cfg.config()->reparseConfiguration();
+        if (cfg.hasKey("Zoom")) {
+            // As saved: shown within the limits, never written back clamped.
+            m_root->setProperty("zoom", cfg.readEntry("Zoom", 1.0));
+        }
     }
 
     void saveSettings()
@@ -685,6 +854,8 @@ private Q_SLOTS:
     }
 
 private:
+    KConfigWatcher::Ptr m_configWatcher;
+    std::unique_ptr<KeyCatcher> m_keys;
     QQuickWindow *m_window;
     QQuickItem *m_root;
     QObject *m_controller;
@@ -744,6 +915,9 @@ int main(int argc, char **argv)
         }
         if (cfg.hasKey("AlwaysShow")) {
             timepiece->setProperty("alwaysShown", cfg.readEntry("AlwaysShow", QStringList()));
+        }
+        if (cfg.hasKey("Zoom")) {
+            timepiece->setProperty("zoom", cfg.readEntry("Zoom", 1.0));
         }
         QVariantMap visibility, fullScreen, screens, schedule;
         const KConfigGroup tray = traySettings();

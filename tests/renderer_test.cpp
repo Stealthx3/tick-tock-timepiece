@@ -6,6 +6,7 @@
 // pie and the clock's home fan open from them; a window over it makes it
 // dodge, a maximized one makes it a bead.
 
+#include <QGuiApplication>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlListReference>
@@ -14,6 +15,7 @@
 #include <QtQuickTest/quicktest.h>
 #include <QSignalSpy>
 #include <QTest>
+#include <QtMath>
 #include <QWheelEvent>
 
 #include <cmath>
@@ -1140,6 +1142,124 @@ private Q_SLOTS:
         // The band ends at the clock, under the core: unbroken behind the face.
         QCOMPARE(b.right(), clock.center().x());
         QVERIFY(b.left() < recall.left());
+    }
+
+    // Rule 1.15 on The Timepiece: zoom changes only size. At zoom 2 the
+    // clock, the bands, the core pill and the core buttons are twice as big,
+    // in the same order and still centered; zoom stays within 0.5 to 3.
+    void zoomScalesOnlySize()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        const auto rects = [&] {
+            return QList<QRectF>{m_view->property("beforeBandRect").toRectF(), m_view->property("recallRect").toRectF(),
+                                 m_view->property("clockRect").toRectF(), m_view->property("overviewRect").toRectF(),
+                                 m_view->property("afterBandRect").toRectF()};
+        };
+        const QList<QRectF> at1 = rects();
+        const double core1 = m_view->property("coreThickness").toDouble();
+        m_view->setProperty("zoom", 2.0);
+        QVERIFY(QQuickTest::qWaitForPolish(w));
+        const QList<QRectF> at2 = rects();
+        for (int i = 0; i < at1.size(); ++i) {
+            if (at1[i].isEmpty()) {
+                continue;
+            }
+            QCOMPARE(at2[i].width(), 2 * at1[i].width());
+            QCOMPARE(at2[i].height(), 2 * at1[i].height());
+        }
+        // Same order along the edge, the clock still in the middle.
+        for (int i = 1; i < at2.size(); ++i) {
+            if (!at2[i - 1].isEmpty() && !at2[i].isEmpty()) {
+                QVERIFY(at2[i - 1].right() <= at2[i].left() + 0.5);
+            }
+        }
+        QCOMPARE(at2[2].center().x(), at1[2].center().x());
+        QCOMPARE(m_view->property("coreThickness").toDouble(), 2 * core1);
+        // The limits.
+        m_view->setProperty("zoom", 5.0);
+        QCOMPARE(m_view->property("zoomScale").toDouble(), 3.0);
+        m_view->setProperty("zoom", 0.1);
+        QCOMPARE(m_view->property("zoomScale").toDouble(), 0.5);
+        m_view->setProperty("zoom", 1.0);
+    }
+
+    // Each element's own zoom (maintainer decisions, 2026-11-30): Ctrl and
+    // the wheel on the bare clock zoom the clock (through tick-tock-input's
+    // `when: timepiece` rows) and count as the person's setting; each of its
+    // fans keeps its own zoom, which does not change the clock's.
+    void eachElementHasItsOwnZoom()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QSignalSpy saved(m_view, SIGNAL(zoomChangedByUser(qreal)));
+        const QPointF c = m_view->property("clockRect").toRectF().center();
+        // Ctrl and the wheel over the bare clock: one notch in.
+        QWheelEvent in(c, w->mapToGlobal(c), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
+        QGuiApplication::sendEvent(w, &in);
+        QVERIFY(qAbs(m_view->property("zoomScale").toDouble() - 1.12) < 1e-6);
+        QCOMPARE(saved.size(), 1);
+        QVERIFY(!pie->property("open").toBool());
+        // Without Ctrl the wheel does not zoom.
+        QWheelEvent plain(c, w->mapToGlobal(c), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QGuiApplication::sendEvent(w, &plain);
+        QVERIFY(qAbs(m_view->property("zoomScale").toDouble() - 1.12) < 1e-6);
+        // A setting read back (a settings page) is followed, not saved again.
+        m_view->setProperty("zoom", 1.25);
+        QCOMPARE(saved.size(), 1);
+        // The home fan opens at its own zoom, not the clock's.
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mouseClick(w, Qt::LeftButton, {}, clock);
+        QVERIFY(pie->property("open").toBool());
+        QVERIFY(qAbs(pie->property("zoom").toDouble() - 1.0) < 1e-6);
+        // Zooming the fan zooms the fan only, and it keeps that zoom.
+        QMetaObject::invokeMethod(pie, "zoomBy", Q_ARG(int, 2));
+        QVERIFY(qAbs(m_view->property("zoomScale").toDouble() - 1.25) < 1e-6);
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        QTest::mouseClick(w, Qt::LeftButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
+        QVERIFY(pie->property("open").toBool());
+        QVERIFY(qAbs(pie->property("zoom").toDouble() - 1.12 * 1.12) < 1e-6);
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        m_view->setProperty("zoom", 1.0);
+        m_view->setProperty("fanZooms", QVariantMap());
+    }
+
+    // Rule 4.2 with the maintainer's decision of 2026-11-30: at a fan zoom
+    // where the home fan would be cut off by the screen, it shifts or flips to the
+    // side with room, and lies whole on screen.
+    void fanFitsAtEveryZoom()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        w->resize(800, 800);
+        QTRY_COMPARE(m_controller->property("screen").toRectF().width(), 800.0); // the resize arrives later
+        m_view->setProperty("fanZooms", QVariantMap{{QStringLiteral("home"), 3.0}});
+        QVERIFY(QQuickTest::qWaitForPolish(w));
+        QTest::mouseClick(w, Qt::LeftButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
+        QVERIFY(pie->property("open").toBool());
+        const QVariantMap level = pie->property("levels").toList().first().toMap();
+        const double radius = level.value(QStringLiteral("radius")).toDouble();
+        const double x = level.value(QStringLiteral("x")).toDouble();
+        const double y = level.value(QStringLiteral("y")).toDouble();
+        qDebug() << "fan" << level.value(QStringLiteral("form")) << level.value(QStringLiteral("spanStart")) << x << y << radius;
+        // A half fan 2 x 450 px wide cannot fit 800 px: a quarter fan, whole on screen.
+        QCOMPARE(level.value(QStringLiteral("form")).toInt(), 2); // CornerFan
+        QVERIFY(x - radius >= -0.5 || x + radius <= 800.5);
+        QVERIFY(x >= -0.5 && x <= 800.5 && y - radius >= -0.5);
+        const double start = level.value(QStringLiteral("spanStart")).toDouble();
+        const double end = start + 90;
+        for (double a : {start, end}) {
+            const double px = x + radius * std::sin(qDegreesToRadians(a));
+            QVERIFY2(px >= -0.5 && px <= 800.5, qPrintable(QString::number(px)));
+        }
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        m_view->setProperty("fanZooms", QVariantMap());
+        w->resize(1280, 800);
+        QTRY_COMPARE(m_controller->property("screen").toRectF().width(), 1280.0);
     }
 
     // Rule 4.7: the overview button opens tick-tock-windows' overview, lit

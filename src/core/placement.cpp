@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace ticktock::timepiece
 {
@@ -275,6 +276,104 @@ FanFacing fanFacing(Placement p)
         return {true, 180}; // down to left
     }
     return {};
+}
+
+bool fanFits(const FanFacing &f, Point apex, double radius, const Rect &screen)
+{
+    constexpr double pi = 3.14159265358979323846;
+    const double span = f.corner ? 90 : 180;
+    const auto inside = [&](double degrees) {
+        const double a = degrees * pi / 180;
+        const double x = apex.x + radius * std::sin(a);
+        const double y = apex.y - radius * std::cos(a);
+        constexpr double slack = 0.5;
+        return x >= screen.x - slack && x <= screen.right() + slack && y >= screen.y - slack && y <= screen.bottom() + slack;
+    };
+    if (!inside(f.spanStart) || !inside(f.spanStart + span)) {
+        return false;
+    }
+    for (double q = std::ceil(f.spanStart / 90) * 90; q < f.spanStart + span; q += 90) {
+        if (!inside(q)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+namespace
+{
+constexpr double degreesToRadians = 3.14159265358979323846 / 180;
+
+// The along-the-edge extent of a fan relative to its apex: the smallest and
+// largest offset of its rim's ends and quarter points.
+std::pair<double, double> alongExtent(const FanFacing &f, Edge e, double radius)
+{
+    const bool alongX = e == Edge::Top || e == Edge::Bottom;
+    const double span = f.corner ? 90 : 180;
+    double lo = 0, hi = 0;
+    const auto take = [&](double degrees) {
+        const double a = degrees * degreesToRadians;
+        const double off = alongX ? radius * std::sin(a) : -radius * std::cos(a);
+        lo = std::min(lo, off);
+        hi = std::max(hi, off);
+    };
+    take(f.spanStart);
+    take(f.spanStart + span);
+    for (double q = std::ceil(f.spanStart / 90) * 90; q < f.spanStart + span; q += 90) {
+        take(q);
+    }
+    return {lo, hi};
+}
+
+// The apex moved along the edge just far enough for the fan's extent to lie
+// within the screen along it (unchanged if it already does or cannot).
+Point shifted(const FanFacing &f, Edge e, Point apex, double radius, const Rect &screen)
+{
+    const bool alongX = e == Edge::Top || e == Edge::Bottom;
+    const auto [lo, hi] = alongExtent(f, e, radius);
+    const double start = alongX ? screen.x : screen.y;
+    const double end = alongX ? screen.right() : screen.bottom();
+    double at = alongX ? apex.x : apex.y;
+    if (hi - lo > end - start) {
+        return apex;
+    }
+    at = std::clamp(at, start - lo, end - hi);
+    return alongX ? Point{at, apex.y} : Point{apex.x, at};
+}
+} // namespace
+
+FanPlacement fittingFan(const FanFacing &usual, Edge e, Point apex, double radius, const Rect &screen)
+{
+    std::vector<FanFacing> facings{usual};
+    const FanFacing half = fanFacing(e);
+    const FanFacing firstQuarter{true, half.spanStart};
+    const FanFacing secondQuarter{true, std::fmod(half.spanStart + 90, 360)};
+    if (usual.corner) {
+        // The other quarter into the screen.
+        facings.push_back(std::fabs(usual.spanStart - firstQuarter.spanStart) < 1e-9 ? secondQuarter : firstQuarter);
+    } else {
+        // A quarter toward the side with more room. Clockwise from the half
+        // fan's start: on the bottom edge (270) the first quarter points left
+        // (toward x = 0), on the top edge (90) right, on the left edge (0) up,
+        // on the right edge (180) down.
+        const bool alongX = e == Edge::Top || e == Edge::Bottom;
+        const double roomBefore = alongX ? apex.x - screen.x : apex.y - screen.y;
+        const double roomAfter = alongX ? screen.right() - apex.x : screen.bottom() - apex.y;
+        const bool firstPointsBefore = e == Edge::Bottom || e == Edge::Left;
+        const bool firstHasMoreRoom = firstPointsBefore ? roomBefore >= roomAfter : roomAfter >= roomBefore;
+        facings.push_back(firstHasMoreRoom ? firstQuarter : secondQuarter);
+        facings.push_back(firstHasMoreRoom ? secondQuarter : firstQuarter);
+    }
+    for (const FanFacing &f : facings) {
+        if (fanFits(f, apex, radius, screen)) {
+            return {f, apex};
+        }
+        const Point moved = shifted(f, e, apex, radius, screen);
+        if (fanFits(f, moved, radius, screen)) {
+            return {f, moved};
+        }
+    }
+    return {usual, apex};
 }
 
 Point fanApex(Edge e, const Rect &f, double pillThickness, double along)
