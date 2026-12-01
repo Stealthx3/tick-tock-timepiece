@@ -80,8 +80,8 @@ QString rectString(const QRectF &r)
     return u"%1,%2,%3,%4"_s.arg(qRound(r.x())).arg(qRound(r.y())).arg(qRound(r.width())).arg(qRound(r.height()));
 }
 
-// "image://icon/<name>": tray icons from the icon theme. Items that send only
-// pixmaps (IconPixmap) fall back to their first letter for now (PLACEHOLDER).
+// "image://icon/<name>": tray icons from the icon theme, or "tray-pixmap/<n>"
+// for an app that sends only pixmaps (TrayHost::pixmap).
 class IconProvider : public QQuickImageProvider
 {
 public:
@@ -91,11 +91,15 @@ public:
     }
     QPixmap requestPixmap(const QString &id, QSize *size, const QSize &requested) override
     {
-        const QIcon icon = QIcon::fromTheme(id);
         const QSize s = requested.isValid() ? requested : QSize(22, 22);
         if (size) {
             *size = s;
         }
+        const QImage own = TrayHost::pixmap(id);
+        if (!own.isNull()) {
+            return QPixmap::fromImage(own.scaled(s, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        }
+        const QIcon icon = QIcon::fromTheme(id);
         return icon.isNull() ? QPixmap() : icon.pixmap(s);
     }
 };
@@ -692,6 +696,23 @@ public Q_SLOTS:
         return {};
     }
     /// The first tray item's id whose title is `title`, or "".
+    /// A tray item's icon: "<icon> <width>x<height> <center colour>" for one
+    /// the app sent as a pixmap, otherwise its icon name (tests).
+    QString TrayIcon(const QString &id)
+    {
+        for (const QVariant &v : m_tray->items()) {
+            const QVariantMap item = v.toMap();
+            if (item.value(u"id"_s).toString() == id) {
+                const QString icon = item.value(u"icon"_s).toString();
+                const QImage image = TrayHost::pixmap(icon);
+                if (image.isNull()) {
+                    return icon;
+                }
+                return u"%1 %2x%3 %4"_s.arg(icon).arg(image.width()).arg(image.height()).arg(image.pixelColor(image.width() / 2, image.height() / 2).name());
+            }
+        }
+        return {};
+    }
     QString TrayItemId(const QString &title)
     {
         for (const QVariant &v : m_tray->items()) {
