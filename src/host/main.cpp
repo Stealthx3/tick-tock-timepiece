@@ -1120,6 +1120,7 @@ int main(int argc, char **argv)
     // AllEffects, in ticktockrc, followed live; --motion overrides it.
     if (parser.isSet(motion)) {
         timepiece->setProperty("motionScale", parser.value(motion).toDouble());
+        timepiece->setProperty("motionOverride", parser.value(motion).toDouble()); // the pies and controls too (tests)
     } else {
         const auto apply = [timepiece] {
             const TimepieceSettings &s = timepieceSettings();

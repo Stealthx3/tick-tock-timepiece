@@ -168,7 +168,7 @@ private Q_SLOTS:
                     function setProfile(p) { activeProfile = p }
                 }
                 TimepieceController { id: tp }
-                Timepiece { id: view; anchors.fill: parent; controller: tp; motionScale: 0; tray: fakeTray }
+                Timepiece { id: view; anchors.fill: parent; controller: tp; motionScale: 0; motionOverride: 0; tray: fakeTray }
                 // A tray as the host provides it (trayhost.h), with one app asking for attention.
                 QtObject {
                     id: fakeTray
