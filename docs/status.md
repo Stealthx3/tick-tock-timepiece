@@ -695,6 +695,14 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - that a click on the recall button reaches the service (`ToggleRecall`);
   - that the count is 0 once the service goes.
 
+## The controls' animation speed (tick-tock-controls#24): built, in review
+
+- tick-tock-controls' `AnimationSpeed` (in `org.ticktock.controls.desktop`) reads `[Controls] ControlsSpeed` in `ticktockrc`, or `[Animation] AllEffects` when it is absent, and follows it live. Off is 0, standard 1 (today's look), slower 2.
+- The host binds it to the renderer's new `controlsMotionScale`. The `ControlLayer` in the pie's place runs at `motionScale × controlsMotionScale`, so `--motion 0` in tests still turns animation off.
+- The renderer does not import the host-layer module. Without it (an older tick-tock-controls) the host logs it and the controls keep the standard speed.
+- The Timepiece's own motion (dodge, bead, fans) still follows only `--motion`. A `[Timepiece]` speed key, after the shell settings list's "the Timepiece" effect, is a later step.
+- Test: e2e `show` starts with `[Animation] AllEffects=slower` and checks `ControlsMotionScale` (a new test property) is 2.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).

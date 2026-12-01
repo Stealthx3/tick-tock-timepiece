@@ -89,6 +89,10 @@ clear_spot() { # moves a window to the top of the screen, out of the way
 
 case "$TT_CASE" in
 show)
+    # The controls' speed: [Animation] AllEffects in ticktockrc, through
+    # tick-tock-controls' AnimationSpeed (slower is 2).
+    mkdir -p "$XDG_CONFIG_HOME"
+    printf '[Animation]\nAllEffects=slower\n' >>"$XDG_CONFIG_HOME/ticktockrc"
     start_app
     check presence placed "$(prop Presence)"
     # The time comes from Plasma's clock: the session's time, to the minute
@@ -98,6 +102,7 @@ show)
     check clock-time "$now" "$shown"
     check placement bottom-center "$(prop Placement)"
     check mapped "boolean true" "$(prop Mapped)"
+    checkmatch controls-speed-from-ticktockrc "* 2" "$(prop ControlsMotionScale)"
     # Decision 19: the output it is on, for tick-tock-notifications, and its change signal.
     checkmatch screen-named "?*" "$(prop Screen)"
     info "screen=$(prop Screen)"
