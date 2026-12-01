@@ -14,6 +14,7 @@
 
 #include <QDBusAbstractAdaptor>
 #include <QDBusContext>
+#include <QImage>
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
@@ -86,6 +87,7 @@ class TrayHost : public QObject, protected QDBusContext
 
 public:
     explicit TrayHost(QObject *parent = nullptr);
+    ~TrayHost() override;
 
     QVariantList items() const;
     bool ownWatcher() const
@@ -107,6 +109,10 @@ public:
     /// "title status [appId]" per item, for logs and tests.
     QStringList describe() const;
 
+    /// The image behind an item's `icon` "tray-pixmap/<n>" (an app that sends
+    /// only pixmaps, IconPixmap), or a null image. For "image://icon/".
+    static QImage pixmap(const QString &icon);
+
 Q_SIGNALS:
     void itemsChanged();
 
@@ -127,6 +133,7 @@ private:
         QString category;
         QString menuPath;
         bool itemIsMenu = false;
+        QImage pixmap; ///< Shown when the icon theme has no `icon` name.
     };
     void readItem(const QString &id);
     Item *find(const QString &id);

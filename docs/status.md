@@ -638,6 +638,19 @@ Integration decision (2026-12-01): the clock's zoom moves to the pie engine's `R
   - e2e `zoom`: an old `[Timepiece] Zoom=1.5` is shown at start, is in `ticktockrc` as `timepiece/clock=1.5`, and is gone from `ticktock-timepiecerc`; Ctrl and = saves under `timepiece/clock`.
 - **Results in the lab (2026-12-01):** Plasma 6.8.3 25/25; Plasma 6.6.7 LTS 23/23; no Plasma installed 4/4.
 
+## Tray apps that send only pixmaps (former open point 17): built, in review
+
+Rule 4.12 shows each tray app by its icon. Apps that send their icon only as pixmaps (`IconPixmap`, no icon name; common with Electron and older toolkits) used to show their title's first letter.
+
+- **Host:** `TrayHost` reads `IconPixmap` and `AttentionIconPixmap`. Each is a list of ARGB32 images in network byte order; the largest is kept, bounded at 1024 × 1024 and checked against its byte count.
+- **Order:** the icon theme's icon by name first, then the app's pixmap, then the name as it is. While the app asks for attention, its attention icon or attention pixmap comes first.
+- **Served:** the item's `icon` becomes `tray-pixmap/<n>`, with a new `n` on each change so QML reads it again. `image://icon/` serves it scaled to the size asked for. Bands, the tray settings window and the peek show it without change.
+- **Tests:**
+  - e2e `tray`: a second test app sends only a red pixmap (`timepiece-test-trayapp --pixmap`), and it shows in a band with that pixmap;
+  - the new test hook `TrayIcon(id)` reports the pixmap's size and centre colour.
+- **Apps that ship their own icons:** an `IconName` that is an absolute file is read from that file. A name found under the app's `IconThemePath` (laid out as an icon theme) is read from there, .svg first, then the largest .png or .xpm. Both come after the icon theme and before the pixmap. The name may not hold a path. The walk through the folder and the file size are bounded.
+- **More tests:** e2e `tray` adds an app with its own `IconThemePath` (a bare StatusNotifierItem served by `timepiece-test-trayapp --theme-path`). It ships a 16 px green and a 48 px blue icon, and shows the blue one.
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
@@ -722,7 +735,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
 14. **The clock faces' details:** the default face is classic, the one plan section 10 says is drawn. All five faces are built (tick-tock-timepiece#3, rule 4.3, plate p. 85), but each with a placeholder look: the ticks' and numerals' sizes and the digital face's type are not given (see 13).
 15. **Which screen The Timepiece is on** with several monitors: the primary screen for now.
 16. **Toolchain and names** from M0 still stand (CMake package `TickTockTimepiece`, QML URI `org.ticktock.timepiece`). There is now also a program, `tick-tock-timepiece`, with desktop file `org.ticktock.Timepiece.desktop` and D-Bus name `org.ticktock.Timepiece`.
-17. **Tray icons that send only pixmaps** (`IconPixmap`, no icon name) show their title's first letter for now.
 18. **Radio items in a tray app's menu** are flip slices of their own. DBusMenu does not name a radio group, so they are not one slice with its options in a ring (rule 2.27).
 19. **Always show and the per-app visibility setting:** Always show counts as "always", except when the app is set to "never".
 20. **Which band right-click opens what:** a band holding a status glyph opens the status pie (rule 4.13). A band of tray icons only opens the Tray pie on a right-click (rule 4.15). A tray icon's own right-click opens its app's pie (rule 4.14).
