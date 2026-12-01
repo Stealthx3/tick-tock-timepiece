@@ -173,6 +173,15 @@ private Q_SLOTS:
                     }
                     function activate(id, x, y) { lastActivated = id }
                     function menuEvent(id, menuId) { lastEvent = id + ":" + menuId }
+                    // The menu without blocking, as TrayHost reads it (open
+                    // point 23): answered on the next pass of the event loop,
+                    // or held until answer() when holdAnswer is set.
+                    signal menuReady(string id, string json)
+                    property bool holdAnswer: false
+                    property string noMenuFor
+                    property string asked
+                    function requestMenu(id) { asked = id; if (!holdAnswer) Qt.callLater(answer) }
+                    function answer() { menuReady(asked, asked === noMenuFor ? "" : menuJson(asked)) }
                 }
             }
         )", QUrl(QStringLiteral("file:///timepiece_renderer_test.qml")));
@@ -924,7 +933,7 @@ private Q_SLOTS:
         QVERIFY(!pie->property("open").toBool());
 
         QTest::mouseClick(w, Qt::RightButton, {}, icon.center().toPoint());
-        QVERIFY(pie->property("open").toBool());
+        QTRY_VERIFY(pie->property("open").toBool()); // the menu is read without blocking
         QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("app:app/StatusNotifierItem"));
         const QVariantMap level = pie->property("levels").toList().first().toMap();
         QVERIFY(!level.value(QStringLiteral("hubless")).toBool());
@@ -936,6 +945,61 @@ private Q_SLOTS:
         QTest::mouseClick(w, Qt::LeftButton, {}, open);
         QCOMPARE(tray->property("lastEvent").toString(), QStringLiteral("app/StatusNotifierItem:1"));
         QVERIFY(!pie->property("open").toBool());
+    }
+
+    // Open point 23: a tray app's menu is read without blocking, and its pie
+    // opens when the menu arrives: held while the icon is still pressed, open
+    // as after a click once released; not at all when the app has no menu or
+    // another pie opened meanwhile.
+    void trayMenuArrivesLater()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        tray->setProperty("holdAnswer", true);
+        QVariant r;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("app/StatusNotifierItem")));
+        const QPoint icon = r.toRectF().center().toPoint();
+        const auto answer = [&] {
+            QMetaObject::invokeMethod(tray, "answer");
+        };
+        // Released before the menu arrives: it opens and stays open.
+        QTest::mouseClick(w, Qt::RightButton, {}, icon);
+        QCOMPARE(tray->property("asked").toString(), QStringLiteral("app/StatusNotifierItem"));
+        QVERIFY(!pie->property("open").toBool());
+        answer();
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("app:app/StatusNotifierItem"));
+        QCOMPARE(labels(pie), (QStringList{QStringLiteral("Open"), QStringLiteral("Mute")}));
+        QVERIFY(!pie->property("held").toBool());
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        // Still pressed when it arrives: held, so the release chooses.
+        QTest::mousePress(w, Qt::RightButton, {}, icon);
+        answer();
+        QVERIFY(pie->property("open").toBool());
+        QVERIFY(pie->property("held").toBool());
+        const QPoint open = slicePoint(pie, QStringLiteral("Open"));
+        QTest::mouseMove(w, open);
+        QTest::mouseRelease(w, Qt::RightButton, {}, open);
+        QCOMPARE(tray->property("lastEvent").toString(), QStringLiteral("app/StatusNotifierItem:1"));
+        QTRY_VERIFY(!pie->property("open").toBool());
+        // No menu: nothing opens.
+        tray->setProperty("noMenuFor", QStringLiteral("app/StatusNotifierItem"));
+        QTest::mouseClick(w, Qt::RightButton, {}, icon);
+        answer();
+        QVERIFY(!pie->property("open").toBool());
+        tray->setProperty("noMenuFor", QString());
+        // Another pie opened meanwhile: the late menu does not replace it.
+        QTest::mouseClick(w, Qt::RightButton, {}, icon);
+        QTest::mouseClick(w, Qt::LeftButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
+        QVERIFY(pie->property("open").toBool());
+        answer();
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        tray->setProperty("holdAnswer", false);
     }
 
     // A Passive tray app does not show by default; Always show brings it in.
@@ -1268,6 +1332,12 @@ private Q_SLOTS:
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
         QObject *pie = m_view->property("pie").value<QObject *>();
+        // The fan's size comes from the engine (PieController.metrics), not a mirrored number.
+        const QVariantMap metrics = pie->property("metrics").toMap();
+        QVERIFY(metrics.contains(QStringLiteral("radius")));
+        QCOMPARE(m_view->property("fanRadius").toDouble(), metrics.value(QStringLiteral("radius")).toDouble());
+        QCOMPARE(m_view->property("zoomStep").toDouble(), metrics.value(QStringLiteral("zoomStep")).toDouble());
+        QCOMPARE(m_view->property("maxZoom").toDouble(), metrics.value(QStringLiteral("maxZoom")).toDouble());
         w->resize(800, 800);
         QTRY_COMPARE(m_controller->property("screen").toRectF().width(), 800.0); // the resize arrives later
         QMetaObject::invokeMethod(m_view, "setFanZoom", Q_ARG(QVariant, QStringLiteral("home")), Q_ARG(QVariant, 3.0));

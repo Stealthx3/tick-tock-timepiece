@@ -585,7 +585,7 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - **A zoom applies at once**, not as a slide.
 - **Fans that would be cut off** (maintainer decision, adding to rule 4.2):
   - `fittingFan` (core) tries, in order: the usual fan at its apex; the usual fan shifted along the edge past the clock, just far enough; for a quarter fan the other quarter, and for a half fan a quarter toward the side with more room, each where it is and then shifted. The first that lies whole on screen is taken; if none does, the usual one.
-  - The fan's radius is the engine's `Metrics::radius` (150 px at zoom 1), mirrored here: interface need for the engine.
+  - The fan's radius is the engine's `metrics.radius` (150 px at zoom 1), read from `PieController.metrics` (tick-tock-pie-engine#16).
 - **The core pill's colour** is now the theme's: `ThemePalette.raised` (tick-tock-themes#14; Ember's is the plates' #1d232e).
 - **Tests:**
   - core `fansShiftOrFlipWhenCutOff`;
@@ -609,6 +609,10 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - The wheel's Ctrl comes with the connection's keyboard state, so Ctrl and the wheel over the clock work too.
   - The main surface's focus-loss check moved to the key surface; leaving the main surface also gives the clock's keyboard back.
 - **The upstream fix** is drafted in `patches/kwin/` (bug report and merge request text, `0001-layershell-give-the-keyboard-back.patch`, `build-and-test.sh`): hand activation on when a layer surface gives up the keyboard. The maintainer files it. The Timepiece does not depend on it.
+  - **Built and tested (2026-12-01, the Dell, in podman, two build jobs):**
+    - The patch applies to KWin master 63ea98b. The `Plasma/6.8` backport is built on 0fc3780.
+    - KWin's `kwin-testLayerShellV1Window` passes whole, with the render node passed in (`--device /dev/dri/renderD128`). That includes the patch's new `testDeactivateGivesFocusBack`: a layer surface that drops the keyboard hands activation back to the app.
+    - Without a render node, `testScreenEdge` crashes in `EffectsHandler::activeFullScreenEffect()` (no effects without compositing). That crash comes from the environment, not the patch, and the script's usage line now passes the device.
 - **Seen in the nested KWin only:** a modifier from the fake-input driver re-creates the seat's pointer, and a leave right after it can be lost. The e2e test pauses a second before leaving. To check with real devices on the Dell. The 5 s idle hold that covered it is off by default (`clockKeyboardIdleMs`: 0), as the integration session asked.
 - **Tests (e2e `zoom`):**
   - a test app has the keyboard, and typing comes back to it after a pie opens and closes;
@@ -650,6 +654,20 @@ Rule 4.12 shows each tray app by its icon. Apps that send their icon only as pix
   - the new test hook `TrayIcon(id)` reports the pixmap's size and centre colour.
 - **Apps that ship their own icons:** an `IconName` that is an absolute file is read from that file. A name found under the app's `IconThemePath` (laid out as an icon theme) is read from there, .svg first, then the largest .png or .xpm. Both come after the icon theme and before the pixmap. The name may not hold a path. The walk through the folder and the file size are bounded.
 - **More tests:** e2e `tray` adds an app with its own `IconThemePath` (a bare StatusNotifierItem served by `timepiece-test-trayapp --theme-path`). It ships a 16 px green and a 48 px blue icon, and shows the blue one.
+
+## A tray app's menu read without blocking (former open point 23): built, in review
+
+A right-click on a tray app's icon used to read its menu synchronously (AboutToShow, then GetLayout, up to 0.5 s each), with the surface frozen until a slow app answered.
+
+- **Host:** `fetchDBusMenuLayoutAsync` (`dbusmenu.h`) makes the same two calls without blocking. `TrayHost::requestMenu(id)` uses it and emits `menuReady(id, json)`, with "" for no menu or no answer. Both the built-in reader and tick-tock-context-pies' translator build the document from the fetched layout (`menuDocument`). `menuJson(id)` stays as the blocking form.
+- **Renderer:** when the tray offers `requestMenu`, `openFan("app:<id>")` asks for the menu and opens the pie when it arrives:
+  - held if the icon is still pressed, so press, drag and release still chooses;
+  - open as after a click if it was released;
+  - not at all if there is no menu, or if another pie opened, The Timepiece was dragged, or it folded meanwhile.
+- **Tests:**
+  - renderer `trayAppIconAndPie`: the fake tray answers on the next event-loop pass;
+  - renderer `trayMenuArrivesLater` covers a late menu after the release, a held one, no menu, and a pie opened meanwhile;
+  - e2e `tray`: a real app's menu.
 
 ## The status pie's values change while it is open (former open point 24): built, in review
 
@@ -713,6 +731,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 Kept for the record; nothing left to do here.
 
 - tick-tock-pie-engine: the anchored, hubless fan (tick-tock-pie-engine#3); the remembered zoom per key and the zoom key on `summonFanJson` (#10, used since tick-tock-timepiece#33).
+- tick-tock-pie-engine: its sizes readable from QML, `PieController.metrics` (#16). The Timepiece reads `radius`, `zoomStep`, `minZoom` and `maxZoom` from it instead of mirroring them; the old numbers stay only as fallbacks for an engine from before #16.
 - tick-tock-pie-engine: `PieController.setDescription(path, text)` (#18). The status pie's slice descriptions follow their sources while it is open (former open point 24).
 - tick-tock-input: matrix format 5, zoom over the bare clock (tick-tock-input#12).
 - tick-tock-shell: WirePlumber and PipeWire in `ci/install-deps.sh` (tick-tock-shell#17). Checked in the lab on 2026-12-01: the 6.6 LTS image's build finds `libwireplumber-0.5`, so the microphone glyph is built there too.
@@ -747,7 +766,6 @@ Questions the design documents do not answer; each has a marked placeholder in c
 20. **Which band right-click opens what:** a band holding a status glyph opens the status pie (rule 4.13). A band of tray icons only opens the Tray pie on a right-click (rule 4.15). A tray icon's own right-click opens its app's pie (rule 4.14).
 21. **Fans from a band in a corner placement** are quarter fans, like the clock's (see 10).
 22. **The wide digital face on a side edge** keeps the round clock's length along the edge, and its capsule is wider than the pills there. No plate shows that case.
-23. **A right-click on a tray app's icon reads its menu synchronously** (up to 0.5 s per call) before the fan opens. To make asynchronous if real apps are slow.
 
 25. **The dial near the edge:** tick-tock-controls moves it just far enough to stay whole on screen (its open point 11). From the status band it covers The Timepiece's bands while open, drawn over them.
 26. **Night light off in System Settings:** the flip shows off, and turning it on does nothing. Nor does it lift another program's inhibition. Turning night light itself on would mean changing KWin's settings, which is not done here.
@@ -762,11 +780,13 @@ Questions the design documents do not answer; each has a marked placeholder in c
 33. **"Offline"** is NetworkManager's State below "connected (local)" (a guess). A captive portal or limited connectivity does not count as offline.
 41. **Tray settings wording and window**: decided in artbook 5.13 (plate p. 98) and built. Still PLACEHOLDER: the empty state "No tray apps", and a new schedule's first range. Former placeholder wording: "Tray settings", "Shows", "When", "Always", "When it needs attention", "Never", "In full screen", "Per screen", "On a schedule", "Screens", "Schedule", the weekday names, "to", "Remove", "Add a time", "(not running)"; also the new schedule's first range, weekdays 09:00 to 17:00. Kept apps that are not running are listed by key, since their title is not known.
 45. **The pie's moment under a Meta-drag:** the pie the press opens shows until the first move past the drag distance, because the surface learns the modifiers only after it has the keyboard. Taking the keyboard on hover, or KWin passing the modifiers with the press, would avoid it.
+46. **The Wi-Fi list while NetworkManager is slow:**
+    - A hold on Wi-Fi reads the network list with blocking calls (`NetworkStatus::networks()`, 500 ms each: saved connections, then access points), and `connectTo` looks up the saved connection and the access point the same way. A slow NetworkManager freezes The Timepiece for that long.
+    - Making it non-blocking means the list may not be ready when the hold opens it, so what shows meanwhile is a design question.
+    - Recommended default: start reading when the press on Wi-Fi begins (before the hold fires), and open the list from the last list read, marked as refreshing, if the new one is not in yet. Its rows update in place when the new list arrives.
 
 ## Interface needs
 
-- **tick-tock-pie-engine:** its fan radius (`Metrics::radius`) readable from QML, which The Timepiece mirrors as 150 to tell whether a fan fits.
-- **tick-tock-pie-engine:** changing a slice's description while the pie is open, for example `setDescription(path, text)` beside `setChecked` (open point 24). A shared-interface change: for the engine and integration sessions to decide.
 - **tick-tock-home-search:** none open. `org.ticktock.Home` `Menu()`, `Activate(path)` and `SummonAnchored` are merged (tick-tock-home-search#6), and The Timepiece uses them (decision 42).
 - **tick-tock-pie-engine:** none new. The tray app pie and the Tray pie use menu format version 2 (flip slices), which is merged.
 - **tick-tock-pie-engine (accepted in principle by the integration session, 2026-11-30; on the engine's follow-up list):** a flip slice that also holds a list: `control: {type: "flip"}` with `items` that open on press and hold (decision 31). The Timepiece detects the hold itself until then (the `listHold` timer in Timepiece.qml). It is a shared-interface change, so it is for the engine and integration sessions to decide.

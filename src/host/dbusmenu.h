@@ -13,7 +13,10 @@
 #include <QString>
 #include <QVariantMap>
 
+#include <functional>
+
 class QDBusArgument;
+class QObject;
 
 struct DBusMenuNode {
     int id = 0;
@@ -35,9 +38,20 @@ DBusMenuNode readDBusMenuLayout(const QDBusArgument &argument);
 /// does not name a radio group.
 QString dbusMenuDocument(const DBusMenuNode &root, const QString &itemId, const QString &title, const QString &statusLine);
 
-/// Fetches the layout (calling AboutToShow first, as menus may fill in late)
-/// and returns the document, or "" when the app has no menu or does not
-/// answer within `timeoutMs`.
+/// Fetches the layout (calling AboutToShow first, as menus may fill in late):
+/// GetLayout's (ia{sv}av) structure as a QDBusArgument in a QVariant, or an
+/// invalid QVariant when the app has no menu or does not answer within
+/// `timeoutMs` per call. Blocks.
+QVariant fetchDBusMenuLayout(const QString &service, const QString &path, int timeoutMs = 500);
+
+/// The same without blocking (open point 23): `done` runs later on
+/// `context`'s thread with the layout or an invalid QVariant, and never once
+/// `context` is gone. Always later, even with nothing to ask.
+void fetchDBusMenuLayoutAsync(const QString &service, const QString &path, QObject *context, std::function<void(const QVariant &layout)> done,
+                              int timeoutMs = 500);
+
+/// Fetches the layout and returns the document, or "" when the app has no
+/// menu or does not answer within `timeoutMs`. Blocks.
 QString fetchDBusMenuDocument(const QString &service, const QString &path, const QString &itemId, const QString &title, const QString &statusLine, int timeoutMs = 500);
 
 /// Tells the app its menu item was chosen ("clicked").

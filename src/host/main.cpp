@@ -738,7 +738,9 @@ public Q_SLOTS:
     bool OpenFan(const QString &kind)
     {
         QVariant ok;
-        QMetaObject::invokeMethod(m_root, "openFan", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, kind), Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, false));
+        // All five of openFan's arguments: a QML function is invoked only with its exact count.
+        QMetaObject::invokeMethod(m_root, "openFan", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, kind), Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
         return ok.toBool();
     }
     /// Saves what The Timepiece draws to a PNG file (tests, plate comparison).
