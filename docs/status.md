@@ -777,7 +777,7 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - **`[Timepiece] TimepieceSpeed`** in `ticktockrc`: the shell settings list's "the Timepiece" effect, with tick-tock-themes' values (off, faster, fast, standard, slow, slower). Absent or empty, it follows `[Animation] AllEffects`, which is read and never written. Standard is today's look (maintainer, 2026-12-01).
 - **The host** reads both through `TimepieceSettings`, follows changes live (`KConfigWatcher`), and sets the renderer's `motionScale`: off 0, faster 0.5, fast 0.75, standard 1, slow 1.5, slower 2. `--motion` still overrides it (tests).
 - **What it scales:** The Timepiece's motion (moving out of the way, the bead, the sliver, the drag's glide, the hand, the peek).
-- **What it doesn't:** the pies follow it only to 0 (their speed is the pie engine's effect), and the controls keep `AnimationSpeed`.
+- **What it doesn't:** the pies and the controls have speeds of their own. The pies' PieView `motionScale` is no longer set: the engine's default follows `[Pie]` and `[Animation]` from tick-tock-pie-engine#36, and is 1 before it. The controls keep `AnimationSpeed`. Only `--motion` (tests) sets all three, through the renderer's `motionOverride`; -1 is never passed to an engine.
 - **Test:** e2e `show` restarts without `--motion` and checks that `AllEffects=slower` gives 2, then `TimepieceSpeed=fast` gives 0.75, while the controls stay at 2.
 
 ## One pie at a time (tick-tock-pie-engine#35): checked, test added

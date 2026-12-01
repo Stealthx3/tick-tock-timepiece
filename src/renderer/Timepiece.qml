@@ -35,14 +35,19 @@ Item {
     required property TimepieceController controller
     /// The Timepiece's own speed: 1 is the standard look, 0 turns animation
     /// off. The host sets it from [Timepiece] TimepieceSpeed or [Animation]
-    /// AllEffects. The pies and the controls have speeds of their own, so
-    /// they only follow it to 0 (tests).
+    /// AllEffects. The pies and the controls have speeds of their own
+    /// (motionOverride sets all three, for tests).
     property real motionScale: 1
     /// The controls' own speed setting (tick-tock-controls' AnimationSpeed:
     /// [Controls] ControlsSpeed, else [Animation] AllEffects in ticktockrc),
     /// set by the host; 1 is standard, today's look. It scales the controls
     /// opened in a pie's place, on top of motionScale.
     property real controlsMotionScale: 1
+    /// Overrides the pies' and the controls' own speeds when 0 or more (the
+    /// host's --motion, for tests); below 0, the default, each follows its
+    /// own setting.
+    property real motionOverride: -1
+    onMotionOverrideChanged: if (motionOverride >= 0) pieView.motionScale = motionOverride
 
     /// The time shown. The host drives it from Plasma's clock and sets
     /// ownTimer false; standalone (tests, Plasma-free) a minute-aligned timer
@@ -1021,9 +1026,14 @@ Item {
 
     // The fan sits under The Timepiece: the clock and the core cover its base (rule 4.2).
     PieView {
+        id: pieView
         anchors.fill: parent
         controller: pie
-        motionScale: root.motionScale > 0 ? 1 : 0 // the pie engine's own speed, later
+        // motionScale is left alone: the engine's default follows the pies'
+        // own speed setting ([Pie] keys, else [Animation] AllEffects) from
+        // tick-tock-pie-engine#36, and is 1 before it. Only motionOverride
+        // (the tests' --motion) sets it; never -1, which an engine from
+        // before #36 would take as a scale.
         look: ActiveTheme.look // the active theme draws the pies (tick-tock-themes)
         z: 0
     }
@@ -1531,7 +1541,7 @@ Item {
     ControlLayer {
         anchors.fill: parent
         host: controls
-        motionScale: root.motionScale > 0 ? root.controlsMotionScale : 0
+        motionScale: root.motionOverride >= 0 ? root.motionOverride : root.controlsMotionScale
         z: 1.5
     }
 
