@@ -578,10 +578,9 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
   - `zoom` (0.5 to 3.0, the engine's limits) scales every size: the clock, the bands, the core pill, the core buttons, the icons and glyphs, the ticks and the face's lines. The order along the edge and the centering stay.
   - One notch is ×1.12, the engine's `zoomStep`.
 - **Each element's own zoom** (maintainer decision, updated 2026-12-01):
-  - **The clock's zoom is the person's setting.** It is saved when they zoom (`zoomChangedByUser`, `[Timepiece] Zoom` in `ticktock-timepiecerc`) and followed live when it changes elsewhere, such as a settings page (`KConfigWatcher`). It is shown within the limits and never written back clamped, so it is never reset silently.
+  - **The clock's zoom is the person's setting.** It is saved when they zoom and followed live when it changes elsewhere, such as a settings page. Since the clock key (below) it lives in the pie engine's `RememberedZoom`, key `timepiece/clock`. It is shown within the limits and never written back clamped, so it is never reset silently.
   - **Each of the clock's fans keeps its own zoom**, through the pie engine's `RememberedZoom` (tick-tock-pie-engine#10): the summon passes the fan's key, and the engine opens the fan at its remembered zoom and keeps what its own zoom input sets. Keys: `timepiece/home`, `timepiece/tray`, `timepiece/app`, and `timepiece/status` for the status pie with its lists and Night light's pad. The clock's zoom does not carry over to the fans.
   - When tick-tock-home draws the home fan itself, The Timepiece calls `SummonAnchoredKeyed(iisss)` with `timepiece/home` (tick-tock-home-search#16) when home offers it (found by introspection), and falls back to `SummonAnchored(iiss)`, under home's own key, otherwise. Host test `home-link` covers it.
-  - Still to move: the clock's zoom, to `RememberedZoom` key `timepiece/clock`, with a one-time copy of `[Timepiece] Zoom`.
 - **The bare clock:** tick-tock-input's matrix format 5 rows (`when: timepiece`), through a `PieInputArea` over the clock with `onTimepiece` true, which gives `timepieceZoomRequested(delta)`. Covered: Ctrl and the wheel, a pinch, Ctrl with plus, = or minus. It sits under the clock's MouseArea, so clicks stay the clock's. The keys need the keyboard: see the next section.
 - **A zoom applies at once**, not as a slide.
 - **Fans that would be cut off** (maintainer decision, adding to rule 4.2):
@@ -624,6 +623,20 @@ The plates' values are final (artbook 5.13). They stay in this project's QML unt
 - The fit check reads the fan's own zoom from `RememberedZoom.zoomFor(key)`.
 - The renderer test keeps its remembered zooms in its own config folder (`XDG_CONFIG_HOME`), and resets the fans' keys first.
 - **Results in the lab (2026-12-01)**, with tick-tock-pie-engine main (56d7c1e): Plasma 6.8.3 25/25; Plasma 6.6.7 LTS 23/23; no Plasma installed 4/4.
+
+## The clock's zoom under its own key: built, in review
+
+Integration decision (2026-12-01): the clock's zoom moves to the pie engine's `RememberedZoom`, so the settings page finds every element's zoom in one place.
+
+- **Where:** `~/.config/ticktockrc`, `[Pie][Zoom]`, key `timepiece/clock`, beside its fans' keys (`timepiece/home`, `/status`, `/tray`, `/app`).
+- **Renderer:** `zoom` starts at `RememberedZoom.zoomFor("timepiece/clock")` and follows its `zoomChanged(key)`. `zoomBy()` (Ctrl and the wheel, a pinch, Ctrl with plus or minus) writes it with `setZoomFor`. Setting `zoom` directly shows a zoom without saving it (the host's `SetZoom` test hook). `resetFanZooms()` became `resetZooms()` and covers the clock's key too (tests).
+- **Host:** the old save path is gone (`saveZoom`, `readZoom`, the `KConfigWatcher` on `ticktock-timepiecerc`, the startup read).
+- **One-time copy, never losing the value** (an accessibility setting): `migrateClockZoom()` runs before the QML loads. When `[Timepiece] Zoom` is in `ticktock-timepiecerc`, it copies the value as saved (not clamped) to `timepiece/clock`, unless that key already holds one, which wins. It reads the new key back from disk, and only then deletes the old entry. If the write fails, the old entry stays and a warning is logged; the next start tries again.
+- **Downgrade:** an older Timepiece started after the move finds no `[Timepiece] Zoom` and shows zoom 1. The value is still in `ticktockrc`.
+- **Tests:**
+  - renderer `eachElementHasItsOwnZoom`: a zoom from the clock is saved under `timepiece/clock`; a change written there from elsewhere is followed and not saved again; a zoom only shown is not saved;
+  - e2e `zoom`: an old `[Timepiece] Zoom=1.5` is shown at start, is in `ticktockrc` as `timepiece/clock=1.5`, and is gone from `ticktock-timepiecerc`; Ctrl and = saves under `timepiece/clock`.
+- **Results in the lab (2026-12-01):** Plasma 6.8.3 25/25; Plasma 6.6.7 LTS 23/23; no Plasma installed 4/4.
 
 ## Next
 
