@@ -790,6 +790,15 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - Lab `arch-plasma` with tick-tock-pie-engine#35 (a26d0de): all 27 tests pass.
 - **A late tray menu** (it opens when the app answers): it does not open if another program's pie opened while it was read, because opening it would close theirs. While a pie is open its process owns `org.ticktock.ActivePie` (docs/one-pie.md), and `ActivePieWatch` in the host counts the times that name went to another process. The Timepiece's own pies don't count. Test: host `tray-host` `noticesAnotherProgramsPie`.
 
+## The clock's strokes under the pie navigation rule (tick-tock-pie-engine#39): checked, test added
+
+- The rule (maintainer, 2026-12-01): movement alone never opens a submenu or chooses. A submenu opens only on a click or on the release of a held press, as a new pie where it happened. Out and back to the hub, then release, cancels.
+- Lab `arch-plasma` with tick-tock-pie-engine main (f31d5bb): all 27 tests pass unchanged.
+- `homeMenuDrawnHere` now also checks the clock's strokes:
+  - a held stroke from the clock far past Apps opens nothing until the release on Apps opens its submenu;
+  - out to Power and back to the clock, then release, cancels and runs nothing;
+  - a click still leaves the fan open (rule 4.2).
+
 ## Next
 
 - Open point 45 (the pie's moment under a Meta-drag).
