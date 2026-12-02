@@ -732,6 +732,7 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - `AlwaysShow` (default `volume`, PLACEHOLDER, open point 12);
   - `MoveModifier` (default `meta`).
   Defaults are not written to the file.
+- **Installed:** `timepiecesettings.kcfg` goes to `${KDE_INSTALL_KCFGDIR}` (`share/config.kcfg`), so Tick-Tock's System Settings modules read the `[Timepiece]` schema at run time and write through it (tick-tock-themes' settings conventions and settings map, plan task 6.3).
 - **`[Timepiece][TrayApps][<app key>]`:** the per-app tray settings (`Visibility`, `FullScreen`, `Screens`, `Schedule`). They are keyed by app, so they are read and written through the class's config, not as KConfigXT entries.
 - **The zoom keys** are the pie engine's `[Pie][Zoom]` (`timepiece/clock`, `/home`, `/status`, `/tray`, `/app`). The clock's moved there in tick-tock-timepiece#34; `migrateClockZoom()` still runs first.
 - **Moving the older file:** `migrateSettings()` runs once at start, after the zoom.
