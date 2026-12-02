@@ -258,8 +258,13 @@ Item {
     function statusSlice(s) {
         const slice = statusSliceBase(s)
         slice.icon = statusIcon(s.id, slice)
+        // An unknown value draws as "…" but is not read aloud ("ellipsis"):
+        // tick-tock-pie-engine#43's accessibleDescription.
+        if (slice.description === unknownValue) slice.accessibleDescription = ""
         return slice
     }
+    /// What a live value shows while its source is missing or not yet read.
+    readonly property string unknownValue: "…"
     function statusSliceBase(s) {
         // Without its source, a slice only reports that it was chosen.
         const placeholder = { id: s.id, label: s.label, description: liveValue(s.id),
@@ -313,7 +318,13 @@ Item {
     onLiveStatusDescriptionsChanged: Qt.callLater(sendLiveStatusDescriptions)
     function sendLiveStatusDescriptions() {
         if (typeof pie.setDescription !== "function") return // an engine from before #18
-        for (const [id, text] of liveStatusDescriptions) pie.setDescription([id], text)
+        // From tick-tock-pie-engine#43 an unknown value is sent with an empty
+        // accessible description, so screen readers say nothing for it.
+        const spoken = "hubAccessibleDescription" in pie
+        for (const [id, text] of liveStatusDescriptions) {
+            if (spoken && text === unknownValue) pie.setDescription([id], text, "")
+            else pie.setDescription([id], text)
+        }
     }
     /// The list a hold on Wi-Fi or Bluetooth opens in the status pie's place
     /// (maintainer decision 31): networks in range, or paired devices.
