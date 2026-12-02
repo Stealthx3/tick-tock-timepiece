@@ -34,6 +34,10 @@ add_executable(tick-tock-timepiece
 # Its settings: a KConfigXT class over [Timepiece] in ticktockrc (decision 18).
 kconfig_target_kcfg_file(tick-tock-timepiece FILE timepiecesettings.kcfg CLASS_NAME TimepieceSettings
     MUTATORS DEFAULT_VALUE_GETTERS INHERITS KCoreConfigSkeleton)
+# Installed too, so Tick-Tock's System Settings modules read the [Timepiece]
+# schema at run time and write through it (tick-tock-themes'
+# docs/settings-conventions.md and docs/settings-map.md).
+install(FILES timepiecesettings.kcfg DESTINATION ${KDE_INSTALL_KCFGDIR})
 qt_add_resources(tick-tock-timepiece timepiecehost_qml
     PREFIX "/qt/qml/org/ticktock/timepiecehost"
     FILES TimepieceSurface.qml)
