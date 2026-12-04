@@ -834,6 +834,20 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - The dial's "Not available" (tick-tock-controls) reads correctly and stays (integration session).
 - **Test:** renderer `unknownValuesAreNotSpoken`, skipped on an engine before #43. With no network source, Wi-Fi draws "…" and speaks nothing, at the open and live; once known it is drawn and spoken alike.
 
+## Tray Size and Order (maintainer decision 2026-12-04): built, in review
+
+- **Size**, `[Timepiece] Size`: `theme` (default), `small` 0.85×, `large` 1.25×, `larger` 1.5×. It scales the clock, bands and core on top of zoom; fans keep their own zoom.
+- **Order**, `[Timepiece] IconOrder` (status ids and tray app keys; empty is the usual order). The Tray pie's Order slice holds one slice per shown icon with Move earlier and Move later.
+- `[Timepiece]` changes written elsewhere (Placement, Face, AlwaysShow, Size, IconOrder) now apply live.
+- Tests: renderer `sizeAndIconOrder`; e2e `show` writes Size and IconOrder with `kwriteconfig6 --notify`.
+
+## Editable static pies (maintainer decision 2026-12-04): built, in review
+
+- The status fan (`timepiece-status`) and the Tray fan (`timepiece-tray`) follow tick-tock-themes' `docs/pie-layouts.md` (themes#51): descriptors installed to `share/tick-tock/pies/`, layouts read from `ticktockrc` `[Layouts]` and followed live (applied at the next open).
+- Slot i is the i-th from the fan's start. Fixed: Tray's Configure…. A gap is an empty, disabled slot (PLACEHOLDER).
+- The home fan is tick-tock-home's pie (`home`); the Timepiece's placeholder home menu has no descriptor.
+- Test: renderer `storedPieLayouts`.
+
 ## Next
 
 
@@ -862,6 +876,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 - **1, the clock click** (maintainer decision, 2026-12-01): The Timepiece owns the click on the clock (rule 4.2). tick-tock-input's "click or tap the clock" lines stay as documentation.
 - **Corner fans** (former open points 10 and 21; maintainer decisions 7 and 8 and the overnight calls, 2026-12-01): confirmed as built. In a corner placement every fan is a quarter fan, from the clock and from a band alike (rule 4.2), and a fan flips to the side with room only when it would be cut off.
 - **47, the KWin patch** (maintainer decision, 2026-12-01): the maintainer files it from `patches/kwin/`. The workaround (the key surface) stays until it lands.
+- **Tray Size and Order** (maintainer decision, 2026-12-04): accepted as proposed. Built.
 - **40, the tray settings' Per screen and On a schedule** (maintainer decision, 2026-11-30): build both.
   - Per screen: the screens on which the app's icon may show or peek; the default is all.
   - On a schedule: one or more time ranges with weekdays during which the chosen visibility applies. Outside them it falls back to the default.

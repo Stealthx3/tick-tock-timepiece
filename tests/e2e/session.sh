@@ -103,6 +103,27 @@ show)
     check placement bottom-center "$(prop Placement)"
     check mapped "boolean true" "$(prop Mapped)"
     checkmatch controls-speed-from-ticktockrc "* 2" "$(prop ControlsMotionScale)"
+    # [Timepiece] Size and IconOrder, written elsewhere, apply live.
+    w=$(prop ClockRect | cut -d, -f3)
+    kwriteconfig6 --notify --file ticktockrc --group Timepiece --key Size large
+    kwriteconfig6 --notify --file ticktockrc --group Timepiece --key IconOrder "battery,volume"
+    sleep 1
+    check size-live large "$(prop Size)"
+    check size-scales-the-clock $((w * 5 / 4)) "$(prop ClockRect | cut -d, -f3)"
+    check order-live "battery|volume" "$(prop IconOrder)"
+    kwriteconfig6 --notify --file ticktockrc --group Timepiece --key Size --delete
+    kwriteconfig6 --notify --file ticktockrc --group Timepiece --key IconOrder --delete
+    sleep 1
+    check size-back theme "$(prop Size)"
+    # [Layouts], as System Settings writes it, applies at the next open.
+    kwriteconfig6 --notify --file ticktockrc --group Layouts --key timepiece-status "item:battery,item:wifi"
+    sleep 1
+    call OpenFan string:status
+    sleep 0.5
+    check stored-layout "Battery|Wi-Fi" "$(prop Slices)"
+    "$TT_FAKE" key 1 sleep 500
+    kwriteconfig6 --notify --file ticktockrc --group Layouts --key timepiece-status --delete
+    sleep 0.5
     # Decision 19: the output it is on, for tick-tock-notifications, and its change signal.
     checkmatch screen-named "?*" "$(prop Screen)"
     info "screen=$(prop Screen)"

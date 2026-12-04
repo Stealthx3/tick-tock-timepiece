@@ -986,6 +986,39 @@ private Q_SLOTS:
         m_view->setProperty("bindings", QVariant());
     }
 
+    // Maintainer decision 2026-12-04: Size scales the clock, bands and core
+    // on top of zoom; Order moves a shown icon earlier or later.
+    void sizeAndIconOrder()
+    {
+        const double clock = m_view->property("clockRect").toRectF().width();
+        m_view->setProperty("size", QStringLiteral("large"));
+        QTRY_COMPARE(m_view->property("clockRect").toRectF().width(), clock * 1.25);
+        m_view->setProperty("size", QStringLiteral("nonsense"));
+        QTRY_COMPARE(m_view->property("clockRect").toRectF().width(), clock);
+        m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume"), QStringLiteral("battery")});
+        const auto keys = [this] {
+            QStringList out;
+            for (const QVariant &v : m_view->property("icons").toList()) {
+                out << v.toMap().value(QStringLiteral("key")).toString();
+            }
+            return out;
+        };
+        const QStringList before = keys();
+        QVERIFY(before.size() > 1);
+        const auto move = [this](const QString &key, int by) {
+            QMetaObject::invokeMethod(m_view, "moveIcon", Q_ARG(QVariant, key), Q_ARG(QVariant, by));
+        };
+        move(before.first(), -1); // already first: nothing
+        QCOMPARE(keys(), before);
+        move(before.first(), 1);
+        QCOMPARE(keys().at(0), before.at(1));
+        QCOMPARE(keys().at(1), before.at(0));
+        move(before.first(), -1);
+        QCOMPARE(keys(), before);
+        m_view->setProperty("iconOrder", QStringList{});
+        m_view->setProperty("size", QStringLiteral("theme"));
+    }
+
     // An unknown live value draws as "…" but is not read aloud: the slice's
     // accessible description is empty (tick-tock-pie-engine#43), at the
     // open and while the pie is open (setDescription).
@@ -1023,6 +1056,38 @@ private Q_SLOTS:
         QCOMPARE(slice(QStringLiteral("wifi")).value(QStringLiteral("accessibleDescription")).toString(), QString());
         QMetaObject::invokeMethod(pie, "dismiss");
         m_view->setProperty("network", QVariant::fromValue(network));
+    }
+
+    // [Layouts] (tick-tock-themes' docs/pie-layouts.md): the status and Tray
+    // fans take the stored order and gaps, or the default.
+    void storedPieLayouts()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        const auto trayLabels = [&] {
+            QTest::mouseClick(w, Qt::RightButton, {}, clock);
+            const QString out = labels(pie).join(u'|');
+            QMetaObject::invokeMethod(pie, "dismiss");
+            return out;
+        };
+        const QString standard = trayLabels();
+        const auto lay = [this](const QStringList &entries) {
+            m_view->setProperty("layouts", QVariantMap{{QStringLiteral("timepiece-tray"), entries}});
+        };
+        lay({QStringLiteral("item:configure"), QStringLiteral("empty"), QStringLiteral("item:face"), QStringLiteral("item:nope")});
+        QCOMPARE(trayLabels(), QStringLiteral("Configure…| |Clock face"));
+        lay({QStringLiteral("item:face")}); // lacks the fixed Configure…
+        QCOMPARE(trayLabels(), standard);
+        lay({QStringLiteral("empty")});
+        QCOMPARE(trayLabels(), standard);
+        m_view->setProperty("layouts", QVariantMap{{QStringLiteral("timepiece-status"), QStringList{QStringLiteral("item:battery"), QStringLiteral("item:wifi")}}});
+        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Battery|Wi-Fi"));
+        QMetaObject::invokeMethod(pie, "dismiss");
+        m_view->setProperty("layouts", QVariantMap{});
     }
 
     void statusPieControls()

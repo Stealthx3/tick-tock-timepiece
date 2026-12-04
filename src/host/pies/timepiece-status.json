@@ -1,0 +1,59 @@
+{
+  "format": "org.ticktock.pie-descriptor",
+  "version": 1,
+  "id": "timepiece-status",
+  "name": "Status",
+  "maxSlices": 8,
+  "items": [
+    {
+      "id": "wifi",
+      "label": "Wi-Fi",
+      "icon": "network-wireless"
+    },
+    {
+      "id": "bluetooth",
+      "label": "Bluetooth",
+      "icon": "network-bluetooth"
+    },
+    {
+      "id": "brightness",
+      "label": "Brightness",
+      "icon": "brightness-high"
+    },
+    {
+      "id": "volume",
+      "label": "Volume",
+      "icon": "audio-volume-high"
+    },
+    {
+      "id": "dnd",
+      "label": "Do not disturb",
+      "icon": "notifications-disabled"
+    },
+    {
+      "id": "nightlight",
+      "label": "Night light",
+      "icon": "redshift-status-on"
+    },
+    {
+      "id": "battery",
+      "label": "Battery",
+      "icon": "battery-full"
+    },
+    {
+      "id": "trayapps",
+      "label": "Tray apps",
+      "icon": "view-more-symbolic"
+    }
+  ],
+  "layout": [
+    "item:wifi",
+    "item:bluetooth",
+    "item:brightness",
+    "item:volume",
+    "item:dnd",
+    "item:nightlight",
+    "item:battery",
+    "item:trayapps"
+  ]
+}

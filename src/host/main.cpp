@@ -142,6 +142,20 @@ TimepieceSettings &timepieceSettings()
     return settings;
 }
 
+/// The stored arrangements of The Timepiece's static pies: [Layouts] in
+/// ticktockrc, written only by System Settings.
+QVariantMap pieLayouts()
+{
+    const KConfigGroup group(timepieceSettings().sharedConfig(), u"Layouts"_s);
+    QVariantMap out;
+    for (const QString &id : {u"timepiece-status"_s, u"timepiece-tray"_s}) {
+        if (group.hasKey(id)) {
+            out.insert(id, group.readEntry(id, QStringList()));
+        }
+    }
+    return out;
+}
+
 /// A speed name's scale for the durations (tick-tock-themes' ticktockrc
 /// conventions): off 0, faster 0.5, fast 0.75, standard 1, slow 1.5, slower
 /// 2; anything else is standard.
@@ -354,6 +368,9 @@ class TimepieceHost : public QObject
     Q_PROPERTY(double ControlsMotionScale READ controlsMotionScale)
     /// The Timepiece's own speed (motionScale; tests).
     Q_PROPERTY(double MotionScale READ motionScale)
+    /// The size and icon order in effect (tests).
+    Q_PROPERTY(QString Size READ sizeName)
+    Q_PROPERTY(QString IconOrder READ iconOrder)
     Q_PROPERTY(QString FanLevel READ fanLevel)
     /// How many fans have opened since the start (tests).
     Q_PROPERTY(int FansOpened READ fansOpened)
@@ -446,6 +463,8 @@ public:
         // maintainer 2026-11-30): the renderer keeps it in the pie engine's
         // remembered zoom, key "timepiece/clock" (migrateClockZoom()).
         connect(m_root, SIGNAL(alwaysShownChanged()), this, SLOT(saveSettings()));
+        connect(m_root, SIGNAL(sizeChanged()), this, SLOT(saveSettings()));
+        connect(m_root, SIGNAL(iconOrderChanged()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(trayVisibilityChanged()), this, SLOT(saveTraySettings()));
         connect(m_root, SIGNAL(trayFullScreenChanged()), this, SLOT(saveTraySettings()));
         connect(m_root, SIGNAL(trayScreensChanged()), this, SLOT(saveTraySettings()));
@@ -504,6 +523,14 @@ public:
     int fansOpened() const
     {
         return m_root->property("fansOpened").toInt();
+    }
+    QString sizeName() const
+    {
+        return m_root->property("sizeName").toString();
+    }
+    QString iconOrder() const
+    {
+        return m_root->property("iconOrder").toStringList().join(u'|');
     }
     double motionScale() const
     {
@@ -987,6 +1014,8 @@ private Q_SLOTS:
         s.setPlacement(defaultPlacement());
         s.setFace(face());
         s.setAlwaysShow(m_root->property("alwaysShown").toStringList());
+        s.setSize(m_root->property("size").toString());
+        s.setIconOrder(m_root->property("iconOrder").toStringList());
         if (s.isSaveNeeded()) {
             s.save();
         }
@@ -1097,6 +1126,9 @@ int main(int argc, char **argv)
         controller->setProperty("defaultPlacement", parser.isSet(placement) ? parser.value(placement) : s.placement());
         timepiece->setProperty("face", s.face());
         timepiece->setProperty("alwaysShown", s.alwaysShow());
+        timepiece->setProperty("size", s.size());
+        timepiece->setProperty("iconOrder", s.iconOrder());
+        timepiece->setProperty("layouts", pieLayouts());
         QVariantMap visibility, fullScreen, screens, schedule;
         const KConfigGroup tray = traySettings();
         for (const QString &key : tray.groupList()) {
@@ -1142,6 +1174,34 @@ int main(int argc, char **argv)
                 apply();
             }
         });
+    }
+    // Settings written elsewhere (System Settings) apply live. Read them all
+    // first: setting one saves the others from what The Timepiece shows.
+    {
+        static KConfigWatcher::Ptr watcher = KConfigWatcher::create(timepieceSettings().sharedConfig());
+        const bool placementGiven = parser.isSet(placement);
+        QObject::connect(watcher.data(), &KConfigWatcher::configChanged, timepiece,
+                         [timepiece, controller, placementGiven](const KConfigGroup &group) {
+                             if (group.name() == u"Layouts"_s) {
+                                 timepieceSettings().load(); // reads the file again
+                                 timepiece->setProperty("layouts", pieLayouts());
+                                 return;
+                             }
+                             if (group.name() != u"Timepiece"_s || group.parent().name() != u"<default>"_s) {
+                                 return;
+                             }
+                             TimepieceSettings &s = timepieceSettings();
+                             s.load();
+                             const QString place = s.placement(), face = s.face(), size = s.size();
+                             const QStringList always = s.alwaysShow(), order = s.iconOrder();
+                             if (!placementGiven) {
+                                 controller->setProperty("defaultPlacement", place);
+                             }
+                             timepiece->setProperty("face", face);
+                             timepiece->setProperty("alwaysShown", always);
+                             timepiece->setProperty("size", size);
+                             timepiece->setProperty("iconOrder", order);
+                         });
     }
     // Decision 35, way 2: Meta, unless KWin's own Meta-drag takes the press
     // (docs/status.md records which one works); then Alt.
