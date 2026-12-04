@@ -704,6 +704,18 @@ Item {
     readonly property int slideMs: 600 * motionScale
     readonly property int returnMs: 1280 * motionScale
     readonly property int beadMs: 320 * motionScale
+    /// Motion studies, shown at double: left alone, the opened bead folds back
+    /// in 760 ms; every other fold stays at beadMs.
+    readonly property int foldMs: wasOpenBead ? 760 * motionScale : beadMs
+    property bool wasOpenBead: false
+    /// A dragged bead settles onto its edge in 320 ms (same studies).
+    property bool beadSettling: false
+    Timer { id: beadSettle; interval: Math.max(1, root.beadMs); onTriggered: root.beadSettling = false }
+    Timer { id: refoldDone; interval: Math.max(1, 760 * root.motionScale); onTriggered: root.wasOpenBead = false }
+    onPresenceChanged: {
+        if (presence === "open-bead") { refoldDone.stop(); wasOpenBead = true }
+        else if (wasOpenBead) refoldDone.restart()
+    }
     readonly property int beadOpenMs: 600 * motionScale
     readonly property int sliverMs: 400 * motionScale
     readonly property int handMs: 400 * motionScale
@@ -926,7 +938,7 @@ Item {
     }
 
     // Move durations: back home is slower than a dodge (motion studies).
-    readonly property int moveMs: zoomSettling || turning || cornerChange ? 0 : gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
+    readonly property int moveMs: zoomSettling || turning || cornerChange ? 0 : beadSettling ? beadMs : gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
     /// A zoom applies at once, not as a slide: zoom changes only size (rule
     /// 1.15), and a moving input region under the pointer loses the
     /// pointer's leave on Wayland, which would keep the clock's keyboard.
@@ -1165,6 +1177,8 @@ Item {
             dragged("timepiece", target)
         } else if (what === "bead") {
             const drop = dropClock
+            beadSettling = true
+            beadSettle.restart()
             carrying = false
             dragging = ""
             controller.moveBead(drop.x, drop.y)
@@ -1634,7 +1648,7 @@ Item {
             // The bead stays faint until hovered (rule 4.18). PLACEHOLDER opacity.
             opacity: root.presence === "behind" || (root.presence === "sliver" && !root.controller.revealed) ? 0
                    : root.presence === "bead" ? (beadHover.hovered ? 1 : 0.4) : 1
-            Behavior on opacity { NumberAnimation { duration: root.beadMs } }
+            Behavior on opacity { NumberAnimation { duration: root.foldMs } }
 
             ClockFace {
                 anchors.fill: parent
@@ -1647,6 +1661,32 @@ Item {
                 hovered: clockArea.containsMouse
                 amber: root.amber
                 handMs: root.handMs
+            }
+
+            // Hover or focus (ct-states): a plate names the home pie and its
+            // key. PLACEHOLDER delay.
+            Timer {
+                id: tipDelay
+                interval: 600
+                running: clockArea.containsMouse && !pie.open && !root.folded && root.dragging === ""
+            }
+            Rectangle {
+                objectName: "clockTip"
+                visible: clockArea.containsMouse && !tipDelay.running && !pie.open && !root.folded && root.dragging === ""
+                readonly property bool below: root.controller.edge === "top"
+                width: tip.implicitWidth + 16; height: tip.implicitHeight + 8
+                radius: height / 2
+                color: themePalette.window
+                border.color: themePalette.mid
+                x: Math.max(-clock.x + 4, Math.min(root.width - clock.x - width - 4, (clock.width - width) / 2))
+                y: below ? clock.height + 8 : -height - 8
+                Text {
+                    id: tip
+                    anchors.centerIn: parent
+                    text: "Home pie · Meta opens it at the pointer"
+                    color: themePalette.text
+                    font.pixelSize: 12
+                }
             }
 
             HoverHandler { id: beadHover; enabled: root.presence === "bead" }

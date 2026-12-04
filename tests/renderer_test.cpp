@@ -1113,6 +1113,30 @@ private Q_SLOTS:
         QCOMPARE(settings.count(), 1);
     }
 
+    // ct-states: hovering the clock names the home pie and its key; motion
+    // studies: re-bead 760 ms, a dragged bead settles in 320 ms.
+    void clockTipAndBeadTimings()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQuickItem *tip = findItem(w->contentItem(), QStringLiteral("clockTip"));
+        QVERIFY(tip && !tip->isVisible());
+        QTest::mouseMove(w, QPoint(10, 10));
+        QTest::mouseMove(w, m_view->property("clockRect").toRectF().center().toPoint());
+        QTRY_VERIFY(tip->isVisible());
+        QTest::mouseMove(w, QPoint(10, 10));
+        QTRY_VERIFY(!tip->isVisible());
+        m_view->setProperty("motionScale", 1.0);
+        QCOMPARE(m_view->property("foldMs").toInt(), 320);
+        m_view->setProperty("wasOpenBead", true);
+        QCOMPARE(m_view->property("foldMs").toInt(), 760);
+        m_view->setProperty("wasOpenBead", false);
+        m_view->setProperty("beadSettling", true);
+        QCOMPARE(m_view->property("moveMs").toInt(), 320);
+        m_view->setProperty("beadSettling", false);
+        m_view->setProperty("motionScale", 0.0);
+    }
+
     // Motion study "dodge": between a horizontal and a vertical placement the
     // clock slides there first, then only the pills turn about it.
     void turnsACorner()
