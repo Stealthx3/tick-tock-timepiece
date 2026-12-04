@@ -8,11 +8,11 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 |---|---|---|
 | ct-states | differs | Idle, hover rim, press face and the hidden hour hand match. Amber hub dot added. Missing: the hover tooltip "Home pie · Meta opens it at the pointer". The clock’s drop shadow is not drawn. |
 | ct-faces | fixed | Amber hub dot; detailed date moved clear of the 6; digital gained "SAT 28" and a thicker minute arc; wide digital: amber day over the date and the minute bar. Tick weights and numeral sizes stay placeholders. |
-| ct-anatomy | fixed / differs | Band and core now draw the artbook’s icons (tt-<key>, themes#60); the recall count is a badge. No glyph yet for battery, VPN, brightness or night light (themes). Plate’s core is flatter on its band side; ours is a rounded pill. |
+| ct-anatomy | fixed / differs | Band and core now draw the artbook’s icons (tt-<key>, themes#60); the recall count is a badge. Battery, VPN, brightness, offline and microphone use themes’ next icon set; night light and Bluetooth off have no artbook glyph (themes open points). Plate’s core is flatter on its band side; ours is a rounded pill. |
 | ct-desk | matches | Centered split, clock in the middle. |
 | ct-place | matches | Ten placements, order mirrored at the far ends. |
 | ct-open | differs | Fan from the clock with the name on a plate past the apex. Slice icons come from tick-tock-home’s menu (the placeholder menu here has none). The engine’s fan clips long labels where an icon is missing. |
-| ct-status | differs: needs decision | Plate draws a hub with "Status" and the date; we draw the fan hubless (former open point 9) with a name plate. Slice icons now tt-<key>; battery, brightness and night light still lack artbook glyphs. |
+| ct-status | differs: needs decision | Plate draws a hub with "Status" and the date; we draw the fan hubless (former open point 9) with a name plate. Slice icons now tt-<key>; night light and Bluetooth off have no artbook glyph. |
 | ct-config | differs: needs decision | Same hub question ("Tray / Settings"). Slice icons added. Plate shows five slices; we have seven (Move, Size, Notifications and Configure… are later decisions). The dashed placement outlines show while dragging, not with the pie open. |
 | ct-trayapps | differs | The app pie’s hub (app name and status) sits under the clock and core, so it cannot be read; the plate raises the fan above The Timepiece. Follow-up in this project. |
 | ct-dodge | matches | Slides along the edge to the free corner. |
@@ -46,6 +46,6 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 
 ## Routed and open
 
-- **Themes:** artbook glyphs for battery (levels and charging), VPN, brightness, night light, network offline and Bluetooth off; the fan look's label clipping where a slice has no icon (with the pie engine).
+- **Themes:** night light and Bluetooth-off glyphs (not in the artbook; themes open points); label clipping in narrow slices (themes open point 21).
 - **Decision:** do the status and Tray fans have a hub with a title (plates ct-status, ct-config), or stay hubless with the name plate?
 - **This project, next:** the tray app pie's hub hidden under The Timepiece; bead drag settle and re-bead timings; the hover tooltip; hover bloom out of the bead.

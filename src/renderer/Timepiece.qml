@@ -243,27 +243,32 @@ Item {
     /// for the aimed text). PLACEHOLDER: Breeze icon names, as the plates draw
     /// no glyphs for the status pie; some follow the state (muted, off).
     /// The artbook's icon for a status glyph in the band, or "" (no glyph in
-    /// the theme's set yet: battery, VPN).
+    /// the theme's set).
     function bandIcon(i) {
         if (i.kind !== "status") return ""
         if (i.id === "volume") {
             const b = bindingFor("output-volume")
             return b && b.available && b.hasToggle && b.toggled ? "tt-mute" : "tt-volume"
         }
-        return ({ network: "tt-wifi", microphone: "tt-voice" })[i.id] || ""
+        if (i.id === "network") return network && network.available && network.offline ? "tt-offline" : "tt-wifi"
+        if (i.id === "battery") {
+            if (power && power.charging) return "tt-charging"
+            return power && power.low ? "tt-batlow" : "tt-battery"
+        }
+        return ({ microphone: "tt-mic", vpn: "tt-vpn" })[i.id] || ""
     }
     function statusIcon(id, slice) {
         const off = slice.control && slice.control.type === "flip" && !slice.checked
         if (id === "wifi") return off ? "network-wireless-disconnected" : "tt-wifi"
         if (id === "bluetooth") return off ? "network-bluetooth-inactive" : "tt-bluetooth"
-        if (id === "brightness") return "brightness-high"
+        if (id === "brightness") return "tt-sun"
         if (id === "volume") {
             const b = bindingFor("output-volume")
             return b && b.available && b.hasToggle && b.toggled ? "tt-mute" : "tt-volume"
         }
         if (id === "dnd") return "tt-dnd"
         if (id === "nightlight") return off ? "redshift-status-off" : "redshift-status-on"
-        if (id === "battery") return power && power.charging ? "battery-full-charging" : "battery-full"
+        if (id === "battery") return power && power.charging ? "tt-charging" : power && power.low ? "tt-batlow" : "tt-battery"
         if (id === "trayapps") return "tt-apps"
         return ""
     }

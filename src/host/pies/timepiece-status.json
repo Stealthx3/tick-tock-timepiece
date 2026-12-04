@@ -18,7 +18,7 @@
     {
       "id": "brightness",
       "label": "Brightness",
-      "icon": "brightness-high"
+      "icon": "tt-sun"
     },
     {
       "id": "volume",
@@ -38,7 +38,7 @@
     {
       "id": "battery",
       "label": "Battery",
-      "icon": "battery-full"
+      "icon": "tt-battery"
     },
     {
       "id": "trayapps",
