@@ -242,19 +242,34 @@ Item {
     /// 22.5° slices have no room for a label, which stays as the slice's name
     /// for the aimed text). PLACEHOLDER: Breeze icon names, as the plates draw
     /// no glyphs for the status pie; some follow the state (muted, off).
+    /// The artbook's icon for a status glyph in the band, or "" (no glyph in
+    /// the theme's set).
+    function bandIcon(i) {
+        if (i.kind !== "status") return ""
+        if (i.id === "volume") {
+            const b = bindingFor("output-volume")
+            return b && b.available && b.hasToggle && b.toggled ? "tt-mute" : "tt-volume"
+        }
+        if (i.id === "network") return network && network.available && network.offline ? "tt-offline" : "tt-wifi"
+        if (i.id === "battery") {
+            if (power && power.charging) return "tt-charging"
+            return power && power.low ? "tt-batlow" : "tt-battery"
+        }
+        return ({ microphone: "tt-mic", vpn: "tt-vpn" })[i.id] || ""
+    }
     function statusIcon(id, slice) {
         const off = slice.control && slice.control.type === "flip" && !slice.checked
-        if (id === "wifi") return off ? "network-wireless-disconnected" : "network-wireless"
-        if (id === "bluetooth") return off ? "network-bluetooth-inactive" : "network-bluetooth"
-        if (id === "brightness") return "brightness-high"
+        if (id === "wifi") return off ? "network-wireless-disconnected" : "tt-wifi"
+        if (id === "bluetooth") return off ? "network-bluetooth-inactive" : "tt-bluetooth"
+        if (id === "brightness") return "tt-sun"
         if (id === "volume") {
             const b = bindingFor("output-volume")
-            return b && b.available && b.hasToggle && b.toggled ? "audio-volume-muted" : "audio-volume-high"
+            return b && b.available && b.hasToggle && b.toggled ? "tt-mute" : "tt-volume"
         }
-        if (id === "dnd") return off ? "notifications" : "notifications-disabled"
+        if (id === "dnd") return "tt-dnd"
         if (id === "nightlight") return off ? "redshift-status-off" : "redshift-status-on"
-        if (id === "battery") return power && power.charging ? "battery-full-charging" : "battery-full"
-        if (id === "trayapps") return "view-more-symbolic"
+        if (id === "battery") return power && power.charging ? "tt-charging" : power && power.low ? "tt-batlow" : "tt-battery"
+        if (id === "trayapps") return "tt-apps"
         return ""
     }
     function statusSlice(s) {
@@ -521,32 +536,32 @@ Item {
     readonly property string trayPieMenu: JSON.stringify({
         format: "org.ticktock.menu", version: 2,
         menu: { id: "tray", label: "Tray", items: arranged("timepiece-tray", [
-            { id: "move", label: "Move", description: placementLabel(controller.defaultPlacement),
+            { id: "move", label: "Move", icon: "tt-moveto", description: placementLabel(controller.defaultPlacement),
               items: controller.placements().map(p => ({ id: p, label: placementLabel(p),
                   description: p === controller.defaultPlacement ? "Current" : "",
                   action: { type: "timepiece.move", args: { placement: p } } })) },
-            { id: "size", label: "Size", description: sizeLabels[sizeName],
+            { id: "size", label: "Size", icon: "tt-resize", description: sizeLabels[sizeName],
               items: Object.keys(sizeFactors).map(k => ({ id: k, label: sizeLabels[k],
                   description: k === sizeName ? "Current" : "",
                   action: { type: "timepiece.size", args: { size: k } } })) },
-            { id: "face", label: "Clock face", description: controller.faceLabel(face),
+            { id: "face", label: "Clock face", icon: "tt-recent", description: controller.faceLabel(face),
               items: controller.faces().map(f => ({ id: f, label: controller.faceLabel(f),
                   description: f === face ? "Current" : "",
                   action: { type: "timepiece.face", args: { face: f } } })) },
-            { id: "always", label: "Always show",
+            { id: "always", label: "Always show", icon: "tt-favorite",
               items: alwaysCandidates.map(c => ({ id: c.id, label: c.label, control: { type: "flip" },
                   checked: alwaysShown.indexOf(c.id) >= 0,
                   action: { type: "timepiece.always-show", args: { icon: c.id } } })) },
             icons.length > 1
-              ? { id: "order", label: "Order",
+              ? { id: "order", label: "Order", icon: "tt-queue",
                   items: icons.map((c, n) => ({ id: c.key, label: c.label, items: [
                       { id: "earlier", label: "Move earlier", enabled: n > 0,
                         action: { type: "timepiece.order", args: { icon: c.key, by: "-1" } } },
                       { id: "later", label: "Move later", enabled: n < icons.length - 1,
                         action: { type: "timepiece.order", args: { icon: c.key, by: "1" } } } ] })) }
-              : { id: "order", label: "Order", enabled: false, action: { type: "timepiece.order", args: {} } },
-            { id: "notifications", label: "Notifications", items: notificationItems() },
-            { id: "configure", label: "Configure…", action: { type: "timepiece.configure", args: {} } }
+              : { id: "order", label: "Order", icon: "tt-queue", enabled: false, action: { type: "timepiece.order", args: {} } },
+            { id: "notifications", label: "Notifications", icon: "tt-messages", items: notificationItems() },
+            { id: "configure", label: "Configure…", icon: "tt-settings", action: { type: "timepiece.configure", args: {} } }
         ]) }
     })
 
@@ -1382,9 +1397,18 @@ Item {
                                 source: icon.modelData.icon ? "image://icon/" + icon.modelData.icon : ""
                                 visible: status === Image.Ready
                             }
+                            // The artbook's line icons (tick-tock-themes' tt-<key>).
+                            ThemeIcon {
+                                id: line
+                                anchors.centerIn: parent
+                                width: 20 * root.drawScale; height: width
+                                name: root.bandIcon(icon.modelData)
+                                color: icon.modelData.live ? "#0e1118" : themePalette.windowText
+                                visible: !image.visible && name !== "" && valid
+                            }
                             Text {
                                 anchors.centerIn: parent
-                                visible: !image.visible
+                                visible: !image.visible && !line.visible
                                 text: icon.modelData.glyph
                                 color: icon.modelData.live ? "#0e1118" : themePalette.windowText
                                 font.pixelSize: Math.round(14 * root.drawScale)
@@ -1396,6 +1420,18 @@ Item {
                                 anchors.right: parent.right; anchors.top: parent.top
                                 anchors.margins: 2
                                 color: root.attentionAmber
+                            }
+                            // Hovering a tray icon lights an amber outline round it
+                            // (motion study "A tray app's pie": 120 ms, shown doubled).
+                            Rectangle {
+                                objectName: "hoverOutline"
+                                anchors.fill: parent
+                                radius: width / 2
+                                color: "transparent"
+                                border.color: root.attentionAmber
+                                border.width: 1.5 * root.drawScale
+                                opacity: iconArea.containsMouse ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: 240 * root.motionScale } }
                             }
                             // Tray apps (rule 4.14): a click activates the app; a
                             // right-click opens its own menu as a fan from the icon.
@@ -1464,12 +1500,38 @@ Item {
                     border.width: 2
                     visible: coreButton.isRecall ? root.recallCount > 0 : root.overviewLit
                 }
+                // The artbook's icons (ct-anatomy): a speech bubble for recall,
+                // three windows for the overview; the waiting count is a badge.
+                ThemeIcon {
+                    id: coreIcon
+                    anchors.centerIn: parent
+                    width: 18 * root.drawScale; height: width
+                    name: coreButton.isRecall ? "tt-messages" : "tt-overview"
+                    color: themePalette.windowText
+                    visible: valid
+                }
                 Text {
                     anchors.centerIn: parent
-                    text: coreButton.isRecall ? (root.recallCount > 0 ? root.recallCount : "R") : "O"
-                    color: coreButton.isRecall && root.recallCount > 0 ? root.amber : themePalette.windowText
+                    visible: !coreIcon.visible
+                    text: coreButton.isRecall ? "R" : "O"
+                    color: themePalette.windowText
                     font.pixelSize: Math.round(13 * root.drawScale)
-                    font.bold: coreButton.isRecall && root.recallCount > 0
+                }
+                Rectangle {
+                    objectName: "recallBadge"
+                    visible: coreButton.isRecall && root.recallCount > 0
+                    height: 12 * root.drawScale; width: Math.max(height, count.implicitWidth + 5 * root.drawScale)
+                    radius: height / 2
+                    anchors.right: parent.right; anchors.top: parent.top
+                    color: root.attentionAmber
+                    Text {
+                        id: count
+                        anchors.centerIn: parent
+                        text: root.recallCount
+                        color: "#0e1118"
+                        font.pixelSize: Math.round(9 * root.drawScale)
+                        font.bold: true
+                    }
                 }
                 MouseArea {
                     anchors.fill: parent

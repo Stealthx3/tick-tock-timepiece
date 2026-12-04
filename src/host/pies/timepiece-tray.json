@@ -8,37 +8,37 @@
     {
       "id": "move",
       "label": "Move",
-      "icon": "transform-move"
+      "icon": "tt-moveto"
     },
     {
       "id": "size",
       "label": "Size",
-      "icon": "transform-scale"
+      "icon": "tt-resize"
     },
     {
       "id": "face",
       "label": "Clock face",
-      "icon": "clock"
+      "icon": "tt-recent"
     },
     {
       "id": "always",
       "label": "Always show",
-      "icon": "view-visible"
+      "icon": "tt-favorite"
     },
     {
       "id": "order",
       "label": "Order",
-      "icon": "view-sort"
+      "icon": "tt-queue"
     },
     {
       "id": "notifications",
       "label": "Notifications",
-      "icon": "notifications"
+      "icon": "tt-messages"
     },
     {
       "id": "configure",
       "label": "Configure…",
-      "icon": "configure",
+      "icon": "tt-settings",
       "fixed": true
     }
   ],

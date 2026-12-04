@@ -89,10 +89,11 @@ Item {
     Text {
         visible: faceRoot.face === "detailed"
         text: faceRoot.now.getDate()
-        font.pixelSize: Math.max(6, faceRoot.size * 0.14)
+        font.pixelSize: Math.max(5, faceRoot.size * 0.11)
         color: themePalette.placeholderText
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: faceRoot.height * 0.62
+        // Between the centre and the 3 (ct-faces), clear of the 6.
+        x: faceRoot.width * 0.63 - width / 2
+        anchors.verticalCenter: parent.verticalCenter
     }
 
     // Analog hands. The hour hand hides while the amber hand aims.
@@ -121,13 +122,22 @@ Item {
         font.pixelSize: faceRoot.size * 0.26
         color: themePalette.text
     }
+    Text {
+        visible: faceRoot.face === "digital" && !faceRoot.aiming && faceRoot.size >= 40
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: faceRoot.height * 0.64
+        text: Qt.formatDate(faceRoot.now, "ddd d").toUpperCase()
+        font.pixelSize: Math.max(5, faceRoot.size * 0.11)
+        font.bold: true
+        color: themePalette.placeholderText
+    }
     Shape {
         anchors.fill: parent
         visible: faceRoot.face === "digital" && !faceRoot.pressed
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
             strokeColor: faceRoot.amber
-            strokeWidth: 2
+            strokeWidth: Math.max(2, 1.7 * faceRoot.unit)
             fillColor: "transparent"
             capStyle: ShapePath.RoundCap
             PathAngleArc {
@@ -139,10 +149,19 @@ Item {
         }
     }
 
-    // Wide digital: time, day and date in the capsule.
+    // Wide digital (ct-faces): the time, the day in amber over the date, and
+    // the minutes as an amber bar under them.
+    Rectangle {
+        visible: faceRoot.face === "wide-digital"
+        x: faceRoot.width * 0.14; y: faceRoot.height * 0.76
+        width: faceRoot.width * 0.5; height: Math.max(1, 1.5 * faceRoot.unit); radius: height / 2
+        color: themePalette.mid
+        Rectangle { width: parent.width * faceRoot.now.getMinutes() / 60; height: parent.height; radius: height / 2; color: faceRoot.amber }
+    }
     Row {
         visible: faceRoot.face === "wide-digital"
         anchors.centerIn: parent
+        anchors.verticalCenterOffset: -faceRoot.height * 0.06
         spacing: 6
         Text {
             text: faceRoot.timeText
@@ -150,14 +169,32 @@ Item {
             color: themePalette.text
             anchors.verticalCenter: parent.verticalCenter
         }
-        Text {
-            text: Qt.formatDate(faceRoot.now, "ddd d MMM")
-            font.pixelSize: faceRoot.height * 0.24
-            color: themePalette.placeholderText
+        Column {
             anchors.verticalCenter: parent.verticalCenter
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: Qt.formatDate(faceRoot.now, "ddd").toUpperCase()
+                font.pixelSize: faceRoot.height * 0.2
+                font.bold: true
+                color: faceRoot.amber
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: faceRoot.now.getDate()
+                font.pixelSize: faceRoot.height * 0.22
+                color: themePalette.placeholderText
+            }
         }
     }
 
+    // The hands' amber hub (ct-faces).
+    Rectangle {
+        visible: faceRoot.analog
+        z: 1
+        anchors.centerIn: parent
+        width: 5 * faceRoot.unit; height: width; radius: width / 2
+        color: faceRoot.amber
+    }
     // The aim hand (analog) or aim pointer (digital): amber, always present
     // (rule 4.3). On the digital faces the minute arc folds into it on press.
     Rectangle {

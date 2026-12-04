@@ -8,27 +8,27 @@
     {
       "id": "wifi",
       "label": "Wi-Fi",
-      "icon": "network-wireless"
+      "icon": "tt-wifi"
     },
     {
       "id": "bluetooth",
       "label": "Bluetooth",
-      "icon": "network-bluetooth"
+      "icon": "tt-bluetooth"
     },
     {
       "id": "brightness",
       "label": "Brightness",
-      "icon": "brightness-high"
+      "icon": "tt-sun"
     },
     {
       "id": "volume",
       "label": "Volume",
-      "icon": "audio-volume-high"
+      "icon": "tt-volume"
     },
     {
       "id": "dnd",
       "label": "Do not disturb",
-      "icon": "notifications-disabled"
+      "icon": "tt-dnd"
     },
     {
       "id": "nightlight",
@@ -38,12 +38,12 @@
     {
       "id": "battery",
       "label": "Battery",
-      "icon": "battery-full"
+      "icon": "tt-battery"
     },
     {
       "id": "trayapps",
       "label": "Tray apps",
-      "icon": "view-more-symbolic"
+      "icon": "tt-apps"
     }
   ],
   "layout": [
