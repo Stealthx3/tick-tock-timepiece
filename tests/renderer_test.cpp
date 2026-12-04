@@ -1019,6 +1019,45 @@ private Q_SLOTS:
         m_view->setProperty("size", QStringLiteral("theme"));
     }
 
+    // An unknown live value draws as "…" but is not read aloud: the slice's
+    // accessible description is empty (tick-tock-pie-engine#43), at the
+    // open and while the pie is open (setDescription).
+    void unknownValuesAreNotSpoken()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        if (!pie->property("hubAccessibleDescription").isValid()) {
+            QSKIP("tick-tock-pie-engine before #43: no accessibleDescription");
+        }
+        const auto slice = [&](const QString &id) {
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                if (v.toMap().value(QStringLiteral("id")).toString() == id) {
+                    return v.toMap();
+                }
+            }
+            return QVariantMap();
+        };
+        QObject *network = m_root->property("network").value<QObject *>();
+        m_view->setProperty("network", QVariant::fromValue<QObject *>(nullptr)); // no NetworkManager: Wi-Fi is unknown
+        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        QTest::mouseMove(w, band);
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(slice(QStringLiteral("wifi")).value(QStringLiteral("description")).toString(), QStringLiteral("…"));
+        QCOMPARE(slice(QStringLiteral("wifi")).value(QStringLiteral("accessibleDescription")).toString(), QString());
+        // Known while open: drawn and spoken alike.
+        m_view->setProperty("network", QVariant::fromValue(network));
+        QTRY_COMPARE(slice(QStringLiteral("wifi")).value(QStringLiteral("description")).toString(), QStringLiteral("Home"));
+        QCOMPARE(slice(QStringLiteral("wifi")).value(QStringLiteral("accessibleDescription")).toString(), QStringLiteral("Home"));
+        // Unknown again while open: "…" on screen, nothing spoken.
+        m_view->setProperty("network", QVariant::fromValue<QObject *>(nullptr));
+        QTRY_COMPARE(slice(QStringLiteral("wifi")).value(QStringLiteral("description")).toString(), QStringLiteral("…"));
+        QCOMPARE(slice(QStringLiteral("wifi")).value(QStringLiteral("accessibleDescription")).toString(), QString());
+        QMetaObject::invokeMethod(pie, "dismiss");
+        m_view->setProperty("network", QVariant::fromValue(network));
+    }
+
     void statusPieControls()
     {
         // The live descriptions once made a binding loop (Qt 6.8 warns).
