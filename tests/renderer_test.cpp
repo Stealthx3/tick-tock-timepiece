@@ -298,7 +298,7 @@ private Q_SLOTS:
         }
         QVERIFY2(!icons.contains(QString()), qPrintable(icons.join(u'|')));
         QCOMPARE(icons.at(0), QStringLiteral("tt-wifi"));
-        QCOMPARE(icons.at(7), QStringLiteral("view-more-symbolic"));
+        QCOMPARE(icons.at(7), QStringLiteral("tt-apps"));
         // A fan facing into the screen, apex on the band.
         QCOMPARE(level.value(QStringLiteral("form")).toInt(), 1); // EdgeFan
         QCOMPARE(level.value(QStringLiteral("spanStart")).toDouble(), 270.0);
