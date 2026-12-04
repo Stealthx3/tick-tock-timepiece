@@ -1022,6 +1022,11 @@ private Q_SLOTS:
 
     void saveSettings()
     {
+        // Settings being applied from the file are not written back: a save
+        // between them would overwrite a key written meanwhile.
+        if (m_root->property("applyingSettings").toBool()) {
+            return;
+        }
         TimepieceSettings &s = timepieceSettings();
         s.setPlacement(defaultPlacement());
         s.setFace(face());
@@ -1187,8 +1192,8 @@ int main(int argc, char **argv)
             }
         });
     }
-    // Settings written elsewhere (System Settings) apply live. Read them all
-    // first: setting one saves the others from what The Timepiece shows.
+    // Settings written elsewhere (System Settings) apply live: read them all,
+    // apply them, and save nothing back meanwhile.
     {
         static KConfigWatcher::Ptr watcher = KConfigWatcher::create(timepieceSettings().sharedConfig());
         const bool placementGiven = parser.isSet(placement);
@@ -1206,6 +1211,7 @@ int main(int argc, char **argv)
                              s.load();
                              const QString place = s.placement(), face = s.face(), size = s.size();
                              const QStringList always = s.alwaysShow(), order = s.iconOrder();
+                             timepiece->setProperty("applyingSettings", true);
                              if (!placementGiven) {
                                  controller->setProperty("defaultPlacement", place);
                              }
@@ -1213,6 +1219,7 @@ int main(int argc, char **argv)
                              timepiece->setProperty("alwaysShown", always);
                              timepiece->setProperty("size", size);
                              timepiece->setProperty("iconOrder", order);
+                             timepiece->setProperty("applyingSettings", false);
                          });
     }
     // Decision 35, way 2: Meta, unless KWin's own Meta-drag takes the press
