@@ -12,7 +12,10 @@
 
 #pragma once
 
+#include <KConfigWatcher>
+#include <KSharedConfig>
 #include <QDBusConnection>
+#include <QVariantList>
 #include <QObject>
 #include <QStringList>
 
@@ -236,4 +239,93 @@ private:
     int m_percentage = -1;
     bool m_charging = false;
     bool m_low = false;
+};
+
+/// `notification-hide-delay`: [Notifications] HideDelay in ticktockrc, for
+/// the Tray pie's dial (maintainer decision 2026-12-04). Available while
+/// tick-tock-notifications' schema (notificationssettings.kcfg) is installed;
+/// written with KConfig::Notify and followed live. The dial steps through the
+/// settings list's delays. "until-dismissed" cannot be a number: it shows as
+/// the longest delay (untilDismissed is true), and only the settings page
+/// sets it.
+class HideDelayBinding : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QString bindingId READ bindingId CONSTANT)
+    Q_PROPERTY(double value READ value NOTIFY changed)
+    Q_PROPERTY(double minimum READ minimum CONSTANT)
+    Q_PROPERTY(double maximum READ maximum CONSTANT)
+    Q_PROPERTY(double step READ step CONSTANT)
+    Q_PROPERTY(double page READ page CONSTANT)
+    Q_PROPERTY(QVariantList detents READ detents CONSTANT)
+    Q_PROPERTY(QString unit READ unit CONSTANT)
+    Q_PROPERTY(QString label READ label CONSTANT)
+    Q_PROPERTY(bool available READ available NOTIFY changed)
+    Q_PROPERTY(bool hasToggle READ hasToggle CONSTANT)
+    Q_PROPERTY(bool toggled READ hasToggle CONSTANT)
+    Q_PROPERTY(bool untilDismissed READ untilDismissed NOTIFY changed)
+
+public:
+    explicit HideDelayBinding(QObject *parent = nullptr);
+
+    QString bindingId() const
+    {
+        return QStringLiteral("notification-hide-delay");
+    }
+    double value() const
+    {
+        return m_value;
+    }
+    double minimum() const
+    {
+        return 3;
+    }
+    double maximum() const
+    {
+        return 60;
+    }
+    double step() const
+    {
+        return 1;
+    }
+    double page() const
+    {
+        return 10;
+    }
+    QVariantList detents() const
+    {
+        return {3.0, 5.0, 8.0, 10.0, 15.0, 30.0, 60.0};
+    }
+    QString unit() const
+    {
+        return QStringLiteral("s");
+    }
+    QString label() const
+    {
+        return QStringLiteral("Hide delay");
+    }
+    bool available() const
+    {
+        return m_available;
+    }
+    bool hasToggle() const
+    {
+        return false;
+    }
+    bool untilDismissed() const
+    {
+        return m_untilDismissed;
+    }
+    Q_INVOKABLE void request(double seconds);
+
+Q_SIGNALS:
+    void changed();
+
+private:
+    void read();
+    KSharedConfig::Ptr m_config;
+    KConfigWatcher::Ptr m_watcher;
+    double m_value = 5;
+    bool m_available = false;
+    bool m_untilDismissed = false;
 };

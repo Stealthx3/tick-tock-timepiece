@@ -4,7 +4,9 @@
 #include "statusbindings.h"
 #include "statussources.h"
 
+#include <KConfigGroup>
 #include <QDBusConnection>
+#include <QStandardPaths>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -325,4 +327,43 @@ void PowerStatus::readBattery()
             Q_EMIT changed();
         }
     });
+}
+
+// ---- Notification hide delay --------------------------------------------------
+
+HideDelayBinding::HideDelayBinding(QObject *parent)
+    : QObject(parent)
+    , m_config(KSharedConfig::openConfig(u"ticktockrc"_s))
+{
+    m_watcher = KConfigWatcher::create(m_config);
+    connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &group) {
+        if (group.name() == u"Notifications"_s) {
+            read();
+        }
+    });
+    read();
+}
+
+void HideDelayBinding::read()
+{
+    m_config->reparseConfiguration();
+    // Notifications' schema installed: it owns the key (and its default, 5).
+    m_available = !QStandardPaths::locate(QStandardPaths::GenericDataLocation, u"config.kcfg/notificationssettings.kcfg"_s).isEmpty();
+    const QString text = m_config->group(u"Notifications"_s).readEntry("HideDelay", u"5"_s);
+    m_untilDismissed = text == u"until-dismissed"_s;
+    bool number = false;
+    const double seconds = text.toDouble(&number);
+    m_value = m_untilDismissed ? maximum() : number ? qBound(minimum(), seconds, maximum()) : 5;
+    Q_EMIT changed();
+}
+
+void HideDelayBinding::request(double seconds)
+{
+    if (!m_available) {
+        return;
+    }
+    const int s = qRound(qBound(minimum(), seconds, maximum()));
+    m_config->group(u"Notifications"_s).writeEntry("HideDelay", QString::number(s), KConfig::Notify);
+    m_config->sync();
+    read();
 }
