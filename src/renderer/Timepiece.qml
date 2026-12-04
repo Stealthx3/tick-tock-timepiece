@@ -416,14 +416,46 @@ Item {
     /// choice, its options opening from it (rule 2.27). Always show holds one
     /// flip slice per icon. Configure… opens the tray settings window
     /// (configureRequested). PLACEHOLDERS, dimmed in their slots (rule 2.30):
-    /// Size (no sizes are defined), Order (no reordering is designed) and
-    /// Notifications (tick-tock-notifications).
+    /// Size and Order are the maintainer's decision of 2026-12-04: Size is a
+    /// radio group; Order holds one slice per shown icon, with Move earlier
+    /// and Move later. PLACEHOLDER, dimmed: Notifications
+    /// (tick-tock-notifications).
     function placementLabel(name) {
         const t = name.replace("-", " ")
         return t.charAt(0).toUpperCase() + t.slice(1)
     }
     readonly property var alwaysCandidates: statusItems.map(s => ({ id: s.id, label: s.label }))
         .concat(trayItems.map(t => ({ id: trayKey(t), label: t.title || t.id })))
+    /// The Timepiece's size (maintainer decision 2026-12-04): "theme" (the
+    /// theme's own), "small", "large" or "larger". It scales the clock, the
+    /// bands and the core on top of zoom; the fans keep their own zoom.
+    property string size: "theme"
+    readonly property var sizeFactors: ({ theme: 1, small: 0.85, large: 1.25, larger: 1.5 })
+    readonly property var sizeLabels: ({ theme: "Theme size", small: "Small", large: "Large", larger: "Larger" })
+    readonly property string sizeName: sizeFactors[size] !== undefined ? size : "theme"
+    readonly property real drawScale: zoomScale * sizeFactors[sizeName]
+    /// The order of the band icons (same decision): status ids and tray app
+    /// keys. Listed icons come first, in this order; the others follow in
+    /// their usual order. Empty: today's order.
+    property var iconOrder: []
+    function ordered(list) {
+        const rank = i => { const n = iconOrder.indexOf(i.key); return n < 0 ? iconOrder.length : n }
+        return list.map((i, n) => [i, n]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0])
+    }
+    /// Moves a shown icon one place among the shown ones (-1 earlier, +1
+    /// later). Icons not showing now keep their places in the saved list.
+    function moveIcon(key, by) {
+        const shownKeys = icons.map(i => i.key)
+        const at = shownKeys.indexOf(key)
+        const other = shownKeys[at + by]
+        if (at < 0 || other === undefined) return
+        const all = iconOrder.slice()
+        for (const k of shownKeys) if (all.indexOf(k) < 0) all.push(k)
+        const a = all.indexOf(key), b = all.indexOf(other)
+        all[a] = other
+        all[b] = key
+        iconOrder = all
+    }
     readonly property string trayPieMenu: JSON.stringify({
         format: "org.ticktock.menu", version: 2,
         menu: { id: "tray", label: "Tray", items: [
@@ -431,7 +463,10 @@ Item {
               items: controller.placements().map(p => ({ id: p, label: placementLabel(p),
                   description: p === controller.defaultPlacement ? "Current" : "",
                   action: { type: "timepiece.move", args: { placement: p } } })) },
-            { id: "size", label: "Size", enabled: false, action: { type: "timepiece.size", args: {} } },
+            { id: "size", label: "Size", description: sizeLabels[sizeName],
+              items: Object.keys(sizeFactors).map(k => ({ id: k, label: sizeLabels[k],
+                  description: k === sizeName ? "Current" : "",
+                  action: { type: "timepiece.size", args: { size: k } } })) },
             { id: "face", label: "Clock face", description: controller.faceLabel(face),
               items: controller.faces().map(f => ({ id: f, label: controller.faceLabel(f),
                   description: f === face ? "Current" : "",
@@ -440,7 +475,14 @@ Item {
               items: alwaysCandidates.map(c => ({ id: c.id, label: c.label, control: { type: "flip" },
                   checked: alwaysShown.indexOf(c.id) >= 0,
                   action: { type: "timepiece.always-show", args: { icon: c.id } } })) },
-            { id: "order", label: "Order", enabled: false, action: { type: "timepiece.order", args: {} } },
+            icons.length > 1
+              ? { id: "order", label: "Order",
+                  items: icons.map((c, n) => ({ id: c.key, label: c.label, items: [
+                      { id: "earlier", label: "Move earlier", enabled: n > 0,
+                        action: { type: "timepiece.order", args: { icon: c.key, by: "-1" } } },
+                      { id: "later", label: "Move later", enabled: n < icons.length - 1,
+                        action: { type: "timepiece.order", args: { icon: c.key, by: "1" } } } ] })) }
+              : { id: "order", label: "Order", enabled: false, action: { type: "timepiece.order", args: {} } },
             { id: "notifications", label: "Notifications", enabled: false, action: { type: "timepiece.notifications", args: {} } },
             { id: "configure", label: "Configure…", action: { type: "timepiece.configure", args: {} } }
         ] }
@@ -569,18 +611,18 @@ Item {
     function resetZooms() {
         for (const k of ["clock", "home", "status", "tray", "app"]) RememberedZoom.reset("timepiece/" + k)
     }
-    readonly property real clockSize: 44 * zoomScale
+    readonly property real clockSize: 44 * drawScale
     /// The wide digital face spells out the time, day and date in a capsule
     /// (plate p. 85), so its clock is longer along the edge.
-    readonly property real clockLength: face === "wide-digital" && !vertical ? 104 * zoomScale : clockSize
+    readonly property real clockLength: face === "wide-digital" && !vertical ? 104 * drawScale : clockSize
     /// The outer bands' thickness (plates: 0.56 of the clock).
-    readonly property real pillThickness: 24 * zoomScale
+    readonly property real pillThickness: 24 * drawScale
     /// The core pill's thickness (plates: 0.70 of the clock), raised above the bands.
-    readonly property real coreThickness: 30 * zoomScale
+    readonly property real coreThickness: 30 * drawScale
     /// Each core button's length along the edge (PLACEHOLDER).
-    readonly property real buttonSize: 32 * zoomScale
-    readonly property real iconSize: 28 * zoomScale
-    readonly property real bandPadding: 6 * zoomScale
+    readonly property real buttonSize: 32 * drawScale
+    readonly property real iconSize: 28 * drawScale
+    readonly property real bandPadding: 6 * drawScale
 
     readonly property int slideMs: 600 * motionScale
     readonly property int returnMs: 1280 * motionScale
@@ -613,14 +655,14 @@ Item {
     // each side of the clock when centered (open point).
     // Status glyphs first, then tray apps; one list split across the bands.
     readonly property var visibleStatus: statusItems.filter(s => alwaysShown.indexOf(s.id) >= 0 || statusOff(s.id))
-        .map(s => ({ kind: "status", id: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false,
+        .map(s => ({ kind: "status", id: s.id, key: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false,
                      // Rule 4.12 (artbook 5.13): the microphone is amber while any app records.
                      live: s.id === "microphone" && statusOff(s.id) }))
     readonly property var visibleTray: trayItems.filter(t => trayOnThisScreen(trayKey(t))
             && controller.trayItemShows(t.status, trayVisibilityNow(trayKey(t)), alwaysShown.indexOf(trayKey(t)) >= 0))
-        .map(t => ({ kind: "tray", id: t.id, label: t.title || t.id, glyph: (t.title || t.id || "?").charAt(0),
+        .map(t => ({ kind: "tray", id: t.id, key: trayKey(t), label: t.title || t.id, glyph: (t.title || t.id || "?").charAt(0),
                      icon: t.icon || "", attention: t.status === "NeedsAttention", itemIsMenu: !!t.itemIsMenu }))
-    readonly property var icons: visibleStatus.concat(visibleTray)
+    readonly property var icons: ordered(visibleStatus.concat(visibleTray))
     readonly property bool centered: controller.centeredLayout
     readonly property int splitAt: centered ? Math.ceil(icons.length / 2) : 0
     readonly property var beforeIcons: icons.slice(0, splitAt)
@@ -1005,6 +1047,10 @@ Item {
         }
         if (actionType === "timepiece.move") {
             controller.defaultPlacement = args.placement // rule 4.15: Move
+        } else if (actionType === "timepiece.size") {
+            size = args.size
+        } else if (actionType === "timepiece.order") {
+            moveIcon(args.icon, Number(args.by))
         } else if (actionType === "timepiece.face") {
             face = args.face // rule 4.3
         } else if (actionType === "timepiece.always-show") {
@@ -1146,14 +1192,14 @@ Item {
                     // The clock's ticks along the outer edge, counted from the
                     // clock outwards, a long one every fifth (PLACEHOLDER step).
                     Repeater {
-                        model: Math.max(0, Math.floor((bandPill.width - bandPill.taper) / (6 * root.zoomScale)))
+                        model: Math.max(0, Math.floor((bandPill.width - bandPill.taper) / (6 * root.drawScale)))
                         delegate: Rectangle {
                             required property int index
                             readonly property bool major: index % 5 === 4
                             width: 1
-                            height: (major ? 6 : 3) * root.zoomScale
-                            x: (3 + index * 6) * root.zoomScale
-                            y: body.ticksBelow ? bandPill.height - height - 2 * root.zoomScale : 2 * root.zoomScale
+                            height: (major ? 6 : 3) * root.drawScale
+                            x: (3 + index * 6) * root.drawScale
+                            y: body.ticksBelow ? bandPill.height - height - 2 * root.drawScale : 2 * root.drawScale
                             color: root.withAlpha(themePalette.text, 0.28)
                         }
                     }
@@ -1266,7 +1312,7 @@ Item {
                             Image {
                                 id: image
                                 anchors.centerIn: parent
-                                width: 20 * root.zoomScale; height: width
+                                width: 20 * root.drawScale; height: width
                                 sourceSize: Qt.size(width, height)
                                 // The host provides "image://icon/<name>" (the icon theme).
                                 source: icon.modelData.icon ? "image://icon/" + icon.modelData.icon : ""
@@ -1277,12 +1323,12 @@ Item {
                                 visible: !image.visible
                                 text: icon.modelData.glyph
                                 color: icon.modelData.live ? "#0e1118" : themePalette.windowText
-                                font.pixelSize: Math.round(14 * root.zoomScale)
+                                font.pixelSize: Math.round(14 * root.drawScale)
                             }
                             // A tray app asking for attention: its icon with an amber dot (rule 4.12).
                             Rectangle {
                                 visible: icon.modelData.attention
-                                width: 7 * root.zoomScale; height: width; radius: width / 2
+                                width: 7 * root.drawScale; height: width; radius: width / 2
                                 anchors.right: parent.right; anchors.top: parent.top
                                 anchors.margins: 2
                                 color: root.attentionAmber
@@ -1347,7 +1393,7 @@ Item {
                 Rectangle {
                     // Inside the core pill: about half the clock across (plates).
                     anchors.centerIn: parent
-                    width: root.coreThickness - 6 * root.zoomScale; height: width
+                    width: root.coreThickness - 6 * root.drawScale; height: width
                     radius: width / 2
                     color: "transparent"
                     border.color: root.amber
@@ -1358,7 +1404,7 @@ Item {
                     anchors.centerIn: parent
                     text: coreButton.isRecall ? (root.recallCount > 0 ? root.recallCount : "R") : "O"
                     color: coreButton.isRecall && root.recallCount > 0 ? root.amber : themePalette.windowText
-                    font.pixelSize: Math.round(13 * root.zoomScale)
+                    font.pixelSize: Math.round(13 * root.drawScale)
                     font.bold: coreButton.isRecall && root.recallCount > 0
                 }
                 MouseArea {

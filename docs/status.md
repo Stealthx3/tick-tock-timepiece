@@ -824,6 +824,13 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - renderer `modifierDragMovesAtOnce`: the band takes and gives back the keyboard, and its modifier press opens no pie.
 - **Found in the nested KWin:** a single fake-input jump onto the surface sends only an enter, and Qt Quick updates hover on the next motion. The test arrives in two steps, as a pointer does.
 
+## Tray Size and Order (maintainer decision 2026-12-04): built, in review
+
+- **Size**, `[Timepiece] Size`: `theme` (default), `small` 0.85×, `large` 1.25×, `larger` 1.5×. It scales the clock, bands and core on top of zoom; fans keep their own zoom.
+- **Order**, `[Timepiece] IconOrder` (status ids and tray app keys; empty is the usual order). The Tray pie's Order slice holds one slice per shown icon with Move earlier and Move later.
+- `[Timepiece]` changes written elsewhere (Placement, Face, AlwaysShow, Size, IconOrder) now apply live.
+- Tests: renderer `sizeAndIconOrder`; e2e `show` writes Size and IconOrder with `kwriteconfig6 --notify`.
+
 ## Next
 
 
@@ -852,6 +859,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 - **1, the clock click** (maintainer decision, 2026-12-01): The Timepiece owns the click on the clock (rule 4.2). tick-tock-input's "click or tap the clock" lines stay as documentation.
 - **Corner fans** (former open points 10 and 21; maintainer decisions 7 and 8 and the overnight calls, 2026-12-01): confirmed as built. In a corner placement every fan is a quarter fan, from the clock and from a band alike (rule 4.2), and a fan flips to the side with room only when it would be cut off.
 - **47, the KWin patch** (maintainer decision, 2026-12-01): the maintainer files it from `patches/kwin/`. The workaround (the key surface) stays until it lands.
+- **Tray Size and Order** (maintainer decision, 2026-12-04): accepted as proposed. Built.
 - **40, the tray settings' Per screen and On a schedule** (maintainer decision, 2026-11-30): build both.
   - Per screen: the screens on which the app's icon may show or peek; the default is all.
   - On a schedule: one or more time ranges with weekdays during which the chosen visibility applies. Outside them it falls back to the default.

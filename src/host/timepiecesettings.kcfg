@@ -35,6 +35,16 @@ writes through this class's config.
       <whatsthis>off, faster, fast, standard, slow or slower: the shell settings list's "the Timepiece" effect (moving out of the way, the bead, the sliver, the peek). Empty follows [Animation] AllEffects. Standard is today's look.</whatsthis>
       <default></default>
     </entry>
+    <entry name="Size" type="String">
+      <label>The Timepiece's size</label>
+      <whatsthis>theme (the theme's size), small (0.85 times), large (1.25 times) or larger (1.5 times): the clock, the bands and the core, on top of zoom (maintainer decision 2026-12-04).</whatsthis>
+      <default>theme</default>
+    </entry>
+    <entry name="IconOrder" type="StringList">
+      <label>The order of the band icons</label>
+      <whatsthis>Status glyph ids and tray app keys, first to last. Listed icons come first in this order, the others after them as usual. Empty: the usual order (maintainer decision 2026-12-04).</whatsthis>
+      <default></default>
+    </entry>
     <entry name="MoveModifier" type="String">
       <label>The modifier for a press-drag move</label>
       <whatsthis>meta or alt: held with a press-drag, it moves The Timepiece (decision 35, way 2).</whatsthis>

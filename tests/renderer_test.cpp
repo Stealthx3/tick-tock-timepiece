@@ -986,6 +986,39 @@ private Q_SLOTS:
         m_view->setProperty("bindings", QVariant());
     }
 
+    // Maintainer decision 2026-12-04: Size scales the clock, bands and core
+    // on top of zoom; Order moves a shown icon earlier or later.
+    void sizeAndIconOrder()
+    {
+        const double clock = m_view->property("clockRect").toRectF().width();
+        m_view->setProperty("size", QStringLiteral("large"));
+        QTRY_COMPARE(m_view->property("clockRect").toRectF().width(), clock * 1.25);
+        m_view->setProperty("size", QStringLiteral("nonsense"));
+        QTRY_COMPARE(m_view->property("clockRect").toRectF().width(), clock);
+        m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume"), QStringLiteral("battery")});
+        const auto keys = [this] {
+            QStringList out;
+            for (const QVariant &v : m_view->property("icons").toList()) {
+                out << v.toMap().value(QStringLiteral("key")).toString();
+            }
+            return out;
+        };
+        const QStringList before = keys();
+        QVERIFY(before.size() > 1);
+        const auto move = [this](const QString &key, int by) {
+            QMetaObject::invokeMethod(m_view, "moveIcon", Q_ARG(QVariant, key), Q_ARG(QVariant, by));
+        };
+        move(before.first(), -1); // already first: nothing
+        QCOMPARE(keys(), before);
+        move(before.first(), 1);
+        QCOMPARE(keys().at(0), before.at(1));
+        QCOMPARE(keys().at(1), before.at(0));
+        move(before.first(), -1);
+        QCOMPARE(keys(), before);
+        m_view->setProperty("iconOrder", QStringList{});
+        m_view->setProperty("size", QStringLiteral("theme"));
+    }
+
     void statusPieControls()
     {
         // The live descriptions once made a binding loop (Qt 6.8 warns).
