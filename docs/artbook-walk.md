@@ -32,7 +32,7 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 | Fan bloom and close | 280 / 220 ms | pie engine | engine |
 | Aim hand follows the pointer; hands swing back | 400 ms | 400 ms (handMs) | matches |
 | Dodge: slide to a free placement | 600 ms | 600 ms, InOutCubic | matches |
-| Dodge: turn a corner (only the pills rotate) | 680 ms | slides 600 ms, no rotation | differs |
+| Dodge: turn a corner (only the pills rotate) | 600 ms slide, then 680 ms turn | the same | fixed |
 | Return to the default spot | 1280 ms | 1280 ms | matches |
 | Fold into the bead | 320 ms | 320 ms | matches |
 | Bead drag settles on the edge | 320 ms | 600 ms | differs |
