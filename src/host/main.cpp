@@ -64,6 +64,7 @@
 #include <QtMath>
 
 #include <cmath>
+#include <utility>
 
 #include <KConfig>
 #include <KConfigGroup>
@@ -458,6 +459,7 @@ public:
             Q_EMIT ScreenChanged(screenName());
         });
         connect(m_root, SIGNAL(notificationSettingsRequested()), this, SLOT(openNotificationSettings()));
+        m_shown = shownSettings(); // as loaded: only later changes are saved
         connect(m_root, SIGNAL(trayActivated(QString)), this, SLOT(onTrayActivated(QString)));
         // Keep what people chose (rule 4.15).
         connect(m_root, SIGNAL(faceChanged()), this, SLOT(saveSettings()));
@@ -1020,22 +1022,49 @@ private Q_SLOTS:
         }
     }
 
+    /// Writes only what changed in The Timepiece itself (Move, Clock face,
+    /// Always show, Size, Order). Writing everything it shows put values back
+    /// over ones System Settings had just written and not yet been heard.
     void saveSettings()
     {
-        // Settings being applied from the file are not written back: a save
-        // between them would overwrite a key written meanwhile.
-        if (m_root->property("applyingSettings").toBool()) {
+        const QVariantMap now = shownSettings();
+        const QVariantMap before = std::exchange(m_shown, now);
+        // Settings being applied from the file are not written back.
+        if (m_root->property("applyingSettings").toBool() || now == before) {
             return;
         }
         TimepieceSettings &s = timepieceSettings();
-        s.setPlacement(defaultPlacement());
-        s.setFace(face());
-        s.setAlwaysShow(m_root->property("alwaysShown").toStringList());
-        s.setSize(m_root->property("size").toString());
-        s.setIconOrder(m_root->property("iconOrder").toStringList());
+        s.load();
+        const auto changed = [&](const QString &key) {
+            return now.value(key) != before.value(key);
+        };
+        if (changed(u"placement"_s)) {
+            s.setPlacement(now.value(u"placement"_s).toString());
+        }
+        if (changed(u"face"_s)) {
+            s.setFace(now.value(u"face"_s).toString());
+        }
+        if (changed(u"alwaysShow"_s)) {
+            s.setAlwaysShow(now.value(u"alwaysShow"_s).toStringList());
+        }
+        if (changed(u"size"_s)) {
+            s.setSize(now.value(u"size"_s).toString());
+        }
+        if (changed(u"iconOrder"_s)) {
+            s.setIconOrder(now.value(u"iconOrder"_s).toStringList());
+        }
         if (s.isSaveNeeded()) {
             s.save();
         }
+    }
+
+    QVariantMap shownSettings() const
+    {
+        return {{u"placement"_s, defaultPlacement()},
+                {u"face"_s, face()},
+                {u"alwaysShow"_s, m_root->property("alwaysShown").toStringList()},
+                {u"size"_s, m_root->property("size").toString()},
+                {u"iconOrder"_s, m_root->property("iconOrder").toStringList()}};
     }
 
     void saveTraySettings()
@@ -1104,6 +1133,7 @@ private:
         });
     }
     QString m_lastTrayActivated;
+    QVariantMap m_shown; ///< The settings as last seen in The Timepiece.
     quint64 m_recallGeneration = 0;
 };
 
