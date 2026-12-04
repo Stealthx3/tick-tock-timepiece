@@ -860,6 +860,11 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - `order-live`, `size-back` and `stored-layout` failed now and then on the Dell. Cause: `kwriteconfig6 --notify` can exit before its D-Bus signal is sent (12 of 100 lost, counted with `dbus-monitor`), so The Timepiece never heard of the write. The test now writes, then sends the signal with `gdbus` (100 of 100).
 - Also fixed, found while looking: `saveSettings` wrote everything The Timepiece showed on any controller change, which could put old values back over keys just written elsewhere. It now saves only what changed in The Timepiece.
 
+## The pie's close motion shows (tick-tock-pie-engine#57): checked, test added
+
+- The Timepiece never hides its `PieView` on `closed`: the surface stays mapped and only state (`openPie`, the held flag, the input region) resets at once. So the fold and the selection flash play with no code change.
+- Renderer test `closeMotionStaysOnScreen` (skipped on an engine before #57): after a dismiss the view is `closing` and shown, then `closeFinished` arrives. With themes main, a frame half way through shows the fan folding.
+
 ## Next
 
 

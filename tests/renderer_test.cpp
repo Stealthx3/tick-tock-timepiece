@@ -1162,6 +1162,41 @@ private Q_SLOTS:
         m_view->setProperty("motionScale", 0.0);
     }
 
+    // tick-tock-pie-engine#57, docs/looks.md "Closing": the pie is closed at
+    // once, the look folds it afterwards. The Timepiece keeps its PieView
+    // shown meanwhile, so the fold and the selection's flash can play.
+    void closeMotionStaysOnScreen()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QQuickItem *view = nullptr;
+        const auto find = [&](auto &&self, QQuickItem *item) -> void {
+            if (item->metaObject()->indexOfProperty("closing") >= 0 && item->metaObject()->indexOfProperty("look") >= 0) view = item;
+            for (QQuickItem *child : item->childItems()) self(self, child);
+        };
+        find(find, w->contentItem());
+        if (!view) QSKIP("tick-tock-pie-engine before #57: no PieView.closing");
+        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        QSignalSpy finished(view, SIGNAL(closeFinished(int)));
+        view->setProperty("motionScale", 1.0); // the tests run without motion otherwise
+        QTest::mouseMove(w, band);
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QTest::qWait(400);
+        const QString shots = qEnvironmentVariable("WALK_OUT");
+        if (!shots.isEmpty()) w->grabWindow().save(shots + QStringLiteral("/close-0.png"));
+        QMetaObject::invokeMethod(pie, "dismiss");
+        QVERIFY(!pie->property("open").toBool());
+        QVERIFY(view->property("closing").toBool());
+        QVERIFY(view->isVisible() && view->opacity() > 0);
+        QTest::qWait(110); // half way through the 220 ms fold
+        if (!shots.isEmpty()) w->grabWindow().save(shots + QStringLiteral("/close-1.png"));
+        QTRY_COMPARE(finished.count(), 1);
+        QVERIFY(!view->property("closing").toBool());
+        if (!shots.isEmpty()) w->grabWindow().save(shots + QStringLiteral("/close-2.png"));
+        view->setProperty("motionScale", 0.0);
+    }
+
     void statusPieControls()
     {
         // The live descriptions once made a binding loop (Qt 6.8 warns).
