@@ -464,7 +464,7 @@ Item {
     function statusMenuJson() {
         return JSON.stringify({
             format: "org.ticktock.menu", version: 2,
-            menu: { id: "status", label: "Status",
+            menu: { id: "status", label: "Status", description: Qt.formatDate(now, "dddd d MMMM"),
                     items: arranged("timepiece-status", statusSlices.map(s => statusSlice(s))) }
         })
     }
@@ -535,7 +535,7 @@ Item {
     }
     readonly property string trayPieMenu: JSON.stringify({
         format: "org.ticktock.menu", version: 2,
-        menu: { id: "tray", label: "Tray", items: arranged("timepiece-tray", [
+        menu: { id: "tray", label: "Tray", description: "Settings", items: arranged("timepiece-tray", [
             { id: "move", label: "Move", icon: "tt-moveto", description: placementLabel(controller.defaultPlacement),
               items: controller.placements().map(p => ({ id: p, label: placementLabel(p),
                   description: p === controller.defaultPlacement ? "Current" : "",
@@ -934,12 +934,14 @@ Item {
         // At this zoom; shifted or flipped if it would be cut off (rule 4.2
         // and the maintainer's decision of 2026-11-30).
         const f = controller.fanAt(along(r), fanRadius * fanZoom(kind))
-        // The clock or band takes the hub's place: a dead zone that covers
-        // it, so a click on it opens the fan and leaves it open (rule 4.2).
-        // A tray app's pie keeps a hub that names the app and its status
-        // (rule 4.14).
-        const hubless = !isApp
-        const dead = isApp ? -1
+        // A pie opened from the clock has no hub: the clock takes its place,
+        // with a dead zone that covers it, so a click on it leaves the fan
+        // open (rule 4.2). No rule makes a fan from a band hubless, so it
+        // keeps a hub with its title, as plate ct-status draws it
+        // (maintainer: rules win, else follow the plate); a tray app's hub
+        // names the app and its status (rule 4.14).
+        const hubless = !isApp && fromClock
+        const dead = !hubless ? -1
                    : fromClock ? clockSize / 2 + (clockSize - pillThickness) / 2 + 2
                    : Math.max(pillThickness, (vertical ? r.height : r.width) / 2) + 4
         openPie = kind
