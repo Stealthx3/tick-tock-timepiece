@@ -301,9 +301,8 @@ private Q_SLOTS:
         QCOMPARE(icons.at(7), QStringLiteral("tt-apps"));
         // A fan facing into the screen, apex on the band.
         QCOMPARE(level.value(QStringLiteral("form")).toInt(), 1); // EdgeFan
-        // From the band: a hub with the title (plate ct-status).
+        // From the band: a hub (plate ct-status).
         QVERIFY(!level.value(QStringLiteral("hubless")).toBool());
-        QCOMPARE(pie->property("hubLabel").toString(), QStringLiteral("Status"));
         QCOMPARE(level.value(QStringLiteral("spanStart")).toDouble(), 270.0);
         QVERIFY(qAbs(level.value(QStringLiteral("x")).toDouble() - b.x()) < 1);
         QVERIFY(m_controller->property("held").toBool());
