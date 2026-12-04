@@ -41,6 +41,14 @@ waitprop() { # name value [tenths of a second]
     done
     return 1
 }
+setting() { # group key value|--delete: written as System Settings writes it
+    # Not `kwriteconfig6 --notify`: it can exit before its signal leaves
+    # (about 1 in 8 lost on the Dell), so the signal is sent with gdbus,
+    # which waits until it is out.
+    g="$1"; k="$2"; shift 2
+    kwriteconfig6 --file ticktockrc --group "$g" --key "$k" "$@"
+    gdbus emit --session --object-path /ticktockrc --signal org.kde.kconfig.notify.ConfigChanged "{'$g': [b'$k']}"
+}
 cx() { echo "$1" | awk -F, '{ printf "%d", $1 + $3 / 2 }'; }
 cy() { echo "$1" | awk -F, '{ printf "%d", $2 + $4 / 2 }'; }
 # Do two "x,y,w,h" rectangles overlap?
@@ -105,24 +113,24 @@ show)
     checkmatch controls-speed-from-ticktockrc "* 2" "$(prop ControlsMotionScale)"
     # [Timepiece] Size and IconOrder, written elsewhere, apply live.
     w=$(prop ClockRect | cut -d, -f3)
-    kwriteconfig6 --notify --file ticktockrc --group Timepiece --key Size large
-    kwriteconfig6 --notify --file ticktockrc --group Timepiece --key IconOrder "battery,volume"
+    setting Timepiece Size large
+    setting Timepiece IconOrder "battery,volume"
     sleep 1
     check size-live large "$(prop Size)"
     check size-scales-the-clock $((w * 5 / 4)) "$(prop ClockRect | cut -d, -f3)"
     check order-live "battery|volume" "$(prop IconOrder)"
-    kwriteconfig6 --notify --file ticktockrc --group Timepiece --key Size --delete
-    kwriteconfig6 --notify --file ticktockrc --group Timepiece --key IconOrder --delete
+    setting Timepiece Size --delete
+    setting Timepiece IconOrder --delete
     sleep 1
     check size-back theme "$(prop Size)"
     # [Layouts], as System Settings writes it, applies at the next open.
-    kwriteconfig6 --notify --file ticktockrc --group Layouts --key timepiece-status "item:battery,item:wifi"
+    setting Layouts timepiece-status "item:battery,item:wifi"
     sleep 1
     call OpenFan string:status
     sleep 0.5
     check stored-layout "Battery|Wi-Fi" "$(prop Slices)"
     "$TT_FAKE" key 1 sleep 500
-    kwriteconfig6 --notify --file ticktockrc --group Layouts --key timepiece-status --delete
+    setting Layouts timepiece-status --delete
     sleep 0.5
     # Decision 19: the output it is on, for tick-tock-notifications, and its change signal.
     checkmatch screen-named "?*" "$(prop Screen)"

@@ -855,6 +855,11 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - The dial steps through 3, 5, 8, 10, 15, 30 and 60 s. "Until dismissed" cannot be a dial value: it shows as the description, and only the settings page sets it.
 - Test: renderer `trayNotificationsRing`.
 
+## The intermittent e2e `show` failures: found and fixed, in review
+
+- `order-live`, `size-back` and `stored-layout` failed now and then on the Dell. Cause: `kwriteconfig6 --notify` can exit before its D-Bus signal is sent (12 of 100 lost, counted with `dbus-monitor`), so The Timepiece never heard of the write. The test now writes, then sends the signal with `gdbus` (100 of 100).
+- Also fixed, found while looking: `saveSettings` wrote everything The Timepiece showed on any controller change, which could put old values back over keys just written elsewhere. It now saves only what changed in The Timepiece.
+
 ## Next
 
 
