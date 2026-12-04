@@ -824,7 +824,7 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
   - renderer `modifierDragMovesAtOnce`: the band takes and gives back the keyboard, and its modifier press opens no pie.
 - **Found in the nested KWin:** a single fake-input jump onto the surface sends only an enter, and Qt Quick updates hover on the next motion. The test arrives in two steps, as a pointer does.
 
-## Unknown values not read aloud (AT-SPI survey): built, waiting on tick-tock-pie-engine#43
+## Unknown values not read aloud (AT-SPI survey): built, in review
 
 - **Found** by the integration session's AT-SPI survey: the status fan draws "…" for a value not known yet ("Battery, …"), and a screen reader said "ellipsis".
 - **Now:** an unknown value is sent with an empty `accessibleDescription` (an optional menu item field from tick-tock-pie-engine#43; themes' ThemedLook follows), so "…" stays as drawn text only.
