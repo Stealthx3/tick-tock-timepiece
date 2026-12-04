@@ -6,7 +6,7 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 
 | Plate | Verdict | Notes |
 |---|---|---|
-| ct-states | differs | Idle, hover rim, press face and the hidden hour hand match. Amber hub dot added. Missing: the hover tooltip "Home pie · Meta opens it at the pointer". The clock’s drop shadow is not drawn. |
+| ct-states | differs | Idle, hover rim, press face and the hidden hour hand match. Amber hub dot added. The hover tooltip is added. The clock’s drop shadow is not drawn. |
 | ct-faces | fixed | Amber hub dot; detailed date moved clear of the 6; digital gained "SAT 28" and a thicker minute arc; wide digital: amber day over the date and the minute bar. Tick weights and numeral sizes stay placeholders. |
 | ct-anatomy | fixed / differs | Band and core now draw the artbook’s icons (tt-<key>, themes#60); the recall count is a badge. Battery, VPN, brightness, offline and microphone use themes’ next icon set; night light and Bluetooth off have no artbook glyph (themes open points). Plate’s core is flatter on its band side; ours is a rounded pill. |
 | ct-desk | matches | Centered split, clock in the middle. |
@@ -16,7 +16,7 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 | ct-config | differs: needs decision | Same hub question ("Tray / Settings"). Slice icons added. Plate shows five slices; we have seven (Move, Size, Notifications and Configure… are later decisions). The dashed placement outlines show while dragging, not with the pie open. |
 | ct-trayapps | differs | The app pie’s hub (app name and status) sits under the clock and core, so it cannot be read; the plate raises the fan above The Timepiece. Follow-up in this project. |
 | ct-dodge | matches | Slides along the edge to the free corner. |
-| ct-bead | differs | Faint clock bead and drag match; hovering does not bloom the full Timepiece out of the bead (a click does). |
+| ct-bead | differs | Faint clock bead and drag match; hovering does not bloom the full Timepiece out of the bead: rule 4.18 says it stays faint until hovered and a click opens it, so the rule wins over the plate. |
 | ct-sliver | matches | Thin line on its edge with amber marks. |
 | ct-behind | matches | Unmapped behind fullscreen (tested by e2e behind). |
 | ct-phone, ct-tray-phone | not in release 1 | Phone form factor. |
@@ -35,9 +35,9 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 | Dodge: turn a corner (only the pills rotate) | 680 ms | slides 600 ms, no rotation | differs |
 | Return to the default spot | 1280 ms | 1280 ms | matches |
 | Fold into the bead | 320 ms | 320 ms | matches |
-| Bead drag settles on the edge | 320 ms | 600 ms | differs |
+| Bead drag settles on the edge | 320 ms | 320 ms | fixed |
 | Open the bead | 600 ms | 600 ms | matches |
-| Fold back into the bead after the wait | 760 ms | 320 ms | differs |
+| Fold back into the bead after the wait | 760 ms | 760 ms | fixed |
 | Sliver fold | 400 ms | 400 ms | matches |
 | Drag glide into a placement | 280 ms (artbook 5.13) | 280 ms | matches |
 | Tray peek fade | 280 ms (artbook 5.13) | 280 ms | matches |
@@ -48,4 +48,4 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 
 - **Themes:** night light and Bluetooth-off glyphs (not in the artbook; themes open points); label clipping in narrow slices (themes open point 21).
 - **Decision:** do the status and Tray fans have a hub with a title (plates ct-status, ct-config), or stay hubless with the name plate?
-- **This project, next:** the tray app pie's hub hidden under The Timepiece; bead drag settle and re-bead timings; the hover tooltip; hover bloom out of the bead.
+- **This project, next:** the tray app pie's hub hidden under The Timepiece; the dodge's corner rotation.
