@@ -464,7 +464,7 @@ Item {
     function statusMenuJson() {
         return JSON.stringify({
             format: "org.ticktock.menu", version: 2,
-            menu: { id: "status", label: "Status",
+            menu: { id: "status", label: "Status", description: Qt.formatDate(now, "dddd d MMMM"),
                     items: arranged("timepiece-status", statusSlices.map(s => statusSlice(s))) }
         })
     }
@@ -535,7 +535,7 @@ Item {
     }
     readonly property string trayPieMenu: JSON.stringify({
         format: "org.ticktock.menu", version: 2,
-        menu: { id: "tray", label: "Tray", items: arranged("timepiece-tray", [
+        menu: { id: "tray", label: "Tray", description: "Settings", items: arranged("timepiece-tray", [
             { id: "move", label: "Move", icon: "tt-moveto", description: placementLabel(controller.defaultPlacement),
               items: controller.placements().map(p => ({ id: p, label: placementLabel(p),
                   description: p === controller.defaultPlacement ? "Current" : "",
@@ -881,8 +881,64 @@ Item {
                                 && trayVisibilityNow(trayKey(t)) !== "never" && trayOnThisScreen(trayKey(t)))
             .map(t => ({ id: t.id, icon: t.icon || "", glyph: (t.title || t.id || "?").charAt(0), rect: usualIconRect(t.id) }))
 
+    // ---- Turning a corner (motion study "dodge") -------------------------
+    // Dodging or returning between a horizontal and a vertical placement,
+    // The Timepiece first slides to the clock's new spot still lying along
+    // its old edge, then only the pills turn 90° about the clock (680 ms,
+    // shown), the clock and icons staying upright. While it does, the new
+    // layout is placed at once and `body` carries the motion.
+    readonly property int turnMs: 680 * motionScale
+    property real turnAngle: 0
+    property real turnShiftX: 0
+    property real turnShiftY: 0
+    property bool wasVertical: controller.vertical
+    property point clockWas
+    property string presenceWas: ""
+    readonly property bool turning: turn.running
+    readonly property bool cornerChange: controller.vertical !== wasVertical
+    function noteSpot() {
+        wasVertical = controller.vertical
+        presenceWas = controller.presence
+        clockWas = Qt.point(controller.clock.x, controller.clock.y)
+    }
+    function maybeTurn() {
+        const corner = cornerChange && presence === "placed" && presenceWas === "placed"
+                       && dragging === "" && !gliding && motionScale > 0
+        if (corner) {
+            const c = controller.clock
+            const fp = controller.footprint
+            // From the new clock: toward the screen's middle along the old
+            // edge, and where the pills lie now.
+            const was = wasVertical ? Math.atan2(c.y < height / 2 ? 1 : -1, 0) : Math.atan2(0, c.x < width / 2 ? 1 : -1)
+            const dx = fp.x + fp.width / 2 - c.x, dy = fp.y + fp.height / 2 - c.y
+            let angle = Math.hypot(dx, dy) < 1 ? 90 : (was - Math.atan2(dy, dx)) * 180 / Math.PI
+            angle = ((angle + 540) % 360) - 180
+            turn.stop()
+            turnFrom = angle
+            turnAngle = angle
+            turnShiftX = clockWas.x - c.x
+            turnShiftY = clockWas.y - c.y
+            turn.start()
+        }
+        Qt.callLater(noteSpot)
+    }
+    property real turnFrom: 0
+    Connections {
+        target: root.controller
+        function onChanged() { root.maybeTurn() }
+    }
+    Component.onCompleted: Qt.callLater(noteSpot)
+    SequentialAnimation {
+        id: turn
+        ParallelAnimation {
+            NumberAnimation { target: root; property: "turnShiftX"; to: 0; duration: root.slideMs; easing.type: Easing.InOutCubic }
+            NumberAnimation { target: root; property: "turnShiftY"; to: 0; duration: root.slideMs; easing.type: Easing.InOutCubic }
+        }
+        NumberAnimation { target: root; property: "turnAngle"; to: 0; duration: root.turnMs; easing.type: Easing.InOutCubic }
+    }
+
     // Move durations: back home is slower than a dodge (motion studies).
-    readonly property int moveMs: zoomSettling ? 0 : beadSettling ? beadMs : gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
+    readonly property int moveMs: zoomSettling || turning || cornerChange ? 0 : beadSettling ? beadMs : gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
     /// A zoom applies at once, not as a slide: zoom changes only size (rule
     /// 1.15), and a moving input region under the pointer loses the
     /// pointer's leave on Wayland, which would keep the clock's keyboard.
@@ -946,12 +1002,14 @@ Item {
         // At this zoom; shifted or flipped if it would be cut off (rule 4.2
         // and the maintainer's decision of 2026-11-30).
         const f = controller.fanAt(along(r), fanRadius * fanZoom(kind))
-        // The clock or band takes the hub's place: a dead zone that covers
-        // it, so a click on it opens the fan and leaves it open (rule 4.2).
-        // A tray app's pie keeps a hub that names the app and its status
-        // (rule 4.14).
-        const hubless = !isApp
-        const dead = isApp ? -1
+        // A pie opened from the clock has no hub: the clock takes its place,
+        // with a dead zone that covers it, so a click on it leaves the fan
+        // open (rule 4.2). No rule makes a fan from a band hubless, so it
+        // keeps a hub with its title, as plate ct-status draws it
+        // (maintainer: rules win, else follow the plate); a tray app's hub
+        // names the app and its status (rule 4.14).
+        const hubless = !isApp && fromClock
+        const dead = !hubless ? -1
                    : fromClock ? clockSize / 2 + (clockSize - pillThickness) / 2 + 2
                    : Math.max(pillThickness, (vertical ? r.height : r.width) / 2) + 4
         openPie = kind
@@ -1207,7 +1265,10 @@ Item {
         id: body
         anchors.fill: parent
         z: 1
-        transform: Translate { x: root.dragShiftX; y: root.dragShiftY }
+        transform: [
+            Rotation { origin.x: root.controller.clock.x; origin.y: root.controller.clock.y; angle: root.turnAngle },
+            Translate { x: root.turnShiftX + root.dragShiftX; y: root.turnShiftY + root.dragShiftY }
+        ]
         opacity: root.presence === "behind" ? 0 : 1
 
         // The pills (rules 4.6, 4.7; plates pp. 87, 92, 103): two outer bands,
@@ -1392,6 +1453,7 @@ Item {
                             id: icon
                             required property var modelData
                             objectName: "icon-" + modelData.id
+                            rotation: -root.turnAngle // upright while the pills turn
                             width: root.iconSize; height: root.iconSize
                             // In use (the microphone, rule 4.12): an amber disc
                             // under a dark glyph (plate p. 103).
@@ -1495,6 +1557,7 @@ Item {
                 readonly property bool isRecall: modelData === "recall"
                 readonly property rect r: root.segmentRect(modelData, root.buttonSize)
                 objectName: "core-" + modelData
+                rotation: -root.turnAngle
                 z: 0.4 // on the core pill
                 x: r.x; y: r.y; width: root.buttonSize; height: root.buttonSize
                 // PLACEHOLDER dimming of an overview button with no overview.
@@ -1589,6 +1652,7 @@ Item {
 
             ClockFace {
                 anchors.fill: parent
+                rotation: -root.turnAngle // upright while the pills turn
                 face: root.folded ? "minimal" : root.face
                 now: root.now
                 aiming: clock.aiming

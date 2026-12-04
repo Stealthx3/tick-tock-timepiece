@@ -301,6 +301,8 @@ private Q_SLOTS:
         QCOMPARE(icons.at(7), QStringLiteral("tt-apps"));
         // A fan facing into the screen, apex on the band.
         QCOMPARE(level.value(QStringLiteral("form")).toInt(), 1); // EdgeFan
+        // From the band: a hub (plate ct-status).
+        QVERIFY(!level.value(QStringLiteral("hubless")).toBool());
         QCOMPARE(level.value(QStringLiteral("spanStart")).toDouble(), 270.0);
         QVERIFY(qAbs(level.value(QStringLiteral("x")).toDouble() - b.x()) < 1);
         QVERIFY(m_controller->property("held").toBool());
@@ -1132,6 +1134,31 @@ private Q_SLOTS:
         m_view->setProperty("beadSettling", true);
         QCOMPARE(m_view->property("moveMs").toInt(), 320);
         m_view->setProperty("beadSettling", false);
+        m_view->setProperty("motionScale", 0.0);
+    }
+
+    // Motion study "dodge": between a horizontal and a vertical placement the
+    // clock slides there first, then only the pills turn about it.
+    void turnsACorner()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        m_view->setProperty("motionScale", 0.25);
+        QTest::qWait(50);
+        const auto angle = [this] { return m_view->property("turnAngle").toDouble(); };
+        m_controller->setProperty("defaultPlacement", QStringLiteral("left-bottom"));
+        QVERIFY(m_view->property("turning").toBool());
+        QCOMPARE(qAbs(angle()), 90.0); // still lying along the bottom edge
+        QCOMPARE(m_view->property("moveMs").toInt(), 0);
+        QTRY_VERIFY(!m_view->property("turning").toBool());
+        QCOMPARE(angle(), 0.0);
+        // Along one edge: a slide, no turn.
+        m_controller->setProperty("defaultPlacement", QStringLiteral("left-top"));
+        QVERIFY(!m_view->property("turning").toBool());
+        QTest::qWait(50);
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+        QVERIFY(m_view->property("turning").toBool());
+        QTRY_VERIFY(!m_view->property("turning").toBool());
         m_view->setProperty("motionScale", 0.0);
     }
 
