@@ -1090,6 +1090,27 @@ private Q_SLOTS:
         m_view->setProperty("layouts", QVariantMap{});
     }
 
+    // The Tray pie's Notifications ring (maintainer decision 2026-12-04):
+    // without bindings the switch and the dial are dimmed; Notification
+    // settings… asks the host to open the page.
+    void trayNotificationsRing()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QSignalSpy settings(m_view, SIGNAL(notificationSettingsRequested()));
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mouseClick(w, Qt::RightButton, {}, clock);
+        QPoint p = slicePoint(pie, QStringLiteral("Notifications"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Do not disturb|Hide delay|Notification settings…"));
+        p = slicePoint(pie, QStringLiteral("Notification settings…"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(settings.count(), 1);
+    }
+
     void statusPieControls()
     {
         // The live descriptions once made a binding loop (Qt 6.8 warns).

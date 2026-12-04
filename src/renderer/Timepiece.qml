@@ -117,6 +117,8 @@ Item {
     /// Configure… was chosen in the Tray pie: the host opens the tray
     /// settings window (rule 4.15).
     signal configureRequested()
+    /// "Notification settings…": the host opens System Settings there.
+    signal notificationSettingsRequested()
 
     /// The status pie's live values (rule 4.13), from the host: bindings with
     /// tick-tock-controls' interface (docs/bindings.md there), read by
@@ -457,10 +459,29 @@ Item {
     /// choice, its options opening from it (rule 2.27). Always show holds one
     /// flip slice per icon. Configure… opens the tray settings window
     /// (configureRequested). PLACEHOLDERS, dimmed in their slots (rule 2.30):
-    /// Size and Order are the maintainer's decision of 2026-12-04: Size is a
+    /// Size, Order and Notifications are the maintainer's decisions of
+    /// 2026-12-04: Size is a
     /// radio group; Order holds one slice per shown icon, with Move earlier
-    /// and Move later. PLACEHOLDER, dimmed: Notifications
-    /// (tick-tock-notifications).
+    /// and Move later; Notifications is below (notificationItems).
+    /// The Tray pie's Notifications ring (maintainer decision 2026-12-04):
+    /// Do not disturb (a flip over org.ticktock.Notifications), the hide
+    /// delay (a dial on [Notifications] HideDelay) and the settings page.
+    /// Without their bindings the first two are dimmed in their slots.
+    function notificationItems() {
+        const dnd = bindingFor("do-not-disturb")
+        const delay = bindingFor("notification-hide-delay")
+        return [
+            dnd ? { id: "dnd", label: "Do not disturb", control: { type: "flip", binding: "do-not-disturb" },
+                    checked: dnd.available && dnd.value >= dnd.maximum, enabled: dnd.available,
+                    action: { type: "status.flip", args: { status: "dnd" } } }
+                : { id: "dnd", label: "Do not disturb", enabled: false, action: { type: "status.none", args: {} } },
+            delay ? { id: "delay", label: "Hide delay", control: { type: "dial", binding: "notification-hide-delay" },
+                      description: delay.untilDismissed ? "Until dismissed" : delay.value + " s", enabled: delay.available }
+                  : { id: "delay", label: "Hide delay", enabled: false, action: { type: "status.none", args: {} } },
+            { id: "settings", label: "Notification settings…",
+              action: { type: "timepiece.notification-settings", args: {} } }
+        ]
+    }
     function placementLabel(name) {
         const t = name.replace("-", " ")
         return t.charAt(0).toUpperCase() + t.slice(1)
@@ -524,7 +545,7 @@ Item {
                       { id: "later", label: "Move later", enabled: n < icons.length - 1,
                         action: { type: "timepiece.order", args: { icon: c.key, by: "1" } } } ] })) }
               : { id: "order", label: "Order", enabled: false, action: { type: "timepiece.order", args: {} } },
-            { id: "notifications", label: "Notifications", enabled: false, action: { type: "timepiece.notifications", args: {} } },
+            { id: "notifications", label: "Notifications", items: notificationItems() },
             { id: "configure", label: "Configure…", action: { type: "timepiece.configure", args: {} } }
         ]) }
     })
@@ -1098,6 +1119,8 @@ Item {
             const on = checked === undefined ? alwaysShown.indexOf(args.icon) < 0 : checked
             const rest = alwaysShown.filter(x => x !== args.icon)
             alwaysShown = on ? rest.concat([args.icon]) : rest
+        } else if (actionType === "timepiece.notification-settings") {
+            notificationSettingsRequested()
         } else if (actionType === "timepiece.configure") {
             configureRequested() // rule 4.15: Configure…
         } else if (actionType === "wifi.connect" && network) {

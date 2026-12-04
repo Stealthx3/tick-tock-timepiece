@@ -43,6 +43,7 @@
 #include <QDBusServiceWatcher>
 #include <QFile>
 #include <QHash>
+#include <QProcess>
 #include <QStandardPaths>
 #include <QGuiApplication>
 #include <QIcon>
@@ -456,6 +457,7 @@ public:
         connect(m_window, &QWindow::screenChanged, this, [this] {
             Q_EMIT ScreenChanged(screenName());
         });
+        connect(m_root, SIGNAL(notificationSettingsRequested()), this, SLOT(openNotificationSettings()));
         connect(m_root, SIGNAL(trayActivated(QString)), this, SLOT(onTrayActivated(QString)));
         // Keep what people chose (rule 4.15).
         connect(m_root, SIGNAL(faceChanged()), this, SLOT(saveSettings()));
@@ -1008,6 +1010,16 @@ private Q_SLOTS:
         m_lastTrayActivated = id;
     }
 
+    /// System Settings at Tick-Tock's Notifications page, else the page
+    /// alone in kcmshell6.
+    void openNotificationSettings()
+    {
+        const QString page = u"kcm_ticktock_notifications"_s;
+        if (!QProcess::startDetached(u"systemsettings"_s, {page}) && !QProcess::startDetached(u"kcmshell6"_s, {page})) {
+            qCWarning(lcTimepiece) << "cannot open the notification settings: no systemsettings or kcmshell6";
+        }
+    }
+
     void saveSettings()
     {
         TimepieceSettings &s = timepieceSettings();
@@ -1295,7 +1307,7 @@ int main(int argc, char **argv)
                                    << component.errorString().trimmed();
         }
     }
-    bindings << new DoNotDisturbBinding(&app) << new NightLightSwitch(&app);
+    bindings << new DoNotDisturbBinding(&app) << new NightLightSwitch(&app) << new HideDelayBinding(&app);
     PowerStatus power;
     timepiece->setProperty("power", QVariant::fromValue<QObject *>(&power));
     NetworkStatus network;

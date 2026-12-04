@@ -848,6 +848,13 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - The home fan is tick-tock-home's pie (`home`); the Timepiece's placeholder home menu has no descriptor.
 - Test: renderer `storedPieLayouts`.
 
+## The Tray pie's Notifications ring (maintainer decision 2026-12-04): built, in review
+
+- **Ring:** Do not disturb (flip, over `org.ticktock.Notifications`), Hide delay (a dial on `[Notifications] HideDelay`, written with Notify) and "Notification settings…" (`systemsettings kcm_ticktock_notifications`, else `kcmshell6`).
+- The hide delay binding is available while `notificationssettings.kcfg` is installed. themes' `SettingBinding` does not take String keys, so the host has its own.
+- The dial steps through 3, 5, 8, 10, 15, 30 and 60 s. "Until dismissed" cannot be a dial value: it shows as the description, and only the settings page sets it.
+- Test: renderer `trayNotificationsRing`.
+
 ## Next
 
 
@@ -876,6 +883,7 @@ Decisions on former open points (numbers kept), cited "maintainer decision, 2026
 - **1, the clock click** (maintainer decision, 2026-12-01): The Timepiece owns the click on the clock (rule 4.2). tick-tock-input's "click or tap the clock" lines stay as documentation.
 - **Corner fans** (former open points 10 and 21; maintainer decisions 7 and 8 and the overnight calls, 2026-12-01): confirmed as built. In a corner placement every fan is a quarter fan, from the clock and from a band alike (rule 4.2), and a fan flips to the side with room only when it would be cut off.
 - **47, the KWin patch** (maintainer decision, 2026-12-01): the maintainer files it from `patches/kwin/`. The workaround (the key surface) stays until it lands.
+- **The Tray pie's Notifications slice** (maintainer decision, 2026-12-04): a ring with Do not disturb, the hide delay and Notification settings…. Built.
 - **Tray Size and Order** (maintainer decision, 2026-12-04): accepted as proposed. Built.
 - **40, the tray settings' Per screen and On a schedule** (maintainer decision, 2026-11-30): build both.
   - Per screen: the screens on which the app's icon may show or peek; the default is all.
