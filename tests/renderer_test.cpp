@@ -1019,6 +1019,38 @@ private Q_SLOTS:
         m_view->setProperty("size", QStringLiteral("theme"));
     }
 
+    // [Layouts] (tick-tock-themes' docs/pie-layouts.md): the status and Tray
+    // fans take the stored order and gaps, or the default.
+    void storedPieLayouts()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        const auto trayLabels = [&] {
+            QTest::mouseClick(w, Qt::RightButton, {}, clock);
+            const QString out = labels(pie).join(u'|');
+            QMetaObject::invokeMethod(pie, "dismiss");
+            return out;
+        };
+        const QString standard = trayLabels();
+        const auto lay = [this](const QStringList &entries) {
+            m_view->setProperty("layouts", QVariantMap{{QStringLiteral("timepiece-tray"), entries}});
+        };
+        lay({QStringLiteral("item:configure"), QStringLiteral("empty"), QStringLiteral("item:face"), QStringLiteral("item:nope")});
+        QCOMPARE(trayLabels(), QStringLiteral("Configure…| |Clock face"));
+        lay({QStringLiteral("item:face")}); // lacks the fixed Configure…
+        QCOMPARE(trayLabels(), standard);
+        lay({QStringLiteral("empty")});
+        QCOMPARE(trayLabels(), standard);
+        m_view->setProperty("layouts", QVariantMap{{QStringLiteral("timepiece-status"), QStringList{QStringLiteral("item:battery"), QStringLiteral("item:wifi")}}});
+        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Battery|Wi-Fi"));
+        QMetaObject::invokeMethod(pie, "dismiss");
+        m_view->setProperty("layouts", QVariantMap{});
+    }
+
     void statusPieControls()
     {
         // The live descriptions once made a binding loop (Qt 6.8 warns).

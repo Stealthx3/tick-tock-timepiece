@@ -1,0 +1,54 @@
+{
+  "format": "org.ticktock.pie-descriptor",
+  "version": 1,
+  "id": "timepiece-tray",
+  "name": "Tray",
+  "maxSlices": 8,
+  "items": [
+    {
+      "id": "move",
+      "label": "Move",
+      "icon": "transform-move"
+    },
+    {
+      "id": "size",
+      "label": "Size",
+      "icon": "transform-scale"
+    },
+    {
+      "id": "face",
+      "label": "Clock face",
+      "icon": "clock"
+    },
+    {
+      "id": "always",
+      "label": "Always show",
+      "icon": "view-visible"
+    },
+    {
+      "id": "order",
+      "label": "Order",
+      "icon": "view-sort"
+    },
+    {
+      "id": "notifications",
+      "label": "Notifications",
+      "icon": "notifications"
+    },
+    {
+      "id": "configure",
+      "label": "Configure…",
+      "icon": "configure",
+      "fixed": true
+    }
+  ],
+  "layout": [
+    "item:move",
+    "item:size",
+    "item:face",
+    "item:always",
+    "item:order",
+    "item:notifications",
+    "item:configure"
+  ]
+}

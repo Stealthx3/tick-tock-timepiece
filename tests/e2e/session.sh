@@ -115,6 +115,15 @@ show)
     kwriteconfig6 --notify --file ticktockrc --group Timepiece --key IconOrder --delete
     sleep 1
     check size-back theme "$(prop Size)"
+    # [Layouts], as System Settings writes it, applies at the next open.
+    kwriteconfig6 --notify --file ticktockrc --group Layouts --key timepiece-status "item:battery,item:wifi"
+    sleep 1
+    call OpenFan string:status
+    sleep 0.5
+    check stored-layout "Battery|Wi-Fi" "$(prop Slices)"
+    "$TT_FAKE" key 1 sleep 500
+    kwriteconfig6 --notify --file ticktockrc --group Layouts --key timepiece-status --delete
+    sleep 0.5
     # Decision 19: the output it is on, for tick-tock-notifications, and its change signal.
     checkmatch screen-named "?*" "$(prop Screen)"
     info "screen=$(prop Screen)"

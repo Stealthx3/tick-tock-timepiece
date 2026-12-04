@@ -142,6 +142,20 @@ TimepieceSettings &timepieceSettings()
     return settings;
 }
 
+/// The stored arrangements of The Timepiece's static pies: [Layouts] in
+/// ticktockrc, written only by System Settings.
+QVariantMap pieLayouts()
+{
+    const KConfigGroup group(timepieceSettings().sharedConfig(), u"Layouts"_s);
+    QVariantMap out;
+    for (const QString &id : {u"timepiece-status"_s, u"timepiece-tray"_s}) {
+        if (group.hasKey(id)) {
+            out.insert(id, group.readEntry(id, QStringList()));
+        }
+    }
+    return out;
+}
+
 /// A speed name's scale for the durations (tick-tock-themes' ticktockrc
 /// conventions): off 0, faster 0.5, fast 0.75, standard 1, slow 1.5, slower
 /// 2; anything else is standard.
@@ -1114,6 +1128,7 @@ int main(int argc, char **argv)
         timepiece->setProperty("alwaysShown", s.alwaysShow());
         timepiece->setProperty("size", s.size());
         timepiece->setProperty("iconOrder", s.iconOrder());
+        timepiece->setProperty("layouts", pieLayouts());
         QVariantMap visibility, fullScreen, screens, schedule;
         const KConfigGroup tray = traySettings();
         for (const QString &key : tray.groupList()) {
@@ -1167,6 +1182,11 @@ int main(int argc, char **argv)
         const bool placementGiven = parser.isSet(placement);
         QObject::connect(watcher.data(), &KConfigWatcher::configChanged, timepiece,
                          [timepiece, controller, placementGiven](const KConfigGroup &group) {
+                             if (group.name() == u"Layouts"_s) {
+                                 timepieceSettings().load(); // reads the file again
+                                 timepiece->setProperty("layouts", pieLayouts());
+                                 return;
+                             }
                              if (group.name() != u"Timepiece"_s || group.parent().name() != u"<default>"_s) {
                                  return;
                              }

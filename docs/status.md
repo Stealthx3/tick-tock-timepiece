@@ -831,6 +831,13 @@ A right-click on a tray app's icon used to read its menu synchronously (AboutToS
 - `[Timepiece]` changes written elsewhere (Placement, Face, AlwaysShow, Size, IconOrder) now apply live.
 - Tests: renderer `sizeAndIconOrder`; e2e `show` writes Size and IconOrder with `kwriteconfig6 --notify`.
 
+## Editable static pies (maintainer decision 2026-12-04): built, in review
+
+- The status fan (`timepiece-status`) and the Tray fan (`timepiece-tray`) follow tick-tock-themes' `docs/pie-layouts.md` (themes#51): descriptors installed to `share/tick-tock/pies/`, layouts read from `ticktockrc` `[Layouts]` and followed live (applied at the next open).
+- Slot i is the i-th from the fan's start. Fixed: Tray's Configure…. A gap is an empty, disabled slot (PLACEHOLDER).
+- The home fan is tick-tock-home's pie (`home`); the Timepiece's placeholder home menu has no descriptor.
+- Test: renderer `storedPieLayouts`.
+
 ## Next
 
 

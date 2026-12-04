@@ -404,10 +404,40 @@ Item {
         return pie.aimedIndex < slices.length ? slices[pie.aimedIndex].id : ""
     }
 
+    /// The person's arrangement of the static pies, from System Settings
+    /// ([Layouts] in ticktockrc, tick-tock-themes' docs/pie-layouts.md): a
+    /// list of "item:<id>" and "empty" per pie id, slot i the i-th from the
+    /// fan's start. No key: the default.
+    property var layouts: ({})
+    /// Slices a layout must keep, per pie (the descriptors' "fixed").
+    readonly property var fixedSlices: ({ "timepiece-tray": ["configure"] })
+    /// `items` in the pie's stored layout. A gap is an empty, disabled slot
+    /// (PLACEHOLDER: the engine has no true gap). Unknown entries are
+    /// ignored; a layout with no slice or lacking a fixed one is not used.
+    function arranged(pieId, items) {
+        const stored = layouts[pieId]
+        if (!stored || !stored.length) return items
+        const out = []
+        const used = []
+        for (const entry of stored) {
+            if (entry === "empty") {
+                out.push({ id: "empty-" + out.length, label: " ", enabled: false, action: { type: "timepiece.empty", args: {} } })
+                continue
+            }
+            const item = items.find(x => "item:" + x.id === entry)
+            if (item && used.indexOf(item.id) < 0) {
+                out.push(item)
+                used.push(item.id)
+            }
+        }
+        if (!used.length || (fixedSlices[pieId] || []).some(id => used.indexOf(id) < 0)) return items
+        return out.slice(0, 8)
+    }
     function statusMenuJson() {
         return JSON.stringify({
             format: "org.ticktock.menu", version: 2,
-            menu: { id: "status", label: "Status", items: statusSlices.map(s => statusSlice(s)) }
+            menu: { id: "status", label: "Status",
+                    items: arranged("timepiece-status", statusSlices.map(s => statusSlice(s))) }
         })
     }
 
@@ -458,7 +488,7 @@ Item {
     }
     readonly property string trayPieMenu: JSON.stringify({
         format: "org.ticktock.menu", version: 2,
-        menu: { id: "tray", label: "Tray", items: [
+        menu: { id: "tray", label: "Tray", items: arranged("timepiece-tray", [
             { id: "move", label: "Move", description: placementLabel(controller.defaultPlacement),
               items: controller.placements().map(p => ({ id: p, label: placementLabel(p),
                   description: p === controller.defaultPlacement ? "Current" : "",
@@ -485,7 +515,7 @@ Item {
               : { id: "order", label: "Order", enabled: false, action: { type: "timepiece.order", args: {} } },
             { id: "notifications", label: "Notifications", enabled: false, action: { type: "timepiece.notifications", args: {} } },
             { id: "configure", label: "Configure…", action: { type: "timepiece.configure", args: {} } }
-        ] }
+        ]) }
     })
 
     /// Which of its pies is open: "", "home", "status", "tray" (the Tray
