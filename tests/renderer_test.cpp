@@ -759,6 +759,23 @@ private Q_SLOTS:
         QTRY_COMPARE(band->opacity(), 1.0);
     }
 
+    // Going behind a fullscreen app fades; gone (the host unmaps) only then.
+    void fadesBehind()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QTRY_VERIFY(!m_view->property("zoomSettling").toBool());
+        m_view->setProperty("motionScale", 2.0);
+        QVariantMap full = window(QStringLiteral("game"), {0, 0, 1280, 800});
+        full.insert(QStringLiteral("fullscreen"), true);
+        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{full}));
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("behind"));
+        QVERIFY(!m_view->property("gone").toBool());
+        QTRY_VERIFY(m_view->property("gone").toBool());
+        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
+        QVERIFY(!m_view->property("gone").toBool());
+    }
+
     // Rule 4.23: a flicked bead carries on and settles on an edge, on screen.
     void flickTheBead()
     {

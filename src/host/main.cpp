@@ -460,6 +460,7 @@ public:
             Q_EMIT ScreenChanged(screenName());
         });
         connect(m_root, SIGNAL(notificationSettingsRequested()), this, SLOT(openNotificationSettings()));
+        connect(m_root, SIGNAL(goneChanged()), this, SLOT(applyPresence()));
         connect(m_root, SIGNAL(settingsRequested(QString)), this, SLOT(openSettings(QString)));
         m_shown = shownSettings(); // as loaded: only later changes are saved
         connect(m_root, SIGNAL(trayActivated(QString)), this, SLOT(onTrayActivated(QString)));
@@ -986,7 +987,8 @@ private Q_SLOTS:
             m_presenceLine = line;
             qCInfo(lcTimepiece).noquote() << "presence" << line;
         }
-        if (behind && m_window->isVisible()) {
+        // The fade to behind runs first; goneChanged comes back here.
+        if (behind && m_window->isVisible() && m_root->property("gone").toBool()) {
             m_window->hide();
         } else if (!behind && !m_window->isVisible()) {
             m_window->show();

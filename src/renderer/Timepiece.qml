@@ -263,12 +263,17 @@ Item {
             if (power && power.charging) return "tt-charging"
             return power && power.low ? "tt-batlow" : "tt-battery"
         }
-        return ({ microphone: "tt-mic", vpn: "tt-vpn", bluetooth: "tt-bluetooth" })[i.id] || ""
+        if (i.id === "bluetooth") return bluetoothIcon()
+        return ({ microphone: "tt-mic", vpn: "tt-vpn" })[i.id] || ""
+    }
+    function bluetoothIcon() {
+        if (bluetooth && bluetooth.available && !bluetooth.powered) return "tt-bluetooth-off"
+        return bluetooth && bluetooth.available && bluetooth.connected.length > 0 ? "tt-bluetooth-connected" : "tt-bluetooth"
     }
     function statusIcon(id, slice) {
         const off = slice.control && slice.control.type === "flip" && !slice.checked
         if (id === "wifi") return off ? "network-wireless-disconnected" : "tt-wifi"
-        if (id === "bluetooth") return off ? "network-bluetooth-inactive" : "tt-bluetooth"
+        if (id === "bluetooth") return off ? "tt-bluetooth-off" : bluetoothIcon()
         if (id === "brightness") return "tt-sun"
         if (id === "volume") {
             const b = bindingFor("output-volume")
@@ -887,6 +892,8 @@ Item {
     readonly property string presence: controller.presence
     readonly property bool folded: presence === "bead" || presence === "behind" || (presence === "sliver" && !controller.revealed)
     readonly property bool shown: !folded
+    /// Behind, and faded out: nothing left to show (the host unmaps).
+    readonly property bool gone: presence === "behind" && body.opacity === 0
 
     // A segment's rectangle in this item's coordinates, `thick` across.
     function segmentRect(name, thick) {
@@ -1477,7 +1484,10 @@ Item {
             Rotation { origin.x: root.controller.clock.x; origin.y: root.controller.clock.y; angle: root.turnAngle },
             Translate { x: root.turnShiftX + root.dragShiftX; y: root.turnShiftY + root.dragShiftY }
         ]
+        // Going behind a fullscreen app is a fade of the whole Timepiece
+        // (maintainer, 2026-12-04); the host unmaps when it ends (gone).
         opacity: root.presence === "behind" ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: root.foldMs; easing.type: Easing.InOutCubic } }
 
         // The pills (rules 4.6, 4.7; plates pp. 87, 92, 103): two outer bands,
         // dark, as long as what they hold, with a tapered outer end and the
@@ -1711,14 +1721,7 @@ Item {
                                 opacity: iconArea.containsMouse ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: 240 * root.motionScale } }
                             }
-                            // Bluetooth (PLACEHOLDER: no off glyph yet): faint
-                            // while off, the number of connected devices on it.
-                            Binding {
-                                target: line
-                                property: "opacity"
-                                when: icon.modelData.id === "bluetooth" && !!root.bluetooth && !root.bluetooth.powered
-                                value: 0.4
-                            }
+                            // The number of connected Bluetooth devices.
                             Text {
                                 objectName: "count"
                                 visible: icon.modelData.id === "bluetooth" && !!root.bluetooth && root.bluetooth.powered && root.bluetooth.connected.length > 0
@@ -1886,7 +1889,7 @@ Item {
             x: root.drawnClock[0] - width / 2; y: root.drawnClock[1] - height / 2
             width: root.drawnClock[2]; height: root.drawnClock[3]
             // The bead stays faint until hovered (rule 4.18). PLACEHOLDER opacity.
-            opacity: root.presence === "behind" || (root.presence === "sliver" && !root.controller.revealed) ? 0
+            opacity: root.presence === "sliver" && !root.controller.revealed ? 0
                    : root.presence === "bead" ? (beadHover.hovered ? 1 : 0.4) : 1
             Behavior on opacity { NumberAnimation { duration: root.foldMs } }
 
