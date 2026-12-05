@@ -1094,3 +1094,10 @@ are smooth with mipmaps. Shapes were already on the curve renderer; rotations
 use centred origins (checked: the body turns about the clock, faces about
 their centre); band glyphs are the themes' ThemeIcon (a painted item,
 antialiased). No window-wide MSAA.
+
+## Plate shape: band ends and ticks (2026-12-05)
+
+Band ends are chamfered to a blunt point (0.8 of the pill long, nose 0.4 of its
+height) as on the bird's-eye plate, and the ticks run the whole inner edge up to
+the chamfer. The core pill stays a round-ended pill (maintainer decision on the
+Dell, 2026-11-30) until the maintainer says the plate's trapezoid is wanted.

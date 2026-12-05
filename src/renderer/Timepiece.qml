@@ -1597,8 +1597,8 @@ Item {
                             startX: 0; startY: 0.5
                             PathLine { x: bandPath.w - bandPath.k; y: 0.5 }
                             // Chamfered to a blunt point (plates), not round.
-                            PathLine { x: bandPath.w - 0.5; y: bandPath.t * 0.38 }
-                            PathLine { x: bandPath.w - 0.5; y: bandPath.t * 0.62 }
+                            PathLine { x: bandPath.w - 0.5; y: bandPath.t * 0.3 }
+                            PathLine { x: bandPath.w - 0.5; y: bandPath.t * 0.7 }
                             PathLine { x: bandPath.w - bandPath.k; y: bandPath.t - 0.5 }
                             PathLine { x: 0; y: bandPath.t - 0.5 }
                         }
