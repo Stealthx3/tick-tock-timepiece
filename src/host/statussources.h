@@ -94,6 +94,8 @@ public:
     /// one (NetworkManager asks for the password through the session's
     /// secret agent). Looked up off the GUI thread.
     Q_INVOKABLE void connectTo(const QString &ssid);
+    /// Ends the active VPN and WireGuard connections.
+    Q_INVOKABLE void disconnectVpn();
 
 public Q_SLOTS:
     void read();
