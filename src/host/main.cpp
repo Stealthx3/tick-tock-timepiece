@@ -145,13 +145,31 @@ TimepieceSettings &timepieceSettings()
     return settings;
 }
 
+/// The Tray pie became the Timepiece pie (rule 4.15): its stored arrangement,
+/// [Layouts] timepiece-tray, moves to [Layouts] timepiece. A layout already
+/// under the new key wins.
+void migratePieLayout()
+{
+    KConfigGroup group(timepieceSettings().sharedConfig(), u"Layouts"_s);
+    if (!group.hasKey("timepiece-tray")) {
+        return;
+    }
+    if (!group.hasKey("timepiece")) {
+        group.writeEntry("timepiece", group.readEntry("timepiece-tray", QStringList()));
+    }
+    group.deleteEntry("timepiece-tray");
+    if (!group.sync()) {
+        qCWarning(lcTimepiece) << "could not move the layout timepiece-tray to timepiece in ticktockrc";
+    }
+}
+
 /// The stored arrangements of The Timepiece's static pies: [Layouts] in
 /// ticktockrc, written only by System Settings.
 QVariantMap pieLayouts()
 {
     const KConfigGroup group(timepieceSettings().sharedConfig(), u"Layouts"_s);
     QVariantMap out;
-    for (const QString &id : {u"timepiece-status"_s, u"timepiece-tray"_s}) {
+    for (const QString &id : {u"timepiece-status"_s, u"timepiece"_s}) {
         if (group.hasKey(id)) {
             out.insert(id, group.readEntry(id, QStringList()));
         }
@@ -1176,6 +1194,7 @@ int main(int argc, char **argv)
     // Before the QML: the pie engine's RememberedZoom reads ticktockrc once it is created.
     migrateClockZoom();
     migrateSettings();
+    migratePieLayout();
     QQmlApplicationEngine engine;
     engine.addImageProvider(u"icon"_s, new IconProvider);
     engine.load(QUrl(u"qrc:/qt/qml/org/ticktock/timepiecehost/TimepieceSurface.qml"_s));

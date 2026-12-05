@@ -776,6 +776,67 @@ private Q_SLOTS:
         QVERIFY(!m_view->property("gone").toBool());
     }
 
+    // Rule 4.2 (maintainer, 2026-12-04): a clock fan's slices reach in
+    // under the clock at every pie zoom and Timepiece size.
+    void clockFanReachesUnderTheClock()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        for (const QString &size : {QStringLiteral("theme"), QStringLiteral("larger")}) {
+            m_view->setProperty("size", size);
+            for (const auto &[kind, button] : {std::pair{QStringLiteral("home"), Qt::LeftButton},
+                                              std::pair{QStringLiteral("tray"), Qt::RightButton}}) {
+            for (const double zoom : {0.5, 1.0, 2.0}) {
+                QMetaObject::invokeMethod(m_view, "setFanZoom", Q_ARG(QVariant, kind), Q_ARG(QVariant, zoom));
+                QTest::qWait(60);
+                const QRectF clock = m_view->property("clockRect").toRectF();
+                QTest::mouseClick(w, button, {}, clock.center().toPoint());
+                QVERIFY(pie->property("open").toBool());
+                QCOMPARE(m_view->property("openPie").toString(), kind);
+                QVERIFY(!m_view->property("pieAbove").toBool());
+                const QVariantMap level = pie->property("levels").toList().first().toMap();
+                if (!level.contains(QStringLiteral("anchorRadius"))) {
+                    QSKIP("an engine from before pie-engine#64");
+                }
+                // To the clock's far edge from the apex.
+                const QPointF apex(level.value(QStringLiteral("x")).toDouble(), level.value(QStringLiteral("y")).toDouble());
+                QCOMPARE(level.value(QStringLiteral("anchorRadius")).toDouble(), QLineF(apex, clock.center()).length() + clock.height() / 2);
+                // Drawn from within the clock: no ring of nothing round it.
+                const double apexToEdge = clock.height() / 2 - (clock.center().y() - level.value(QStringLiteral("y")).toDouble());
+                QVERIFY2(level.value(QStringLiteral("innerRadius")).toDouble() <= apexToEdge,
+                         qPrintable(QStringLiteral("%1 > %2").arg(level.value(QStringLiteral("innerRadius")).toDouble()).arg(apexToEdge)));
+                QMetaObject::invokeMethod(pie, "dismiss");
+                // A click low on the clock leaves the fan open too.
+                QTest::mouseClick(w, button, {}, QPoint(int(clock.center().x()), int(clock.bottom()) - 2));
+                QVERIFY(pie->property("open").toBool());
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            }
+        }
+        QMetaObject::invokeMethod(m_view, "resetZooms");
+    }
+
+    // Rules 4.13 and 4.14: a pie from a band is drawn above The Timepiece,
+    // and nothing it covers takes a click.
+    void bandPiesSitAboveTheTimepiece()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
+        QVERIFY(pie->property("open").toBool());
+        QVERIFY(m_view->property("pieAbove").toBool());
+        const QVariantMap level = pie->property("levels").toList().first().toMap();
+        QVERIFY(!level.value(QStringLiteral("hubless")).toBool());
+        QVariant covers;
+        QMetaObject::invokeMethod(m_view, "pieCovers", Q_RETURN_ARG(QVariant, covers),
+                                  Q_ARG(QVariant, level.value(QStringLiteral("x"))),
+                                  Q_ARG(QVariant, level.value(QStringLiteral("y")).toDouble() - 5));
+        QVERIFY(covers.toBool());
+        QMetaObject::invokeMethod(pie, "dismiss");
+    }
+
     // Rule 4.23: a flicked bead carries on and settles on an edge, on screen.
     void flickTheBead()
     {
@@ -1271,7 +1332,7 @@ private Q_SLOTS:
         };
         const QString standard = trayLabels();
         const auto lay = [this](const QStringList &entries) {
-            m_view->setProperty("layouts", QVariantMap{{QStringLiteral("timepiece-tray"), entries}});
+            m_view->setProperty("layouts", QVariantMap{{QStringLiteral("timepiece"), entries}});
         };
         lay({QStringLiteral("item:configure"), QStringLiteral("empty"), QStringLiteral("item:face"), QStringLiteral("item:nope")});
         QCOMPARE(trayLabels(), QStringLiteral("Configure…| |Clock face"));
@@ -1287,7 +1348,7 @@ private Q_SLOTS:
         m_view->setProperty("layouts", QVariantMap{});
     }
 
-    // The Tray pie's Notifications ring (maintainer decision 2026-12-04):
+    // The Timepiece pie's Notifications ring (maintainer decision 2026-12-04):
     // without bindings the switch and the dial are dimmed; Notification
     // settings… asks the host to open the page.
     void trayNotificationsRing()
@@ -1711,7 +1772,7 @@ private Q_SLOTS:
         // A setting kept for an app that is not running is listed too.
         m_view->setProperty("trayFullScreen", QVariantMap{{QStringLiteral("player"), true}});
 
-        // Configure… in the Tray pie asks for the window.
+        // Configure… in the Timepiece pie asks for the window.
         QSignalSpy configure(m_view, SIGNAL(configureRequested()));
         QObject *pie = m_view->property("pie").value<QObject *>();
         QTest::mouseClick(w, Qt::RightButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
@@ -2120,7 +2181,7 @@ private Q_SLOTS:
         QVERIFY(shows());
     }
 
-    // Rule 4.15: right-clicking the clock opens the Tray pie, seven slices
+    // Rule 4.15: right-clicking the clock opens the Timepiece pie, seven slices
     // left to right; Clock face changes the face (rule 4.3); Always show
     // flips an icon; Move moves The Timepiece.
     void trayPie()

@@ -1,5 +1,21 @@
 # Status
 
+## Band pies above, and the Timepiece pie (2026-12-04, branch `timepiece-pie`)
+
+- The home pie and the **Timepiece pie** (was the Tray pie; right-click the clock or a tray band) radiate from the clock, hubless, under the clock. Status, indicator and tray-app pies are drawn above the whole Timepiece; a click where such a pie covers The Timepiece goes to the pie, elsewhere the clock and bands still switch pies as before (open point 11).
+- Renamed: the pie's name is "Timepiece", its descriptor `timepiece.json` (id `timepiece`); a stored `[Layouts] timepiece-tray` moves to `timepiece` once. The internal kind and menu id stay `tray`.
+- Checked by eye on the Dell (nested; engine and themes main): status, volume indicator and tray-app hubs are whole above The Timepiece; the home and Timepiece pies show no gap round the clock at pie zoom 1 and the theme size (this also covers the hand check below). Their slice labels sit low and many truncate (pie engine or theme).
+- `~/src/live` on the Dell predates pie-engine#64, so `clockFanReachesUnderTheClock` skips against it; the run above used its own engine and themes builds.
+- **Interface need:** anything reading the old descriptor id `timepiece-tray` (the layout editor in System Settings) must use `timepiece`. An already installed `timepiece-tray.json` is not removed by an install.
+
+## Clock fans reach under the clock (2026-12-04, branch `slices-under-clock`)
+
+Fans from the clock pass `anchorRadius` (tick-tock-pie-engine#64) to `summonFanJson`: no empty hub space, the slices run behind the clock at every pie zoom. Band fans are unchanged.
+
+- The value is the distance from the fan's apex to the clock's far edge (34 px at the theme size), not the clock's 22 px radius: the apex sits 12 px off the clock's center, and with 22 a click low on the clock closed the fan.
+- Checked on the Dell (28/28) at pie zooms 0.5, 1 and 2 and two Timepiece sizes. The no-gap check is geometric; nobody has looked at it on screen yet (hand check, with themes' Ember fill).
+- Also fixed: a binding loop warning on `unfold` from the one-object motion.
+
 ## Check first: does the window-management protocol report enough? (answered 2026-11-29)
 
 **Result: yes for dodge, bead and behind-fullscreen; the sliver also needs MPRIS, because the protocol says nothing about media.** Read from `plasma-window-management.xml` (plasma-wayland-protocols 1.23, interface version 21, KWin 6.8.3), then measured in a headless nested KWin (Plasma 6.8.3) through libtaskmanager. The end-to-end tests below move, maximize, fullscreen and un-border real windows with KWin scripting, and read back what The Timepiece saw.

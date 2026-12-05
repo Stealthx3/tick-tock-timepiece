@@ -1,8 +1,8 @@
 {
   "format": "org.ticktock.pie-descriptor",
   "version": 1,
-  "id": "timepiece-tray",
-  "name": "Tray",
+  "id": "timepiece",
+  "name": "Timepiece",
   "maxSlices": 8,
   "items": [
     {

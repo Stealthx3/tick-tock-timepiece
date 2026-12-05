@@ -189,6 +189,7 @@ statuspie)
     "$TT_FAKE" key 1 sleep 500
     "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 500
     check indicator-pie ind:volume "$(prop OpenPie)"
+    call Snapshot "string:$h/indicator-pie.png"
     "$TT_FAKE" key 1 sleep 500
     "$TT_FAKE" move "$ex" "$y" sleep 150 click left sleep 500
     check status-open "boolean true" "$(prop PieOpen)"
@@ -544,9 +545,16 @@ tray)
     check icon-leaves-the-band 0 "$(ask IconRect "string:$id" | cut -d, -f3)"
     ;;
 traypie)
+    # A layout stored under the pie's old id moves to the new one.
+    printf '[Layouts]\ntimepiece-tray=item:configure,item:move\n' >>"$XDG_CONFIG_HOME/ticktockrc"
+    start_app
+    check layout-moved "timepiece=item:configure,item:move" "$(grep '^timepiece' "$XDG_CONFIG_HOME/ticktockrc")"
+    check layout-used "Configure…|Move" "$(clock=$(prop ClockRect); "$TT_FAKE" move "$(cx "$clock")" "$(cy "$clock")" sleep 150 click right sleep 600; prop Slices)"
+    stop_app
+    sed -i '/^timepiece=/d' "$XDG_CONFIG_HOME/ticktockrc"
     start_app
     clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
-    # Rule 4.15: a right-click on the clock opens the Tray pie.
+    # Rule 4.15: a right-click on the clock opens the Timepiece pie.
     "$TT_FAKE" move "$x" "$y" sleep 150 click right sleep 600
     check tray-pie-open "boolean true" "$(prop PieOpen)"
     check which-pie tray "$(prop OpenPie)"

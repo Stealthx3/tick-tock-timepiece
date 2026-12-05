@@ -27,7 +27,7 @@ private Q_SLOTS:
     {
         QVERIFY(trayItemShows(TrayStatus::Passive, TrayVisibility::Always, false));
         QVERIFY(!trayItemShows(TrayStatus::NeedsAttention, TrayVisibility::Never, false));
-        // Always show in the Tray pie.
+        // Always show in the Timepiece pie.
         QVERIFY(trayItemShows(TrayStatus::Passive, TrayVisibility::WhenNeedsAttention, true));
         QVERIFY(!trayItemShows(TrayStatus::Passive, TrayVisibility::Never, true));
     }

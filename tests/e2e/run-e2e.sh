@@ -20,7 +20,7 @@
 #   tray       a tray app asking for attention shows in a band; a click
 #              activates it; a right-click opens its own menu as a fan with a
 #              hub naming it; choosing Open reaches the app (DBusMenu)
-#   traypie    a right-click on the clock opens the Tray pie (seven slices);
+#   traypie    a right-click on the clock opens the Timepiece pie (seven slices);
 #              Clock face, Digital changes the face; Move, Top center moves it
 # Windows are moved, maximized and made fullscreen through KWin scripting, and
 # the pointer is driven through KWin's fake-input protocol. The Timepiece's

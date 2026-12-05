@@ -23,7 +23,7 @@ enum class TrayStatus {
 };
 std::optional<TrayStatus> trayStatusNamed(std::string_view name);
 
-/// Per app, set from Configure… in the Tray pie (rule 4.15; shell settings
+/// Per app, set from Configure… in the Timepiece pie (rule 4.15; shell settings
 /// list, "Tray app visibility"). When it applies is narrowed by a schedule
 /// (TraySchedule) and where by the screens (trayShowsOnScreen), maintainer
 /// decision 40.
@@ -36,7 +36,7 @@ inline constexpr TrayVisibility defaultTrayVisibility = TrayVisibility::WhenNeed
 std::optional<TrayVisibility> trayVisibilityNamed(std::string_view name);
 std::string_view nameOf(TrayVisibility v);
 
-/// Whether a tray app shows in a band. "Always show" in the Tray pie
+/// Whether a tray app shows in a band. "Always show" in the Timepiece pie
 /// (`alwaysShown`) wins over its visibility setting, except Never.
 /// PLACEHOLDER (open point): how Always show and the Configure… setting
 /// combine is not written down; here Always show is the same as Always.

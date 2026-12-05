@@ -69,7 +69,7 @@ Item {
         { id: "vpn", label: "VPN", glyph: "P" },
         { id: "battery", label: "Battery", glyph: "B" }
     ]
-    /// Icons people chose to always show (Always show in the Tray pie, rule
+    /// Icons people chose to always show (Always show in the Timepiece pie, rule
     /// 4.15): status glyph ids and tray app ids. PLACEHOLDER default: Volume.
     property var alwaysShown: ["volume"]
 
@@ -86,7 +86,7 @@ Item {
     /// same when it restarts; its "service/path" only when it has none.
     function trayKey(t) { return t.appId || t.id }
     /// Per tray app key: "always", "attention" or "never" (Configure… in the
-    /// Tray pie, rule 4.15); the shell settings list's default is "attention".
+    /// Timepiece pie, rule 4.15); the shell settings list's default is "attention".
     property var trayVisibility: ({})
     /// Per tray app key: true when it peeks over full-screen apps (rule 4.15,
     /// "in full screen"; the exception to rule 4.20). Kept, not acted on yet
@@ -116,7 +116,7 @@ Item {
         const list = trayScreens[key]
         return list === undefined || list.indexOf(screenName) >= 0
     }
-    /// Configure… was chosen in the Tray pie: the host opens the tray
+    /// Configure… was chosen in the Timepiece pie: the host opens the tray
     /// settings window (rule 4.15).
     signal configureRequested()
     /// "Notification settings…": the host opens System Settings there.
@@ -544,7 +544,7 @@ Item {
     /// fan's start. No key: the default.
     property var layouts: ({})
     /// Slices a layout must keep, per pie (the descriptors' "fixed").
-    readonly property var fixedSlices: ({ "timepiece-tray": ["configure"] })
+    readonly property var fixedSlices: ({ "timepiece": ["configure"] })
     /// `items` in the pie's stored layout. A gap is an empty, disabled slot
     /// (PLACEHOLDER: the engine has no true gap). Unknown entries are
     /// ignored; a layout with no slice or lacking a fixed one is not used.
@@ -575,7 +575,7 @@ Item {
         })
     }
 
-    /// The Tray pie (rule 4.15, plate p. 93): seven slices, left to right.
+    /// The Timepiece pie (rule 4.15, plate p. 93): seven slices, left to right.
     /// Move and Clock face are radio groups: one slice showing the current
     /// choice, its options opening from it (rule 2.27). Always show holds one
     /// flip slice per icon. Configure… opens the tray settings window
@@ -584,7 +584,7 @@ Item {
     /// 2026-12-04: Size is a
     /// radio group; Order holds one slice per shown icon, with Move earlier
     /// and Move later; Notifications is below (notificationItems).
-    /// The Tray pie's Notifications ring (maintainer decision 2026-12-04):
+    /// The Timepiece pie's Notifications ring (maintainer decision 2026-12-04):
     /// Do not disturb (a flip over org.ticktock.Notifications), the hide
     /// delay (a dial on [Notifications] HideDelay) and the settings page.
     /// Without their bindings the first two are dimmed in their slots.
@@ -641,7 +641,7 @@ Item {
     }
     readonly property string trayPieMenu: JSON.stringify({
         format: "org.ticktock.menu", version: 2,
-        menu: { id: "tray", label: "Tray", description: "Settings", items: arranged("timepiece-tray", [
+        menu: { id: "tray", label: "Timepiece", description: "Settings", items: arranged("timepiece", [
             { id: "move", label: "Move", icon: "tt-moveto", description: placementLabel(controller.defaultPlacement),
               items: controller.placements().map(p => ({ id: p, label: placementLabel(p),
                   description: p === controller.defaultPlacement ? "Current" : "",
@@ -1070,7 +1070,10 @@ Item {
     property real poseT: 1
     property string poseScreen
     function poseNow(key) {
-        const to = poseTo ? poseTo[key] : pose[key]
+        // pose first: reading it can run onPoseChanged, which writes poseTo,
+        // so a binding must not have read poseTo yet (a binding loop).
+        const now = pose[key]
+        const to = poseTo ? poseTo[key] : now
         if (!poseFrom || poseT >= 1) return to
         return to.map((v, i) => poseFrom[key][i] + (v - poseFrom[key][i]) * poseT)
     }
@@ -1121,12 +1124,15 @@ Item {
 
     // ---- Opening fans (rules 4.2, 4.13 to 4.15) -----------------------------
     // kind: "home" (from the clock), "status" (from a status band), "tray"
-    // (the Tray pie, from the clock or a tray band) or "app:<id>" (a tray
+    // (the Timepiece pie, from the clock or a tray band) or "app:<id>" (a tray
     // app's own menu, from its icon). `from` is the rectangle it radiates from;
     // `here` opens the home pie here even when tick-tock-home offers it.
     // `given`: a tray app's menu already read (requestMenu), for "app:<id>".
     function openFan(kind, held, from, here, given) {
-        const r = from || (kind === "status" ? statusBandRect : clockRect)
+        // The home pie and the Timepiece pie ("tray") radiate from the clock,
+        // whatever asked for them (rule 4.15).
+        const clockPie = kind === "home" || kind === "tray"
+        const r = clockPie ? clockRect : from || (kind === "status" ? statusBandRect : clockRect)
         const fromClock = r === clockRect || (r.x === clockRect.x && r.y === clockRect.y && r.width === clockRect.width)
         // 1. tick-tock-home's menu, drawn here (decision 42).
         let homeJson = ""
@@ -1182,11 +1188,22 @@ Item {
                    : fromClock ? clockSize / 2 + (clockSize - pillThickness) / 2 + 2
                    : Math.max(pillThickness, (vertical ? r.height : r.width) / 2) + 4
         openPie = kind
+        // The clock's two pies sit under The Timepiece; every other pie is
+        // drawn above it, its hub whole (rules 4.13, 4.14).
+        pieAbove = !clockPie
         controller.held = true
         let ok
         if (typeof pie.summonFanJson === "function") {
             ok = pie.summonFanJson(json, f.x, f.y, f.corner ? PieController.CornerFan : PieController.EdgeFan,
-                                   f.spanStart, hubless, dead, PieController.NodeChain, kind === "home", held, fanZoomKey(kind))
+                                   f.spanStart, hubless, dead, PieController.NodeChain, kind === "home", held, fanZoomKey(kind),
+                                   // A fan from the clock (rule 4.2): its slices reach in
+                                   // under the clock at any pie zoom (pie-engine#64; an
+                                   // older engine ignores this and uses `dead`). The
+                                   // dead zone reaches the clock's far edge from the
+                                   // apex, which sits off the clock's centre: all of
+                                   // the clock stays dead.
+                                   hubless ? Math.hypot(f.x - clockRect.x - clockRect.width / 2, f.y - clockRect.y - clockRect.height / 2)
+                                             + clockSize / 2 : -1)
         } else {
             // FALLBACK for an engine without the anchored fan: an edge fan
             // with a hub, placed by the engine's edge rule.
@@ -1448,7 +1465,7 @@ Item {
         screen: Qt.rect(0, 0, root.width, root.height)
         onClosed: { root.openPie = ""; root.controller.held = false }
         onActivated: (path, actionType, args) => root.runAction(root.openPie, path, actionType, args)
-        // Flip slices (rule 2.26): Always show in the Tray pie, check items in a tray app's menu.
+        // Flip slices (rule 2.26): Always show in the Timepiece pie, check items in a tray app's menu.
         onToggled: (path, checked, binding, actionType, args) => root.runAction(root.openPie, path, actionType, args, checked)
     }
 
@@ -1461,7 +1478,20 @@ Item {
         bindings: root.bindings || []
     }
 
-    // The fan sits under The Timepiece: the clock and the core cover its base (rule 4.2).
+    // The clock's pies sit under The Timepiece, their slices reaching behind
+    // the clock (rule 4.2); other pies sit above all of it. It keeps its place
+    // while the pie closes.
+    property bool pieAbove: false
+    /// Whether the open pie, drawn above, covers this spot: nothing of The
+    /// Timepiece under it takes a click.
+    function pieCovers(x, y) {
+        if (!pie.open || !pieAbove) return false
+        return pie.levels.some(l => {
+            const d = Math.hypot(x - l.x, y - l.y)
+            const turn = ((Math.atan2(x - l.x, l.y - y) * 180 / Math.PI - l.spanStart) % 360 + 360) % 360
+            return !l.hidden && (d <= l.hubRadius || (d <= l.radius && turn <= l.span))
+        })
+    }
     PieView {
         id: pieView
         anchors.fill: parent
@@ -1472,7 +1502,7 @@ Item {
         // (the tests' --motion) sets it; never -1, which an engine from
         // before #36 would take as a scale.
         look: ActiveTheme.look // the active theme draws the pies (tick-tock-themes)
-        z: 0
+        z: root.pieAbove ? 1.45 : 0 // over the body (1) and its hold ring, under a control
     }
 
     // ---- The Timepiece itself ---------------------------------------------
@@ -1625,7 +1655,7 @@ Item {
                 Component.onDestruction: if (bandHover.hovered) root.statusBandsHovered--
                 // The band itself: a status band opens the status pie on a click
                 // or a right-click (rule 4.13); a band of tray icons only opens
-                // the Tray pie on a right-click (rule 4.15).
+                // the Timepiece pie on a right-click (rule 4.15).
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -1639,7 +1669,7 @@ Item {
                         } else if (band.holdsStatus) {
                             root.openFan("status", mouse.button === Qt.LeftButton, r)
                         } else if (mouse.button === Qt.RightButton) {
-                            root.openFan("tray", false, r)
+                            root.openFan("tray", false)
                         } else {
                             mouse.accepted = false
                         }
@@ -2133,16 +2163,18 @@ Item {
         onPressed: (mouse) => {
             // PLACEHOLDER (open point 11): a click on the clock or the band
             // whose pie is open closes it, like a Start button; a click on
-            // the other one switches to its pie.
-            const onClock = onTimepiece(mouse.x, mouse.y, root.clockRect)
-            const indicator = root.indicatorAt(mouse.x, mouse.y)
+            // the other one switches to its pie. Where the pie covers them,
+            // the click is the pie's.
+            const covered = root.pieCovers(mouse.x, mouse.y)
+            const onClock = !covered && onTimepiece(mouse.x, mouse.y, root.clockRect)
+            const indicator = covered ? "" : root.indicatorAt(mouse.x, mouse.y)
             if (indicator !== "") {
                 const same = root.openPie === "ind:" + indicator
                 pie.dismiss()
                 if (!same) root.openIndicator(indicator, true)
                 return
             }
-            const onBand = onTimepiece(mouse.x, mouse.y, root.statusBandRect)
+            const onBand = !covered && onTimepiece(mouse.x, mouse.y, root.statusBandRect)
             if (onClock || onBand) {
                 const kind = onClock ? "home" : "status"
                 const same = kind === root.openPie

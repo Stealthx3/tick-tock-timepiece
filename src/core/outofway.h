@@ -93,7 +93,7 @@ public:
     /// The full Timepiece's size along an edge, and how much of its length the
     /// clock takes (for the clock's spot in an aligned layout).
     void setExtent(const Extent &extent, double clockLength);
-    /// A new default placement (dragged there, or Move in the Tray pie): it
+    /// A new default placement (dragged there, or Move in the Timepiece pie): it
     /// goes there if it is free.
     void setDefaultPlacement(Placement p);
     void setWindows(std::vector<WindowInfo> windows);

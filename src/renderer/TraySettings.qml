@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// The tray settings (Configure… in the Tray pie, rule 4.15): every tray app,
+// The tray settings (Configure… in the Timepiece pie, rule 4.15): every tray app,
 // "(not running)" beside a closed one, and app by app:
 //   Shows: Always, When it needs attention, Never;
 //   When: Always, Per screen, On a schedule (one choice; maintainer decision

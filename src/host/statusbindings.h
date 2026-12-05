@@ -261,7 +261,7 @@ private:
 };
 
 /// `notification-hide-delay`: [Notifications] HideDelay in ticktockrc, for
-/// the Tray pie's dial (maintainer decision 2026-12-04). Available while
+/// the Timepiece pie's dial (maintainer decision 2026-12-04). Available while
 /// tick-tock-notifications' schema (notificationssettings.kcfg) is installed;
 /// written with KConfig::Notify and followed live. The dial steps through the
 /// settings list's delays. "until-dismissed" cannot be a number: it shows as

@@ -39,7 +39,7 @@ kconfig_target_kcfg_file(tick-tock-timepiece FILE timepiecesettings.kcfg CLASS_N
 # docs/settings-conventions.md and docs/settings-map.md).
 install(FILES timepiecesettings.kcfg DESTINATION ${KDE_INSTALL_KCFGDIR})
 # The static pies System Settings can edit (tick-tock-themes' docs/pie-layouts.md).
-install(FILES pies/timepiece-status.json pies/timepiece-tray.json DESTINATION ${KDE_INSTALL_DATADIR}/tick-tock/pies)
+install(FILES pies/timepiece-status.json pies/timepiece.json DESTINATION ${KDE_INSTALL_DATADIR}/tick-tock/pies)
 qt_add_resources(tick-tock-timepiece timepiecehost_qml
     PREFIX "/qt/qml/org/ticktock/timepiecehost"
     FILES TimepieceSurface.qml)
