@@ -753,6 +753,27 @@ private Q_SLOTS:
         QTRY_COMPARE(band->opacity(), 1.0);
     }
 
+    // Rule 4.23: a flicked bead carries on and settles on an edge, on screen.
+    void flickTheBead()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QMetaObject::invokeMethod(m_controller, "setWindows",
+                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
+        const QPoint c = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mousePress(w, Qt::LeftButton, {}, c);
+        QPoint p = c;
+        for (int i = 1; i <= 8; ++i) {
+            QTest::qWait(10);
+            p = c + QPoint(40 * i, 0); // quickly to the right, along the edge
+            QTest::mouseMove(w, p);
+        }
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        const QPointF rest = m_controller->property("clock").toPointF();
+        QVERIFY2(rest.x() > p.x() + 40 && rest.x() <= 1280 - 22, qPrintable(QString::number(rest.x())));
+        QCOMPARE(rest.y(), qreal(c.y()));
+    }
+
     void dragTheBead()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
