@@ -1797,6 +1797,7 @@ Item {
             readonly property bool on: root.presence === "sliver" && !root.controller.revealed
             x: root.fp.x; y: root.fp.y; width: root.fp.width; height: root.fp.height
             visible: on
+            opacity: 1 - root.unfold // in as the rest folds away
             color: themePalette.mid
             Rectangle {
                 color: root.amber
