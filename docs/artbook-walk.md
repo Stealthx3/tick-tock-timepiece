@@ -16,6 +16,7 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 | ct-config | matches (rule over plate) | From the clock the Tray fan is hubless (rule 4.2); from the tray band it has a "Tray / Settings" hub. Seven slices by later decisions. |
 | ct-trayapps | differs | The app pie’s hub (app name and status) sits under the clock and core, so it cannot be read; the plate raises the fan above The Timepiece. Follow-up in this project. |
 | ct-dodge | matches | Slides along the edge to the free corner. |
+| rule 4.22 | done | The bead is the clock at 75 % of its size, shrinking in the same transition as the fold; hovering brings back full opacity, not size. |
 | ct-bead | differs | Faint clock bead and drag match; hovering does not bloom the full Timepiece out of the bead: rule 4.18 says it stays faint until hovered and a click opens it, so the rule wins over the plate. |
 | ct-sliver | matches | Thin line on its edge with amber marks. |
 | ct-behind | matches | Unmapped behind fullscreen (tested by e2e behind). |

@@ -810,8 +810,10 @@ Item {
 
     readonly property rect clockRect: {
         const r = segmentRect("clock", clockSize)
-        // The bead is the clock folded to its round size (rule 4.18).
-        return folded ? Qt.rect(controller.clock.x - clockSize / 2, controller.clock.y - clockSize / 2, clockSize, clockSize)
+        // The bead is the clock folded to its round size (rule 4.18), at
+        // 75 % (rule 4.22).
+        const d = presence === "bead" ? 0.75 * clockSize : clockSize
+        return folded ? Qt.rect(controller.clock.x - d / 2, controller.clock.y - d / 2, d, d)
                       : Qt.rect(r.x, r.y, vertical ? clockSize : clockLength, clockSize)
     }
     readonly property rect beforeBandRect: segmentLength("before") > 0 && shown ? segmentRect("before", pillThickness) : Qt.rect(0, 0, 0, 0)
@@ -927,7 +929,7 @@ Item {
         target: root.controller
         function onChanged() { root.maybeTurn() }
     }
-    Component.onCompleted: Qt.callLater(noteSpot)
+    Component.onCompleted: { retarget(); Qt.callLater(noteSpot) }
     SequentialAnimation {
         id: turn
         ParallelAnimation {
@@ -938,7 +940,56 @@ Item {
     }
 
     // Move durations: back home is slower than a dodge (motion studies).
-    readonly property int moveMs: zoomSettling || turning || cornerChange ? 0 : beadSettling ? beadMs : gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
+    readonly property int moveMs: zoomSettling || turning ? 0 : beadSettling ? beadMs : gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
+    // ---- One object ------------------------------------------------------
+    // Everything drawn follows one transition (maintainer, 2026-12-04): the
+    // clock's spot and size, and each part's rectangle relative to the clock,
+    // go from where they are to where they belong on one clock, duration and
+    // easing. Folded, the parts shrink into the clock and fade. The public
+    // rects above are the destination (input region, host and tests).
+    readonly property var pose: {
+        const c = clockRect
+        const cx = c.x + c.width / 2, cy = c.y + c.height / 2
+        const rel = r => folded || r.width <= 0 || r.height <= 0 ? [0, 0, 0, 0] : [r.x - cx, r.y - cy, r.width, r.height]
+        return { clock: [cx, cy, c.width, c.height], before: rel(beforeBandRect), after: rel(afterBandRect),
+                 recall: rel(recallRect), overview: rel(overviewRect), unfold: [shown ? 1 : 0] }
+    }
+    property var poseFrom: null
+    property var poseTo: null
+    property real poseT: 1
+    function poseNow(key) {
+        const to = poseTo ? poseTo[key] : pose[key]
+        if (!poseFrom || poseT >= 1) return to
+        return to.map((v, i) => poseFrom[key][i] + (v - poseFrom[key][i]) * poseT)
+    }
+    function retarget() {
+        if (poseTo && JSON.stringify(pose) === JSON.stringify(poseTo)) return
+        const from = {}
+        for (const key in pose) from[key] = poseNow(key)
+        const ms = poseTo ? moveMs : 0
+        poseAnimation.stop()
+        poseFrom = from
+        poseT = ms > 0 ? 0 : 1
+        poseTo = pose
+        if (ms > 0) {
+            poseAnimation.duration = ms
+            poseAnimation.start()
+        }
+    }
+    onPoseChanged: Qt.callLater(retarget)
+    NumberAnimation { id: poseAnimation; target: root; property: "poseT"; from: 0; to: 1; easing.type: Easing.InOutCubic }
+
+    readonly property var drawnClock: poseNow("clock")
+    function drawn(key) {
+        const r = poseNow(key)
+        return Qt.rect(drawnClock[0] + r[0], drawnClock[1] + r[1], r[2], r[3])
+    }
+    readonly property rect drawnBefore: drawn("before")
+    readonly property rect drawnAfter: drawn("after")
+    readonly property real unfold: poseNow("unfold")[0]
+    /// Still on its way to its pose (for tests).
+    readonly property bool morphing: poseAnimation.running
+
     /// A zoom applies at once, not as a slide: zoom changes only size (rule
     /// 1.15), and a moving input region under the pointer loses the
     /// pointer's leave on Wayland, which would keep the clock's keyboard.
@@ -1281,8 +1332,8 @@ Item {
         // Each is drawn along a horizontal axis and turned for a side edge.
         function axisStart(r) { return root.vertical ? r.y : r.x }
         function axisEnd(r) { return root.vertical ? r.y + r.height : r.x + r.width }
-        readonly property real clockAt: root.along(root.clockRect)
-        readonly property real crossAt: root.vertical ? root.fp.x + root.fp.width / 2 : root.fp.y + root.fp.height / 2
+        readonly property real clockAt: root.vertical ? root.drawnClock[1] : root.drawnClock[0]
+        readonly property real crossAt: root.vertical ? root.drawnClock[0] : root.drawnClock[1]
         // Rotated a quarter turn, a side edge's outward side is local
         // bottom on the left edge and local top on the right one.
         readonly property bool ticksBelow: root.controller.edge === "bottom" || root.controller.edge === "left"
@@ -1299,7 +1350,7 @@ Item {
             delegate: Item {
                 id: bandPill
                 required property var modelData
-                readonly property rect band: modelData.key === "before" ? root.beforeBandRect : root.afterBandRect
+                readonly property rect band: modelData.key === "before" ? root.drawnBefore : root.drawnAfter
                 readonly property bool has: band.width > 0 && band.height > 0
                 readonly property real s: body.axisStart(band)
                 readonly property real e: body.axisEnd(band)
@@ -1312,11 +1363,8 @@ Item {
                 x: r.x; y: r.y; width: r.width; height: r.height
                 rotation: root.vertical ? 90 : 0
                 visible: has
-                opacity: root.shown ? 1 : 0
+                opacity: root.unfold
                 z: 0.1
-                Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
-                Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
-                Behavior on opacity { NumberAnimation { duration: root.beadMs } }
                 Item {
                     anchors.fill: parent
                     // Drawn with its outer end on the right; mirrored when it is on the left.
@@ -1364,17 +1412,14 @@ Item {
         Item {
             id: corePill
             objectName: "corePill"
-            readonly property real lo: Math.min(body.axisStart(root.recallRect), body.axisStart(root.overviewRect), body.clockAt)
-            readonly property real hi: Math.max(body.axisEnd(root.recallRect), body.axisEnd(root.overviewRect), body.clockAt)
+            readonly property real lo: Math.min(body.axisStart(root.drawn("recall")), body.axisStart(root.drawn("overview")), body.clockAt)
+            readonly property real hi: Math.max(body.axisEnd(root.drawn("recall")), body.axisEnd(root.drawn("overview")), body.clockAt)
             readonly property rect r: body.pillRect(lo, hi, root.coreThickness)
             x: r.x; y: r.y; width: r.width; height: r.height
             rotation: root.vertical ? 90 : 0
-            visible: root.recallRect.width > 0
-            opacity: root.shown ? 1 : 0
+            visible: root.drawn("recall").width > 0
+            opacity: root.unfold
             z: 0.2
-            Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
-            Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
-            Behavior on opacity { NumberAnimation { duration: root.beadMs } }
             // A true pill with round ends (maintainer decision on the Dell,
             // 2026-11-30, over the plates' pointed ends), raised over the bands.
             Rectangle {
@@ -1392,16 +1437,15 @@ Item {
             delegate: Item {
                 id: band
                 required property var modelData
-                readonly property rect r: modelData.key === "before" ? root.beforeBandRect : root.afterBandRect
+                readonly property rect r: modelData.key === "before" ? root.drawnBefore : root.drawnAfter
+                /// How far its icons are gathered into the clock (1: in place).
+                readonly property real gathered: Math.min(1, (root.vertical ? r.height : r.width) / Math.max(1, root.bandLength(modelData.icons.length)))
                 readonly property bool holdsStatus: root.hasStatus(modelData.icons)
                 objectName: "band-" + modelData.key
                 z: 0.3 // over the pills
                 visible: modelData.icons.length > 0
                 x: r.x; y: r.y; width: r.width; height: r.height
-                opacity: root.shown ? 1 : 0
-                Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
-                Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
-                Behavior on opacity { NumberAnimation { duration: root.beadMs } }
+                opacity: root.unfold
                 // A status band takes the keyboard on hover, like the clock
                 // (open point 45, maintainer decision 2026-12-01), so a press
                 // there knows the move modifier. A handler, so the icons'
@@ -1446,6 +1490,7 @@ Item {
                 }
                 Grid {
                     anchors.centerIn: parent
+                    scale: band.gathered
                     columns: root.vertical ? 1 : band.modelData.icons.length
                     Repeater {
                         model: band.modelData.icons
@@ -1555,16 +1600,15 @@ Item {
                 id: coreButton
                 required property string modelData
                 readonly property bool isRecall: modelData === "recall"
-                readonly property rect r: root.segmentRect(modelData, root.buttonSize)
+                readonly property rect r: root.drawn(modelData)
                 objectName: "core-" + modelData
                 rotation: -root.turnAngle
                 z: 0.4 // on the core pill
-                x: r.x; y: r.y; width: root.buttonSize; height: root.buttonSize
+                x: r.x + r.width / 2 - width / 2; y: r.y + r.height / 2 - height / 2
+                width: root.buttonSize; height: root.buttonSize
+                scale: Math.min(1, r.width / root.buttonSize)
                 // PLACEHOLDER dimming of an overview button with no overview.
-                opacity: !root.shown ? 0 : !isRecall && !root.overviewAvailable ? 0.4 : 1
-                Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
-                Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
-                Behavior on opacity { NumberAnimation { duration: root.beadMs } }
+                opacity: root.unfold * (!isRecall && !root.overviewAvailable ? 0.4 : 1)
                 // While notifications wait, the recall button wears an amber
                 // ring and its amber count (rule 6.3).
                 Rectangle {
@@ -1641,10 +1685,8 @@ Item {
                 const lv = pie.levels[pie.levels.length - 1]
                 return lv.slices[pie.aimedIndex].center
             }
-            x: root.clockRect.x; y: root.clockRect.y
-            width: root.clockRect.width; height: root.clockSize
-            Behavior on x { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
-            Behavior on y { NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
+            x: root.drawnClock[0] - width / 2; y: root.drawnClock[1] - height / 2
+            width: root.drawnClock[2]; height: root.drawnClock[3]
             // The bead stays faint until hovered (rule 4.18). PLACEHOLDER opacity.
             opacity: root.presence === "behind" || (root.presence === "sliver" && !root.controller.revealed) ? 0
                    : root.presence === "bead" ? (beadHover.hovered ? 1 : 0.4) : 1
