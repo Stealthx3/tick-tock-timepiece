@@ -1637,6 +1637,7 @@ Item {
             // A true pill with round ends (maintainer decision on the Dell,
             // 2026-11-30, over the plates' pointed ends), raised over the bands.
             Rectangle {
+                antialiasing: true
                 anchors.fill: parent
                 radius: height / 2
                 color: root.coreColor
@@ -1717,6 +1718,7 @@ Item {
                             // In use (the microphone, rule 4.12): an amber disc
                             // under a dark glyph (plate p. 103).
                             Rectangle {
+                                antialiasing: true
                                 objectName: "live"
                                 visible: !!icon.modelData.live
                                 anchors.centerIn: parent
@@ -1724,6 +1726,7 @@ Item {
                                 color: root.attentionAmber
                             }
                             Image {
+                                smooth: true; mipmap: true
                                 id: image
                                 anchors.centerIn: parent
                                 width: root.pictureSize; height: width
@@ -1751,6 +1754,7 @@ Item {
                             }
                             // A tray app asking for attention: its icon with an amber dot (rule 4.12).
                             Rectangle {
+                                antialiasing: true
                                 visible: icon.modelData.attention
                                 width: 7 * root.drawScale; height: width; radius: width / 2
                                 anchors.right: parent.right; anchors.top: parent.top
@@ -1760,6 +1764,7 @@ Item {
                             // Hovering a tray icon lights an amber outline round it
                             // (motion study "A tray app's pie": 120 ms, shown doubled).
                             Rectangle {
+                                antialiasing: true
                                 objectName: "hoverOutline"
                                 anchors.fill: parent
                                 radius: width / 2
@@ -1828,6 +1833,7 @@ Item {
                             }
                             // PLACEHOLDER hover look: an amber outline (motion studies, traypie: guess).
                             Rectangle {
+                                antialiasing: true
                                 anchors.fill: parent
                                 color: "transparent"
                                 radius: 4
@@ -1862,6 +1868,7 @@ Item {
                 // open. Recall has none, only its amber count (rule 6.3; the
                 // plate keeps a ring for the notification bead).
                 Rectangle {
+                    antialiasing: true
                     objectName: "coreRing"
                     // Inside the core pill: about half the clock across (plates).
                     anchors.centerIn: parent
@@ -1890,6 +1897,7 @@ Item {
                     font.pixelSize: Math.round(13 * root.drawScale)
                 }
                 Rectangle {
+                    antialiasing: true
                     objectName: "recallBadge"
                     visible: coreButton.isRecall && root.recallCount > 0
                     height: 12 * root.drawScale; width: Math.max(height, count.implicitWidth + 5 * root.drawScale)
@@ -1964,6 +1972,7 @@ Item {
                 running: clockArea.containsMouse && !pie.open && !root.folded && root.dragging === ""
             }
             Rectangle {
+                antialiasing: true
                 objectName: "clockTip"
                 visible: clockArea.containsMouse && !tipDelay.running && !pie.open && !root.folded && root.dragging === ""
                 readonly property bool below: root.controller.edge === "top"
@@ -2037,6 +2046,7 @@ Item {
 
         // The sliver: a thin line on its edge, amber at the clock (rule 4.19).
         Rectangle {
+            antialiasing: true
             id: sliver
             objectName: "sliver"
             readonly property bool on: root.presence === "sliver" && !root.controller.revealed
@@ -2045,6 +2055,7 @@ Item {
             opacity: 1 - root.unfold // in as the rest folds away
             color: themePalette.mid
             Rectangle {
+                antialiasing: true
                 color: root.amber
                 readonly property real at: root.vertical ? root.controller.clock.y - root.fp.y : root.controller.clock.x - root.fp.x
                 x: root.vertical ? 0 : at - root.clockSize / 2

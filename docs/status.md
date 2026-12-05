@@ -1085,3 +1085,12 @@ Maintainer's live test: ticks on the wrong side, icons too big.
 - Band glyph boxes are 0.56 of the pill (0.46 for tray pictures), core button
   icons 14 px at the 44 px clock: the drawn icon is about 42 % of the pill
   (plate: 36 to 42 %, measured).
+
+## Anti-aliasing sweep (2026-12-05)
+
+Every rectangle (pills, band ticks, core pill, bead and sliver parts, tray
+peek, face plates and bars, dots, outlines) is antialiased, and tray pictures
+are smooth with mipmaps. Shapes were already on the curve renderer; rotations
+use centred origins (checked: the body turns about the clock, faces about
+their centre); band glyphs are the themes' ThemeIcon (a painted item,
+antialiased). No window-wide MSAA.

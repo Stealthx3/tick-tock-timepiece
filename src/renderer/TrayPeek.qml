@@ -110,6 +110,7 @@ Item {
             onLeavingChanged: if (leaving && peek.fadeMs === 0) Qt.callLater(peek.remove, itemId)
 
             Rectangle { // the glass disc
+                antialiasing: true
                 objectName: "disc"
                 anchors.fill: parent
                 radius: width / 2
@@ -118,6 +119,7 @@ Item {
                 border.width: 1
             }
             Image {
+                smooth: true; mipmap: true
                 id: image
                 anchors.centerIn: parent
                 width: 24; height: 24
@@ -132,6 +134,7 @@ Item {
                 color: "white"
             }
             Rectangle { // the amber dot: it needs attention (rule 4.12)
+                antialiasing: true
                 objectName: "dot"
                 width: 2 * peek.dotRadius; height: width; radius: peek.dotRadius
                 // On the disc's rim at one o'clock-and-a-half, as drawn.
