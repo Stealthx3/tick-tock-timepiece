@@ -453,6 +453,22 @@ sliver)
 behind)
     window Alpha
     start_app
+    # "Show desktop" keeps The Timepiece (a dock), and the windows it hides
+    # no longer cover it.
+    show_desktop() { dbus-send --session --print-reply --dest=org.kde.KWin /KWin org.kde.KWin.showDesktop "boolean:$1" >/dev/null 2>&1; sleep 1; }
+    win Alpha "w.setMaximize(true, true);"
+    waitprop Presence bead
+    check bead-before-show-desktop bead "$(prop Presence)"
+    show_desktop true
+    waitprop Presence placed
+    check show-desktop-placed placed "$(prop Presence)"
+    clock=$(prop ClockRect)
+    "$TT_FAKE" move "$(cx "$clock")" "$(cy "$clock")" sleep 150 click left sleep 600
+    check show-desktop-clickable "boolean true" "$(prop PieOpen)"
+    "$TT_FAKE" key 1 sleep 400
+    show_desktop false
+    waitprop Presence bead
+    check bead-after-show-desktop bead "$(prop Presence)"
     win Alpha "w.fullScreen = true;"
     waitprop Presence behind
     info "windows: $(prop Windows)"

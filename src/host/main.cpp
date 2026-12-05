@@ -1324,7 +1324,9 @@ int main(int argc, char **argv)
                                                     | LayerShellQt::Window::AnchorRight));
     layer->setExclusiveZone(-1);
     layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
-    layer->setScope(u"tick-tock-timepiece"_s);
+    // KWin takes the window type from the scope, and "show desktop" (the home
+    // pie's Table) hides every window but the desktop and docks.
+    layer->setScope(u"dock"_s);
 
     // The tray peek's surface (maintainer decision 39): the overlay layer,
     // above full-screen apps; the whole screen, taking input only on its

@@ -7,6 +7,7 @@
 #include <QRect>
 #include <QSet>
 
+#include <KWindowSystem>
 #include <taskmanager/abstracttasksmodel.h>
 
 using namespace Qt::StringLiterals;
@@ -50,6 +51,7 @@ WindowWatcher::WindowWatcher(MediaWatcher *media, QObject *parent)
     connect(&m_tasks, &QAbstractItemModel::modelReset, this, poke);
     connect(&m_tasks, &QAbstractItemModel::layoutChanged, this, poke);
     connect(m_media, &MediaWatcher::changed, this, poke);
+    connect(KWindowSystem::self(), &KWindowSystem::showingDesktopChanged, this, poke);
 }
 
 void WindowWatcher::setOrigin(QPoint origin)
@@ -63,6 +65,10 @@ void WindowWatcher::setOrigin(QPoint origin)
 QVariantList WindowWatcher::windows() const
 {
     QVariantList out;
+    // "Show desktop" hides the windows without minimizing them: none covers.
+    if (KWindowSystem::showingDesktop()) {
+        return out;
+    }
     QSet<uint> withOrdinaryWindow;
     for (int row = 0; row < m_tasks.rowCount(); ++row) {
         const QModelIndex i = m_tasks.index(row, 0);
