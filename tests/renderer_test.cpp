@@ -776,6 +776,40 @@ private Q_SLOTS:
         QVERIFY(!m_view->property("gone").toBool());
     }
 
+    // Rule 4.2 (maintainer, 2026-12-04): a clock fan's slices reach in
+    // under the clock at every pie zoom and Timepiece size.
+    void clockFanReachesUnderTheClock()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        for (const QString &size : {QStringLiteral("theme"), QStringLiteral("larger")}) {
+            m_view->setProperty("size", size);
+            for (const double zoom : {0.5, 1.0, 2.0}) {
+                QMetaObject::invokeMethod(m_view, "setFanZoom", Q_ARG(QVariant, QStringLiteral("home")), Q_ARG(QVariant, zoom));
+                QTest::qWait(60);
+                const QRectF clock = m_view->property("clockRect").toRectF();
+                QTest::mouseClick(w, Qt::LeftButton, {}, clock.center().toPoint());
+                QVERIFY(pie->property("open").toBool());
+                const QVariantMap level = pie->property("levels").toList().first().toMap();
+                if (!level.contains(QStringLiteral("anchorRadius"))) {
+                    QSKIP("an engine from before pie-engine#64");
+                }
+                QCOMPARE(level.value(QStringLiteral("anchorRadius")).toDouble(), clock.height() / 2);
+                // Drawn from within the clock: no ring of nothing round it.
+                const double apexToEdge = clock.height() / 2 - (clock.center().y() - level.value(QStringLiteral("y")).toDouble());
+                QVERIFY2(level.value(QStringLiteral("innerRadius")).toDouble() <= apexToEdge,
+                         qPrintable(QStringLiteral("%1 > %2").arg(level.value(QStringLiteral("innerRadius")).toDouble()).arg(apexToEdge)));
+                QMetaObject::invokeMethod(pie, "dismiss");
+                // A click low on the clock leaves the fan open too.
+                QTest::mouseClick(w, Qt::LeftButton, {}, QPoint(int(clock.center().x()), int(clock.bottom()) - 2));
+                QVERIFY(pie->property("open").toBool());
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+        }
+        QMetaObject::invokeMethod(m_view, "resetZooms");
+    }
+
     // Rule 4.23: a flicked bead carries on and settles on an edge, on screen.
     void flickTheBead()
     {

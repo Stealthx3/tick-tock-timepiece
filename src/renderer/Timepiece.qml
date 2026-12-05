@@ -1186,7 +1186,12 @@ Item {
         let ok
         if (typeof pie.summonFanJson === "function") {
             ok = pie.summonFanJson(json, f.x, f.y, f.corner ? PieController.CornerFan : PieController.EdgeFan,
-                                   f.spanStart, hubless, dead, PieController.NodeChain, kind === "home", held, fanZoomKey(kind))
+                                   f.spanStart, hubless, dead, PieController.NodeChain, kind === "home", held, fanZoomKey(kind),
+                                   // A fan from the clock (rule 4.2): its slices reach in
+                                   // under the clock at any pie zoom, and the clock's
+                                   // radius is the dead zone (pie-engine#64; an older
+                                   // engine ignores it and uses `dead`).
+                                   hubless ? clockSize / 2 : -1)
         } else {
             // FALLBACK for an engine without the anchored fan: an edge fan
             // with a hub, placed by the engine's edge rule.
