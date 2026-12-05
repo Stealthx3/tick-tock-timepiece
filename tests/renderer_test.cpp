@@ -981,6 +981,7 @@ private Q_SLOTS:
         m_view->setProperty("network", QVariant::fromValue(network));
         m_view->setProperty("bluetooth", QVariant::fromValue(bluetooth));
         m_view->setProperty("holdMs", 150);
+        QTest::qWait(700); // the band grows by the Bluetooth glyph
         QObject *pie = m_view->property("pie").value<QObject *>();
         const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         const auto slice = [&](const QString &id) {
