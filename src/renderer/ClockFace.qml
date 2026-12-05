@@ -166,7 +166,7 @@ Item {
         x: faceRoot.width * 0.14; y: faceRoot.height * 0.76
         width: faceRoot.width * 0.5; height: Math.max(1, 1.5 * faceRoot.unit); radius: height / 2
         color: themePalette.mid
-            antialiasing: true
+        Rectangle { width: parent.width * faceRoot.now.getMinutes() / 60; height: parent.height; radius: height / 2; antialiasing: true; color: faceRoot.amber }
     }
     Row {
         visible: faceRoot.face === "wide-digital"
