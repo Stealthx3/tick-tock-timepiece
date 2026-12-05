@@ -1076,3 +1076,12 @@ class `tick-tock-timepiece`.
 
 Not checked: the real Table slice, and the Overview effect's treatment of docks
 (hand checks).
+
+## Ticks and icon size (2026-12-05)
+
+Maintainer's live test: ticks on the wrong side, icons too big.
+- The clock's ticks run along the inner edge of both bands (upper for a bottom
+  placement; mirrored for the other edges), as on the bird's-eye plate.
+- Band glyph boxes are 0.56 of the pill (0.46 for tray pictures), core button
+  icons 14 px at the 44 px clock: the drawn icon is about 42 % of the pill
+  (plate: 36 to 42 %, measured).
