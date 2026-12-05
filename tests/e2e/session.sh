@@ -456,6 +456,7 @@ behind)
     info "windows: $(prop Windows)"
     check behind-fullscreen behind "$(prop Presence)"
     check reason fullscreen "$(prop Reason)"
+    waitprop Mapped "boolean false"
     check unmapped "boolean false" "$(prop Mapped)"
     clear_spot Alpha 60
     waitprop Presence placed
@@ -466,6 +467,7 @@ behind)
     info "windows: $(prop Windows)"
     check behind-borderless behind "$(prop Presence)"
     check reason-borderless "borderless fullscreen" "$(prop Reason)"
+    waitprop Mapped "boolean false"
     check unmapped-borderless "boolean false" "$(prop Mapped)"
     ;;
 tray)
@@ -637,6 +639,7 @@ peek)
     win Game "w.fullScreen = true;"
     waitprop Presence behind
     check behind behind "$(prop Presence)"
+    waitprop Mapped "boolean false"
     check main-surface-unmapped "boolean false" "$(prop Mapped)"
     info "peek candidates: $(prop PeekCandidates); tray: $(prop TrayItems)"
     check should-peek "$trayid" "$(prop PeekCandidates)"
