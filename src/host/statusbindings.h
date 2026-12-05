@@ -150,6 +150,25 @@ private:
 class NetworkStatus;
 class BluetoothStatus;
 
+/// `output-mute` and `input-mute`: the default output or input muted
+/// (AudioDevices), for the indicator pies' Mute flips.
+class MuteBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    MuteBinding(const QString &id, QObject *audio, bool input, QObject *parent = nullptr);
+
+protected:
+    void switchSource(bool on) override;
+
+private Q_SLOTS:
+    void follow();
+
+private:
+    QObject *m_audio;
+    bool m_input;
+};
+
 /// `wifi`: Wi-Fi switched on (NetworkManager), for the Wi-Fi flip slice
 /// (maintainer decision 31, 2026-11-30). Unavailable without a Wi-Fi device.
 class WifiBinding : public SwitchBinding

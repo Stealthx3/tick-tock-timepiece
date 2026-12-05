@@ -30,6 +30,7 @@
 #include "statusbindings.h"
 #include "statussources.h"
 #ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
+#include "audiodevices.h"
 #include "microphonestatus.h"
 #endif
 #include "trayhost.h"
@@ -459,6 +460,7 @@ public:
             Q_EMIT ScreenChanged(screenName());
         });
         connect(m_root, SIGNAL(notificationSettingsRequested()), this, SLOT(openNotificationSettings()));
+        connect(m_root, SIGNAL(settingsRequested(QString)), this, SLOT(openSettings(QString)));
         m_shown = shownSettings(); // as loaded: only later changes are saved
         connect(m_root, SIGNAL(trayActivated(QString)), this, SLOT(onTrayActivated(QString)));
         // Keep what people chose (rule 4.15).
@@ -1022,6 +1024,14 @@ private Q_SLOTS:
         }
     }
 
+    /// A System Settings page an indicator pie asks for.
+    void openSettings(const QString &page)
+    {
+        if (!QProcess::startDetached(u"systemsettings"_s, {page}) && !QProcess::startDetached(u"kcmshell6"_s, {page})) {
+            qCWarning(lcTimepiece) << "cannot open" << page << ": no systemsettings or kcmshell6";
+        }
+    }
+
     /// Writes only what changed in The Timepiece itself (Move, Clock face,
     /// Always show, Size, Order). Writing everything it shows put values back
     /// over ones System Settings had just written and not yet been heard.
@@ -1353,6 +1363,9 @@ int main(int argc, char **argv)
     timepiece->setProperty("bluetooth", QVariant::fromValue<QObject *>(&bluetooth));
 #ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
     MicrophoneStatus microphone;
+    AudioDevices audio;
+    timepiece->setProperty("audio", QVariant::fromValue<QObject *>(&audio));
+    bindings << new MuteBinding(u"output-mute"_s, &audio, false, &app) << new MuteBinding(u"input-mute"_s, &audio, true, &app);
     timepiece->setProperty("microphone", QVariant::fromValue<QObject *>(&microphone));
 #endif
     // Wi-Fi and Bluetooth are flip slices (maintainer decision 31).

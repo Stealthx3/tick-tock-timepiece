@@ -990,3 +990,19 @@ Questions the design documents do not answer; each has a marked placeholder in c
 - **tick-tock-input:** PieInputArea is used as merged (matrix format 7 since tick-tock-input#19). Still wanted, for rule 4.21: home opened without a pointer brings a hidden Timepiece back, so it needs a signal saying the home pie opened without a pointer.
 - **tick-tock-shell (lab):** a render node in the lab guest (`in-container.sh` already passes `/dev/dri/renderD128` when the guest has one; the guest's 3D is the maintainer's host change, `docs/LAB.md` there) (the full kernel with `vgem`, or a virtio-gpu device) and `--device /dev/dri` in `in-container.sh`. Then nested KWin composites and the e2e tests no longer need `TICKTOCK_TIMEPIECE_COMMIT_STATE`. The integration build should also start passing `TICKTOCK_PIEENGINE_QML_DIR` (or build the engine first), so this project's renderer and e2e tests run there.
 - **tick-tock-shell (standing rules):** the host layer now also needs libtaskmanager (plasma-workspace), KF6 Config and wayland-client. Qt's private Gui headers are optional, for the e2e tests only. `CLAUDE.md`'s "Requirements" line is the integration session's to update. CI's `with-plasma` job installs `plasma-workspace` and `wayland` for it.
+
+## Bluetooth indicator and one pie per indicator (maintainer, 2026-12-04)
+
+- Bluetooth shows in the status band whenever BlueZ has an adapter, and comes and goes with it: faint while off, with the number of connected devices on it.
+- A click or press-drag-release on an indicator opens that indicator's pie: Wi-Fi (switch, networks, settings), Bluetooth (switch, devices, settings), Volume (dial, Mute, outputs, settings), Microphone (Mute microphone, settings), VPN (Disconnect, settings), Battery (power profiles, Brightness, settings).
+- The status pie (rule 4.13) stays: a right-click on the band or an indicator, or a click on the band beside the icons.
+- Open for the design documents: rule 4.13 still says a click on the status band opens the status pie; no plate draws the indicator pies.
+- Themes: glyphs wanted for Bluetooth off and Bluetooth connected (until then: faint `tt-bluetooth` and a count).
+- Not covered by a test: `AudioDevices` (outputs, default output, mute) against a real PipeWire.
+
+Hand check on the Dell (it has Bluetooth hardware):
+
+1. The Bluetooth glyph is in the band; switching Bluetooth off dims it; connecting a device shows 1 on it.
+2. Its pie lists the paired devices; choosing one connects or disconnects it; Bluetooth settings opens.
+3. Volume pie: the outputs are listed, choosing one moves the sound; Mute silences it.
+4. Microphone (while an app records) mutes; VPN Disconnect ends the VPN; the settings slices open their pages.
