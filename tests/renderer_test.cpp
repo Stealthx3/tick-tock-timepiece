@@ -795,7 +795,9 @@ private Q_SLOTS:
                 if (!level.contains(QStringLiteral("anchorRadius"))) {
                     QSKIP("an engine from before pie-engine#64");
                 }
-                QCOMPARE(level.value(QStringLiteral("anchorRadius")).toDouble(), clock.height() / 2);
+                // To the clock's far edge from the apex.
+                const QPointF apex(level.value(QStringLiteral("x")).toDouble(), level.value(QStringLiteral("y")).toDouble());
+                QCOMPARE(level.value(QStringLiteral("anchorRadius")).toDouble(), QLineF(apex, clock.center()).length() + clock.height() / 2);
                 // Drawn from within the clock: no ring of nothing round it.
                 const double apexToEdge = clock.height() / 2 - (clock.center().y() - level.value(QStringLiteral("y")).toDouble());
                 QVERIFY2(level.value(QStringLiteral("innerRadius")).toDouble() <= apexToEdge,
