@@ -1572,7 +1572,7 @@ Item {
                 readonly property bool outerAtStart: (s + e) / 2 < body.clockAt
                 readonly property rect r: !has ? Qt.rect(0, 0, 0, 0)
                     : body.pillRect(outerAtStart ? s : body.clockAt, outerAtStart ? body.clockAt : e, root.pillThickness)
-                readonly property real taper: root.pillThickness * 1.25
+                readonly property real taper: root.pillThickness * 0.8 // the chamfer's length (plates)
                 objectName: "bandPill-" + modelData.key
                 x: r.x; y: r.y; width: r.width; height: r.height
                 rotation: root.vertical ? 90 : 0
@@ -1596,17 +1596,16 @@ Item {
                             strokeWidth: 1
                             startX: 0; startY: 0.5
                             PathLine { x: bandPath.w - bandPath.k; y: 0.5 }
-                            PathCubic { x: bandPath.w - 0.5; y: bandPath.t / 2
-                                        control1X: bandPath.w - bandPath.k * 0.5; control1Y: 0.5
-                                        control2X: bandPath.w - 0.5; control2Y: bandPath.t * 0.2 }
-                            PathCubic { x: bandPath.w - bandPath.k; y: bandPath.t - 0.5
-                                        control1X: bandPath.w - 0.5; control1Y: bandPath.t * 0.8
-                                        control2X: bandPath.w - bandPath.k * 0.5; control2Y: bandPath.t - 0.5 }
+                            // Chamfered to a blunt point (plates), not round.
+                            PathLine { x: bandPath.w - 0.5; y: bandPath.t * 0.38 }
+                            PathLine { x: bandPath.w - 0.5; y: bandPath.t * 0.62 }
+                            PathLine { x: bandPath.w - bandPath.k; y: bandPath.t - 0.5 }
                             PathLine { x: 0; y: bandPath.t - 0.5 }
                         }
                     }
-                    // The clock's ticks along the inner edge, counted from the
-                    // clock outwards, a long one every fifth (PLACEHOLDER step).
+                    // The clock's ticks along the whole inner edge, up to the chamfer,
+                    // counted from the clock outwards, a long one every fifth
+                    // (PLACEHOLDER step).
                     Repeater {
                         model: Math.max(0, Math.floor((bandPill.width - bandPill.taper) / (6 * root.drawScale)))
                         delegate: Rectangle {
