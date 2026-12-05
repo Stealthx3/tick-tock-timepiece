@@ -865,6 +865,29 @@ private Q_SLOTS:
 #endif
     }
 
+    // The shared sizing rule: the clock follows the screen, between clamps,
+    // and the pills and band glyphs follow the clock.
+    void sizedFromTheScreen()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        const QSize before = w->size();
+        const std::pair<QSize, double> screens[] = {{{1024, 600}, 44.0}, {{1366, 768}, 46.08}, {{1920, 1080}, 64.8}, {{3840, 2160}, 80.0}};
+        for (const auto &[size, clock] : screens) {
+            w->resize(size);
+            QTRY_COMPARE(m_view->width(), qreal(size.width()));
+            QTRY_COMPARE(m_view->property("clockSize").toDouble(), clock);
+            const double pill = m_view->property("pillThickness").toDouble();
+            QVERIFY(std::abs(pill / clock - 0.6) < 0.01);
+            const double glyph = m_view->property("glyphSize").toDouble();
+            QVERIFY(std::abs(glyph - 0.78 * pill) <= 0.5);
+            const QRectF r = m_view->property("clockRect").toRectF();
+            QVERIFY(r.bottom() <= size.height() && std::abs(r.center().x() - size.width() / 2.0) <= 1);
+        }
+        w->resize(before);
+        QTRY_COMPARE(m_view->width(), qreal(before.width()));
+    }
+
     // Rule 4.23: a flicked bead carries on and settles on an edge, on screen.
     void flickTheBead()
     {

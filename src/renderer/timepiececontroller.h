@@ -72,6 +72,8 @@ public:
     /// fullscreen, playingMedia, stacking.
     Q_INVOKABLE void setWindows(const QVariantList &windows);
     /// A click on the bead (rule 4.18).
+    /// The clock's diameter the screen asks for (core, clockForScreen).
+    Q_INVOKABLE qreal clockForScreen(qreal width, qreal height) const { return ticktock::timepiece::clockForScreen(width, height); }
     Q_INVOKABLE void openBead();
     /// The bead dragged and let go with its center at (x, y) (rule 4.18): it
     /// settles onto the nearest edge there.
