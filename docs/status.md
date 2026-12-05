@@ -4,6 +4,8 @@
 
 - The home pie and the **Timepiece pie** (was the Tray pie; right-click the clock or a tray band) radiate from the clock, hubless, under the clock. Status, indicator and tray-app pies are drawn above the whole Timepiece; a click where such a pie covers The Timepiece goes to the pie, elsewhere the clock and bands still switch pies as before (open point 11).
 - Renamed: the pie's name is "Timepiece", its descriptor `timepiece.json` (id `timepiece`); a stored `[Layouts] timepiece-tray` moves to `timepiece` once. The internal kind and menu id stay `tray`.
+- Checked by eye on the Dell (nested; engine and themes main): status, volume indicator and tray-app hubs are whole above The Timepiece; the home and Timepiece pies show no gap round the clock at pie zoom 1 and the theme size (this also covers the hand check below). Their slice labels sit low and many truncate (pie engine or theme).
+- `~/src/live` on the Dell predates pie-engine#64, so `clockFanReachesUnderTheClock` skips against it; the run above used its own engine and themes builds.
 - **Interface need:** anything reading the old descriptor id `timepiece-tray` (the layout editor in System Settings) must use `timepiece`. An already installed `timepiece-tray.json` is not removed by an install.
 
 ## Clock fans reach under the clock (2026-12-04, branch `slices-under-clock`)
