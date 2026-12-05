@@ -990,3 +990,9 @@ Questions the design documents do not answer; each has a marked placeholder in c
 - **tick-tock-input:** PieInputArea is used as merged (matrix format 7 since tick-tock-input#19). Still wanted, for rule 4.21: home opened without a pointer brings a hidden Timepiece back, so it needs a signal saying the home pie opened without a pointer.
 - **tick-tock-shell (lab):** a render node in the lab guest (`in-container.sh` already passes `/dev/dri/renderD128` when the guest has one; the guest's 3D is the maintainer's host change, `docs/LAB.md` there) (the full kernel with `vgem`, or a virtio-gpu device) and `--device /dev/dri` in `in-container.sh`. Then nested KWin composites and the e2e tests no longer need `TICKTOCK_TIMEPIECE_COMMIT_STATE`. The integration build should also start passing `TICKTOCK_PIEENGINE_QML_DIR` (or build the engine first), so this project's renderer and e2e tests run there.
 - **tick-tock-shell (standing rules):** the host layer now also needs libtaskmanager (plasma-workspace), KF6 Config and wayland-client. Qt's private Gui headers are optional, for the e2e tests only. `CLAUDE.md`'s "Requirements" line is the integration session's to update. CI's `with-plasma` job installs `plasma-workspace` and `wayland` for it.
+
+## No dodge in a live session (2026-12-04)
+
+- Cause: KWin matches a client's executable against the full path of `Exec=`; the bare `tick-tock-timepiece` never matched, so the window-management protocol was refused and The Timepiece saw no windows. The end-to-end tests skip the permission check, so they could not see it.
+- Fixed: the desktop file is configured with the installed full path (test `host.desktop-file`); presence changes log one info line each, with the reason.
+- `[Timepiece] MoveModifier` now applies live (plan task 6.3).

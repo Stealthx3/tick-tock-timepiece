@@ -727,6 +727,13 @@ modifierdrag)
         stop_app
         rm -f "$XDG_CONFIG_HOME/ticktockrc"
     done
+    # The setting applies live (plan task 6.3).
+    start_app
+    check modifier-default meta "$(prop MoveModifier)"
+    setting Timepiece MoveModifier alt
+    sleep 1
+    check modifier-live alt "$(prop MoveModifier)"
+    stop_app
     ;;
 drag)
     start_app
