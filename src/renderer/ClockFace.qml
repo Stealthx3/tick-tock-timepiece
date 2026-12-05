@@ -46,6 +46,7 @@ Item {
 
     // The face's plate: a disc, or a capsule for the wide digital faceRoot.
     Rectangle {
+        antialiasing: true
         anchors.fill: parent
         radius: height / 2
         // The plates draw the face in the surface's colour (#0e1118), not the
@@ -160,11 +161,13 @@ Item {
     // Wide digital (ct-faces): the time, the day in amber over the date, and
     // the minutes as an amber bar under them.
     Rectangle {
+        antialiasing: true
         visible: faceRoot.face === "wide-digital"
         x: faceRoot.width * 0.14; y: faceRoot.height * 0.76
         width: faceRoot.width * 0.5; height: Math.max(1, 1.5 * faceRoot.unit); radius: height / 2
         color: themePalette.mid
-        Rectangle { width: parent.width * faceRoot.now.getMinutes() / 60; height: parent.height; radius: height / 2; color: faceRoot.amber }
+        Rectangle { width: parent.width * faceRoot.now.getMinutes() / 60; height: parent.height; radius: height / 2; antialiasing: true; color: faceRoot.amber }
+            antialiasing: true
     }
     Row {
         visible: faceRoot.face === "wide-digital"
@@ -197,6 +200,7 @@ Item {
 
     // The hands' amber hub (ct-faces).
     Rectangle {
+        antialiasing: true
         visible: faceRoot.analog
         z: 1
         anchors.centerIn: parent
