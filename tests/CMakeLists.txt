@@ -8,6 +8,12 @@ target_compile_definitions(timepiece_core_version_test PRIVATE EXPECTED_VERSION=
 add_test(NAME tick-tock-timepiece.core.version COMMAND timepiece_core_version_test)
 
 if(TICKTOCK_BUILD_HOST)
+    # --version answers with no display at all.
+    add_test(NAME tick-tock-timepiece.host.version
+        COMMAND ${CMAKE_COMMAND} -E env --unset=DISPLAY --unset=WAYLAND_DISPLAY --unset=QT_QPA_PLATFORM
+            $<TARGET_FILE:tick-tock-timepiece> --version)
+    set_tests_properties(tick-tock-timepiece.host.version PROPERTIES
+        PASS_REGULAR_EXPRESSION "tick-tock-timepiece ${PROJECT_VERSION}")
     add_test(NAME tick-tock-timepiece.host.desktop-file
         COMMAND ${CMAKE_COMMAND} -DHOST_BUILD=${PROJECT_BINARY_DIR}/src/host -DSTAGE=${CMAKE_CURRENT_BINARY_DIR}/desktop-stage
             -P ${CMAKE_CURRENT_SOURCE_DIR}/desktopfile_test.cmake)

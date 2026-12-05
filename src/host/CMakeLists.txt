@@ -83,6 +83,7 @@ if(TARGET TickTock::PieEngineCore)
 else()
     message(STATUS "tick-tock-timepiece: no TickTock::PieEngineCore; per-form pie layouts are left out")
 endif()
+target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_VERSION="${PROJECT_VERSION}")
 install(TARGETS tick-tock-timepiece ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 # KWin hands privileged Wayland interfaces only to programs whose desktop file
 # lists them (here, the window-management protocol libtaskmanager uses).
