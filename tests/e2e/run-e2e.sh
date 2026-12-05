@@ -29,7 +29,8 @@
 # Usage: run-e2e.sh <case> <tick-tock-timepiece> <qml import path>
 #                   <ticktock-fake-input (tick-tock-input)> <timepiece-test-window> <e2e folder>
 #                   [<timepiece-test-trayapp>]
-# TICKTOCK_TEST_KEEP=<dir> keeps the logs and snapshots there;
+# TICKTOCK_TEST_SIZE=<w>x<h> sets the screen (1280x800; for looking, the checks
+# expect the default); TICKTOCK_TEST_KEEP=<dir> keeps the logs and snapshots there;
 # TICKTOCK_WAYLAND_DEBUG=1 traces the app's Wayland requests into app.log;
 # TICKTOCK_KWIN_LOGGING=<rules> sets KWin's logging rules (kwin.log).
 set -u
@@ -46,9 +47,10 @@ fi
 mkdir -p "$home/config" "$home/runtime" "$home/data"
 chmod 700 "$home/runtime"
 
+SIZE="${TICKTOCK_TEST_SIZE:-1280x800}"
 TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_HOME="$home" TT_CASE="$CASE" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_TRAYAPP="$TRAYAPP" TT_HOMEAPP="$HOMEAPP" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/runtime" KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
-    QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="${TICKTOCK_KWIN_LOGGING:-}" timeout 150 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+    QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="${TICKTOCK_KWIN_LOGGING:-}" timeout 150 dbus-run-session -- kwin_wayland --virtual --width "${SIZE%x*}" --height "${SIZE#*x}" --no-lockscreen \
     --exit-with-session "$E2E/session.sh" >"$home/kwin.log" 2>&1
 
 echo "--- result ($CASE)"; cat "$home/result" 2>/dev/null
