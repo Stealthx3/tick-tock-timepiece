@@ -58,7 +58,7 @@ if(TICKTOCK_BUILD_HOST)
     if(Qt6_VERSION VERSION_GREATER_EQUAL 6.9)
         find_package(Qt6 ${QT_MIN_VERSION} QUIET COMPONENTS GuiPrivate)
     endif()
-    find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Config) # LibTaskManager's config needs it too
+    find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Config WindowSystem) # LibTaskManager's config needs Config too
     find_package(LibTaskManager REQUIRED)
     find_package(LayerShellQt REQUIRED)
     find_package(Wayland REQUIRED COMPONENTS Client)
