@@ -203,6 +203,29 @@ void NightLightSwitch::switchSource(bool on)
     }
 }
 
+// ---- Mute -------------------------------------------------------------------
+// Through properties and invokables, so this builds without WirePlumber.
+
+MuteBinding::MuteBinding(const QString &id, QObject *audio, bool input, QObject *parent)
+    : SwitchBinding(id, input ? u"Mute microphone"_s : u"Mute"_s, parent)
+    , m_audio(audio)
+    , m_input(input)
+{
+    connect(m_audio, SIGNAL(changed()), this, SLOT(follow()));
+    follow();
+}
+
+void MuteBinding::follow()
+{
+    const bool available = m_audio->property("available").toBool() && (!m_input || m_audio->property("hasInput").toBool());
+    setState(available, m_audio->property(m_input ? "inputMuted" : "outputMuted").toBool());
+}
+
+void MuteBinding::switchSource(bool on)
+{
+    QMetaObject::invokeMethod(m_audio, m_input ? "setInputMuted" : "setOutputMuted", Q_ARG(bool, on));
+}
+
 // ---- Wi-Fi and Bluetooth ----------------------------------------------------
 
 WifiBinding::WifiBinding(NetworkStatus *network, QObject *parent)

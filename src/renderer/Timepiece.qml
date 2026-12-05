@@ -55,7 +55,8 @@ Item {
     property date now: new Date()
     property bool ownTimer: true
 
-    /// Status glyphs that can show (rule 4.12: only what is off, in use or
+    /// Status glyphs that can show. Bluetooth shows whenever there is an
+    /// adapter (maintainer decision 2026-12-04); the others (rule 4.12: only what is off, in use or
     /// needs attention, plus what people chose to always show): Volume while
     /// muted, the microphone while an app captures audio (maintainer decision
     /// 32, right after Volume), Network while offline, VPN while in use,
@@ -64,6 +65,7 @@ Item {
         { id: "volume", label: "Volume", glyph: "V" },
         { id: "microphone", label: "Microphone", glyph: "M" },
         { id: "network", label: "Network", glyph: "N" },
+        { id: "bluetooth", label: "Bluetooth", glyph: "T" },
         { id: "vpn", label: "VPN", glyph: "P" },
         { id: "battery", label: "Battery", glyph: "B" }
     ]
@@ -119,6 +121,8 @@ Item {
     signal configureRequested()
     /// "Notification settings…": the host opens System Settings there.
     signal notificationSettingsRequested()
+    /// An indicator pie asks for a System Settings page (a KCM's name).
+    signal settingsRequested(string page)
 
     /// The status pie's live values (rule 4.13), from the host: bindings with
     /// tick-tock-controls' interface (docs/bindings.md there), read by
@@ -150,6 +154,10 @@ Item {
     /// `available`, `inUse` (an app captures audio) and `apps` (their names).
     /// Null: its glyph never shows.
     property var microphone: null
+    /// The audio devices, from the host (audiodevices.h): `available`,
+    /// `outputs` ({name, label, current}), `setOutput(name)`. Null: the Volume
+    /// pie lists no outputs.
+    property var audio: null
     /// tick-tock-home, from the host (homelink.h; integration decision 42):
     /// `menuAvailable`, `menu()` (its home menu document) and
     /// `activate(path)`; `available` and `summon(x, y, anchor)` (the fan's apex
@@ -255,7 +263,7 @@ Item {
             if (power && power.charging) return "tt-charging"
             return power && power.low ? "tt-batlow" : "tt-battery"
         }
-        return ({ microphone: "tt-mic", vpn: "tt-vpn" })[i.id] || ""
+        return ({ microphone: "tt-mic", vpn: "tt-vpn", bluetooth: "tt-bluetooth" })[i.id] || ""
     }
     function statusIcon(id, slice) {
         const off = slice.control && slice.control.type === "flip" && !slice.checked
@@ -420,11 +428,104 @@ Item {
         target: root.network
         ignoreUnknownSignals: true
         function onNetworksChanged() {
-            if (root.openPie !== "list:wifi" || !pie.open || root.network.scanning) return
+            const kind = root.openPie
+            if ((kind !== "list:wifi" && kind !== "ind:network") || !pie.open || root.network.scanning) return
+            const held = pie.held
             pie.dismiss()
-            root.openFan("list:wifi", false, root.statusBandRect)
+            root.openFan(kind, held, kind === "list:wifi" ? root.statusBandRect : root.iconRect("network"))
         }
     }
+    // ---- One pie per indicator (maintainer decision 2026-12-04) ----------
+    // A click or a press-drag-release on an indicator opens its own pie,
+    // titled by it. A right-click there, and the band beside the icons,
+    // still open the status pie (rule 4.13).
+    function menuItem(id, label, icon, type, args, more) {
+        return Object.assign({ id: id, label: label, icon: icon, action: { type: type, args: args || {} } }, more || {})
+    }
+    function settingsItem(label, page) { return menuItem("settings", label, "tt-settings", "timepiece.settings", { page: page }) }
+    /// A flip slice over a binding; without one, dimmed in its slot.
+    function flipItem(id, label, icon, binding) {
+        const b = bindingFor(binding)
+        if (!b) return menuItem(id, label, icon, "status.none", {}, { enabled: false })
+        return menuItem(id, label, icon, "status.flip", { status: id },
+                        { control: { type: "flip", binding: binding }, checked: b.available && b.value >= b.maximum, enabled: b.available })
+    }
+    function dialItem(id, label, icon, binding) {
+        const b = bindingFor(binding)
+        if (!b) return menuItem(id, label, icon, "status.none", {}, { enabled: false })
+        // A dial slice has no action (the engine refuses one).
+        return { id: id, label: label, icon: icon, control: { type: "dial", binding: binding },
+                 description: b.available ? percentOf(b) : unknownValue, enabled: b.available }
+    }
+    /// What the indicator says: the hub's second line.
+    function indicatorState(id) {
+        if (id === "network") return liveValue("wifi")
+        if (id === "bluetooth") return liveValue("bluetooth")
+        if (id === "volume") {
+            const b = bindingFor("output-volume")
+            return !b || !b.available ? unknownValue : b.hasToggle && b.toggled ? (b.toggleLabel || "Off") : percentOf(b)
+        }
+        if (id === "microphone") return microphone && microphone.apps && microphone.apps.length ? microphone.apps.join(", ") : "In use"
+        if (id === "vpn") return network && network.vpnName ? network.vpnName : "Off"
+        if (id === "battery") return power && power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : unknownValue
+        return ""
+    }
+    function indicatorItems(id) {
+        if (id === "network") {
+            let found = []
+            if (network && network.scanning)
+                found = [menuItem("searching", "Searching…", "tt-wifi", "status.none", {}, { busy: true, enabled: false })]
+            else if (network && network.wifiEnabled)
+                found = network.networks.slice(0, 6).map((n, i) => menuItem("n" + i, n.ssid, "tt-wifi", "wifi.connect", { ssid: n.ssid },
+                    { description: n.active ? "Connected" : n.strength + "%" + (n.secured && !n.known ? " · password" : "") }))
+            return [flipItem("wifi", "Wi-Fi", "tt-wifi", "wifi")].concat(found, [settingsItem("Network settings…", "kcm_networkmanagement")])
+        }
+        if (id === "bluetooth") {
+            const devices = !bluetooth || !bluetooth.devices ? [] : bluetooth.devices.slice(0, 6).map((d, i) =>
+                menuItem("d" + i, d.name, "tt-bluetooth", "bluetooth.device", { path: d.path }, { description: d.connected ? "Connected" : "" }))
+            return [flipItem("bluetooth", "Bluetooth", "tt-bluetooth", "bluetooth")].concat(devices, [settingsItem("Bluetooth settings…", "kcm_bluetooth")])
+        }
+        if (id === "volume") {
+            const outputs = !audio || !audio.available ? [] : audio.outputs.slice(0, 5).map((o, i) =>
+                menuItem("o" + i, o.label, "tt-audio", "timepiece.output", { name: o.name }, { description: o.current ? "Current" : "" }))
+            return [dialItem("volume", "Volume", "tt-volume", "output-volume"), flipItem("mute", "Mute", "tt-mute", "output-mute")]
+                .concat(outputs, [settingsItem("Sound settings…", "kcm_pulseaudio")])
+        }
+        if (id === "microphone")
+            return [flipItem("mute", "Mute microphone", "tt-mic", "input-mute"), settingsItem("Sound settings…", "kcm_pulseaudio")]
+        if (id === "vpn")
+            return [menuItem("disconnect", "Disconnect", "tt-off", "timepiece.vpn-disconnect", {},
+                             { enabled: !!network && network.vpn }),
+                    settingsItem("Network settings…", "kcm_networkmanagement")]
+        if (id === "battery") {
+            const profiles = !power ? [] : power.profiles.map(p => menuItem(p, profileLabel(p), p === "power-saver" ? "tt-saver" : "tt-power",
+                "timepiece.power-profile", { profile: p }, { description: p === power.activeProfile ? "Current" : "" }))
+            return profiles.concat([dialItem("brightness", "Brightness", "tt-sun", "screen-brightness"),
+                                    settingsItem("Power settings…", "kcm_powerdevilprofilesconfig")])
+        }
+        return []
+    }
+    function indicatorMenuJson(id) {
+        const s = statusItems.find(x => x.id === id)
+        const items = indicatorItems(id)
+        if (!s || !items.length) return ""
+        return JSON.stringify({ format: "org.ticktock.menu", version: 2,
+            menu: { id: "indicator-" + id, label: id === "network" ? "Wi-Fi" : s.label, description: indicatorState(id), items: items } })
+    }
+    /// The indicator at a point of this item, or "".
+    function indicatorAt(x, y) {
+        const hit = visibleStatus.find(s => {
+            const r = iconRect(s.id)
+            return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+        })
+        return hit && shown ? hit.id : ""
+    }
+    function openIndicator(id, held, from) {
+        // The networks fill in when the scan is done.
+        if (id === "network" && network && network.wifiEnabled) network.scan()
+        return openFan("ind:" + id, held, from || iconRect(id))
+    }
+
     function aimedSliceId() {
         const levels = pie.levels
         if (levels.length === 0 || pie.aimedIndex < 0) return ""
@@ -501,7 +602,7 @@ Item {
         const t = name.replace("-", " ")
         return t.charAt(0).toUpperCase() + t.slice(1)
     }
-    readonly property var alwaysCandidates: statusItems.map(s => ({ id: s.id, label: s.label }))
+    readonly property var alwaysCandidates: statusItems.filter(s => s.id !== "bluetooth").map(s => ({ id: s.id, label: s.label }))
         .concat(trayItems.map(t => ({ id: trayKey(t), label: t.title || t.id })))
     /// The Timepiece's size (maintainer decision 2026-12-04): "theme" (the
     /// theme's own), "small", "large" or "larger". It scales the clock, the
@@ -743,7 +844,8 @@ Item {
     // at the right or bottom end. PLACEHOLDER: the core's two buttons sit one
     // each side of the clock when centered (open point).
     // Status glyphs first, then tray apps; one list split across the bands.
-    readonly property var visibleStatus: statusItems.filter(s => alwaysShown.indexOf(s.id) >= 0 || statusOff(s.id))
+    readonly property var visibleStatus: statusItems.filter(s => s.id === "bluetooth" ? !!bluetooth && bluetooth.available
+        : alwaysShown.indexOf(s.id) >= 0 || statusOff(s.id))
         .map(s => ({ kind: "status", id: s.id, key: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false,
                      // Rule 4.12 (artbook 5.13): the microphone is amber while any app records.
                      live: s.id === "microphone" && statusOff(s.id) }))
@@ -993,6 +1095,7 @@ Item {
                    : kind === "tray" ? trayPieMenu
                    : kind.startsWith("list:") ? listMenuJson(kind.slice(5))
                    : kind.startsWith("pad:") ? padMenuJson(kind.slice(4))
+                   : kind.startsWith("ind:") ? indicatorMenuJson(kind.slice(4))
                    : isApp && given !== undefined ? given
                    : (tray && isApp ? tray.menuJson(kind.slice(4)) : "")
         if (!json) {
@@ -1208,6 +1311,12 @@ Item {
             alwaysShown = on ? rest.concat([args.icon]) : rest
         } else if (actionType === "timepiece.notification-settings") {
             notificationSettingsRequested()
+        } else if (actionType === "timepiece.settings") {
+            settingsRequested(args.page)
+        } else if (actionType === "timepiece.output" && audio) {
+            audio.setOutput(args.name)
+        } else if (actionType === "timepiece.vpn-disconnect" && network) {
+            network.disconnectVpn()
         } else if (actionType === "timepiece.configure") {
             configureRequested() // rule 4.15: Configure…
         } else if (actionType === "wifi.connect" && network) {
@@ -1508,6 +1617,47 @@ Item {
                                 border.width: 1.5 * root.drawScale
                                 opacity: iconArea.containsMouse ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: 240 * root.motionScale } }
+                            }
+                            // Bluetooth (PLACEHOLDER: no off glyph yet): faint
+                            // while off, the number of connected devices on it.
+                            Binding {
+                                target: line
+                                property: "opacity"
+                                when: icon.modelData.id === "bluetooth" && !!root.bluetooth && !root.bluetooth.powered
+                                value: 0.4
+                            }
+                            Text {
+                                objectName: "count"
+                                visible: icon.modelData.id === "bluetooth" && !!root.bluetooth && root.bluetooth.powered && root.bluetooth.connected.length > 0
+                                anchors.right: parent.right; anchors.bottom: parent.bottom
+                                text: visible ? root.bluetooth.connected.length : ""
+                                color: root.attentionAmber
+                                font.pixelSize: Math.round(10 * root.drawScale); font.bold: true
+                            }
+                            // An indicator opens its own pie (openIndicator); a
+                            // press with the move modifier still moves.
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: icon.modelData.kind === "status" && root.shown
+                                acceptedButtons: Qt.LeftButton
+                                onPressed: (mouse) => {
+                                    root.controller.noteActivity()
+                                    const r = mapToItem(root, 0, 0, width, height)
+                                    const id = icon.modelData.id
+                                    root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y))
+                                    if (mouse.modifiers & root.moveModifier) root.fanOnClick = { kind: "ind:" + id, from: r }
+                                    else root.openIndicator(id, true, r)
+                                }
+                                onPositionChanged: (mouse) => {
+                                    const p = mapToItem(root, mouse.x, mouse.y)
+                                    if (!root.pressMoved(p, mouse.modifiers) && pie.open) controls.pointerMoved(p.x, p.y)
+                                }
+                                onReleased: (mouse) => {
+                                    const p = mapToItem(root, mouse.x, mouse.y)
+                                    if (root.pressReleased(p)) return
+                                    if (pie.open) controls.pointerReleased(p.x, p.y)
+                                }
+                                onCanceled: root.pressReleased(root.dragAt)
                             }
                             // Tray apps (rule 4.14): a click activates the app; a
                             // right-click opens its own menu as a fan from the icon.
@@ -1891,6 +2041,13 @@ Item {
             // whose pie is open closes it, like a Start button; a click on
             // the other one switches to its pie.
             const onClock = onTimepiece(mouse.x, mouse.y, root.clockRect)
+            const indicator = root.indicatorAt(mouse.x, mouse.y)
+            if (indicator !== "") {
+                const same = root.openPie === "ind:" + indicator
+                pie.dismiss()
+                if (!same) root.openIndicator(indicator, true)
+                return
+            }
             const onBand = onTimepiece(mouse.x, mouse.y, root.statusBandRect)
             if (onClock || onBand) {
                 const kind = onClock ? "home" : "status"
