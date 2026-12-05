@@ -49,6 +49,9 @@ Window {
     Window {
         id: peekWindow
         objectName: "trayPeek"
+        // Not a transient of the main window: hiding that (behind, after its
+        // fade) would take the peek with it.
+        transientParent: null
         color: "transparent"
         flags: Qt.FramelessWindowHint
         visible: trayPeek.active
