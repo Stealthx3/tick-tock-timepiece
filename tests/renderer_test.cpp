@@ -394,7 +394,7 @@ private Q_SLOTS:
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
         const QRectF bead = m_view->property("inputRegion").toRectF();
-        QCOMPARE(bead.width(), 44.0);
+        QCOMPARE(bead.width(), 33.0); // rule 4.22: 75 %
         m_controller->setProperty("rebeadDelay", 200);
         QMetaObject::invokeMethod(m_controller, "setWindows",
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));

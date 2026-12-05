@@ -980,7 +980,9 @@ Item {
             poseAnimation.start()
         }
     }
-    onPoseChanged: Qt.callLater(retarget)
+    // Without motion the parts follow at once; a move waits for every part
+    // of the new layout first.
+    onPoseChanged: if (moveMs === 0 || width + "x" + height !== poseScreen) retarget(); else Qt.callLater(retarget)
     NumberAnimation { id: poseAnimation; target: root; property: "poseT"; from: 0; to: 1; easing.type: Easing.InOutCubic }
 
     readonly property var drawnClock: poseNow("clock")
