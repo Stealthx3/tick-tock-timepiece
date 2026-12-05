@@ -154,7 +154,8 @@ show)
     # home pie opens in The Timepiece itself.
     check home-pie-here "boolean false" "$(prop HomeExternal)"
     shape=$(prop PieShape); info "home fan: $shape"
-    checkmatch fan-from-the-clock "edge-fan 270 $x,*" "$shape"
+    # Rule 4.2: no hub; the clock takes its place.
+    checkmatch fan-from-the-clock "edge-fan 270 $x,* hubless" "$shape"
     "$TT_FAKE" move $((x - 60)) $((y - 160)) sleep 300
     call Snapshot "string:$h/show-home.png"
     # The first slice is at the far left; a click there chooses it.
@@ -603,6 +604,7 @@ home)
     check home-pie-open "boolean true" "$(prop PieOpen)"
     check from-tick-tock-home tick-tock-home "$(prop HomeSource)"
     check drawn-here "boolean false" "$(prop HomeExternal)"
+    checkmatch no-hub "* hubless" "$(prop PieShape)" # rule 4.2, home's menu drawn here
     info "home slices: $(prop Slices)"
     checkmatch home-menu "Apps|*" "$(prop Slices)"
     # Choose a leaf: the first enabled top-level one that is not a submenu.
