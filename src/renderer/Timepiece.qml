@@ -321,6 +321,7 @@ Item {
             // choosing one activates it, as a click on its icon does.
             return { id: s.id, label: s.label, description: liveValue(s.id),
                      items: trayItems.map(t => ({ id: "tray-" + trayItems.indexOf(t), label: t.title || t.id,
+                         kind: "app", // the hub previews its icon (rule 1.3)
                          icon: t.icon || "", description: t.status === "NeedsAttention" ? "Needs attention" : "",
                          action: { type: "tray.activate", args: { item: t.id } } })) }
         }
