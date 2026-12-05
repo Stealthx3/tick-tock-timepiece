@@ -1178,13 +1178,23 @@ private:
 
 int main(int argc, char **argv)
 {
+    // --version and --help need no session (a check over SSH): without this,
+    // Qt aborts for want of a display before the options are read.
+    for (int i = 1; i < argc; ++i) {
+        const QByteArrayView a(argv[i]);
+        if (a == "--version" || a == "-v" || a == "--help" || a == "-h" || a == "--help-all") {
+            qputenv("QT_QPA_PLATFORM", "offscreen");
+        }
+    }
     QGuiApplication app(argc, argv);
+    app.setApplicationVersion(QStringLiteral(TICKTOCK_TIMEPIECE_VERSION));
     app.setApplicationName(u"tick-tock-timepiece"_s);
     app.setDesktopFileName(u"org.ticktock.Timepiece"_s);
     app.setQuitOnLastWindowClosed(false);
 
     QCommandLineParser parser;
     parser.addHelpOption();
+    parser.addVersionOption();
     QCommandLineOption placement(u"placement"_s, u"Default placement, for example bottom-center (rule 4.8); otherwise the saved one."_s, u"name"_s);
     QCommandLineOption rebead(u"rebead-ms"_s, u"How long an opened bead waits before folding back (tests)."_s, u"ms"_s);
     QCommandLineOption motion(u"motion"_s,
