@@ -957,6 +957,7 @@ Item {
     property var poseFrom: null
     property var poseTo: null
     property real poseT: 1
+    property string poseScreen
     function poseNow(key) {
         const to = poseTo ? poseTo[key] : pose[key]
         if (!poseFrom || poseT >= 1) return to
@@ -966,7 +967,10 @@ Item {
         if (poseTo && JSON.stringify(pose) === JSON.stringify(poseTo)) return
         const from = {}
         for (const key in pose) from[key] = poseNow(key)
-        const ms = poseTo ? moveMs : 0
+        // A new screen size (the first one too) is not a move.
+        const screen = width + "x" + height
+        const ms = poseTo && screen === poseScreen ? moveMs : 0
+        poseScreen = screen
         poseAnimation.stop()
         poseFrom = from
         poseT = ms > 0 ? 0 : 1

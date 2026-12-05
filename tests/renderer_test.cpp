@@ -734,7 +734,7 @@ private Q_SLOTS:
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
         // Half way: every part is part way into the clock, together.
-        QTRY_VERIFY(m_view->property("poseT").toDouble() > 0.3);
+        QTRY_VERIFY(m_view->property("morphing").toBool() && m_view->property("poseT").toDouble() > 0.3);
         const double k = (mid(clock).x() - mid(band).x()) / bandAway;
         QVERIFY2(k > 0 && k < 1, qPrintable(QString::number(k)));
         QVERIFY(qAbs((mid(clock).x() - mid(recall).x()) / recallAway - k) < 0.02);
