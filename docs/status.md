@@ -1054,3 +1054,25 @@ Hand check on the Dell (it has Bluetooth hardware):
 2. Its pie lists the paired devices; choosing one connects or disconnects it; Bluetooth settings opens.
 3. Volume pie: the outputs are listed, choosing one moves the sound; Mute silences it.
 4. Microphone (while an app records) mutes; VPN Disconnect ends the VPN; the settings slices open their pages.
+
+## Show desktop (2026-12-04)
+
+The home pie's Table slice puts KWin into "show desktop", which hides every
+window but the desktop and docks: The Timepiece vanished.
+
+- The Timepiece's surface and its keyboard surface now have the layer-shell
+  scope `dock`, so KWin keeps them. The keyboard surface needs it too:
+  activating it on hover otherwise ends "show desktop".
+- Windows hidden by "show desktop" no longer make The Timepiece move, fold or
+  hide (`KWindowSystem::showingDesktop`; new link to KF6::WindowSystem).
+- The tray peek's surface keeps its own scope: it only shows above full-screen
+  apps.
+- Checked nested on the Dell (e2e `behind`): shown desktop keeps it placed and
+  clickable, a fullscreen window still unmaps it.
+
+Interface note: KWin now reports The Timepiece's windows as docks (window
+type), no longer with the scope `tick-tock-timepiece`; match them by resource
+class `tick-tock-timepiece`.
+
+Not checked: the real Table slice, and the Overview effect's treatment of docks
+(hand checks).

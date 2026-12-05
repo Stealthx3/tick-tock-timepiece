@@ -473,7 +473,8 @@ public:
         keysLayer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorBottom | LayerShellQt::Window::AnchorLeft));
         keysLayer->setExclusiveZone(0);
         keysLayer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
-        keysLayer->setScope(u"tick-tock-timepiece-keys"_s);
+        // A dock too: taking the keyboard on hover must not end "show desktop".
+        keysLayer->setScope(u"dock"_s);
         m_keys->target = [this]() -> QObject * {
             return m_root->findChild<QQuickItem *>(pieOpen() ? u"pieInput"_s : u"clockZoomInput"_s);
         };

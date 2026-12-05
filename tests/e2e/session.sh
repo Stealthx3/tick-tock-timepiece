@@ -453,22 +453,6 @@ sliver)
 behind)
     window Alpha
     start_app
-    # "Show desktop" keeps The Timepiece (a dock), and the windows it hides
-    # no longer cover it.
-    show_desktop() { dbus-send --session --print-reply --dest=org.kde.KWin /KWin org.kde.KWin.showDesktop "boolean:$1" >/dev/null 2>&1; sleep 1; }
-    win Alpha "w.setMaximize(true, true);"
-    waitprop Presence bead
-    check bead-before-show-desktop bead "$(prop Presence)"
-    show_desktop true
-    waitprop Presence placed
-    check show-desktop-placed placed "$(prop Presence)"
-    clock=$(prop ClockRect)
-    "$TT_FAKE" move "$(cx "$clock")" "$(cy "$clock")" sleep 150 click left sleep 600
-    check show-desktop-clickable "boolean true" "$(prop PieOpen)"
-    "$TT_FAKE" key 1 sleep 400
-    show_desktop false
-    waitprop Presence bead
-    check bead-after-show-desktop bead "$(prop Presence)"
     win Alpha "w.fullScreen = true;"
     waitprop Presence behind
     info "windows: $(prop Windows)"
@@ -487,6 +471,27 @@ behind)
     check reason-borderless "borderless fullscreen" "$(prop Reason)"
     waitprop Mapped "boolean false"
     check unmapped-borderless "boolean false" "$(prop Mapped)"
+    # "Show desktop" (the home pie's Table) keeps The Timepiece, a dock, and
+    # the windows it hides no longer cover it. Hovering and clicking the
+    # clock leave the desktop shown. (Toggled by script: over D-Bus KWin ends
+    # it when the caller leaves the bus.)
+    showing() { dbus-send --session --print-reply=literal --dest=org.kde.KWin /KWin org.freedesktop.DBus.Properties.Get string:org.kde.KWin string:showingDesktop 2>/dev/null | awk '{ print $NF }'; }
+    clear_spot Alpha 60
+    waitprop Presence placed
+    win Alpha "w.noBorder = false; w.setMaximize(true, true);"
+    waitprop Presence bead
+    check bead-before-show-desktop bead "$(prop Presence)"
+    kwin_js "workspace.slotToggleShowDesktop();"
+    waitprop Presence placed
+    check show-desktop-placed placed "$(prop Presence)"
+    clock=$(prop ClockRect)
+    "$TT_FAKE" move "$(cx "$clock")" "$(cy "$clock")" sleep 600 click left sleep 600
+    check show-desktop-clickable "boolean true" "$(prop PieOpen)"
+    check desktop-still-shown true "$(showing)"
+    "$TT_FAKE" key 1 sleep 400
+    kwin_js "workspace.slotToggleShowDesktop();"
+    waitprop Presence bead
+    check bead-after-show-desktop bead "$(prop Presence)"
     ;;
 tray)
     start_app
