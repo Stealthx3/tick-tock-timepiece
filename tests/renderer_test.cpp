@@ -824,7 +824,7 @@ private Q_SLOTS:
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
         QObject *pie = m_view->property("pie").value<QObject *>();
-        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint());
+        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
         QVERIFY(pie->property("open").toBool());
         QVERIFY(m_view->property("pieAbove").toBool());
         const QVariantMap level = pie->property("levels").toList().first().toMap();
