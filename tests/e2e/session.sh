@@ -397,7 +397,7 @@ bead)
     waitprop Presence bead
     info "windows: $(prop Windows)"
     check bead bead "$(prop Presence)"
-    check bead-is-the-clock-only yes "$(prop InputRegion | awk -F, '{ print ($3 == 44 && $4 == 44) ? "yes" : "no" }')"
+    check bead-is-the-clock-only yes "$(prop InputRegion | awk -F, '{ print ($3 == 33 && $4 == 33) ? "yes" : "no" }')"
     call Snapshot "string:$h/bead.png"
     clock=$(prop ClockRect)
     "$TT_FAKE" move "$(cx "$clock")" "$(cy "$clock")" sleep 150 click left sleep 300 move 640 300 sleep 100

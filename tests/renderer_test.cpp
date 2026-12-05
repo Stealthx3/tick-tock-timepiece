@@ -719,7 +719,8 @@ private Q_SLOTS:
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
-        QTRY_VERIFY(!m_view->property("morphing").toBool());
+        QTRY_VERIFY(!m_view->property("zoomSettling").toBool());
+        QVERIFY(!m_view->property("morphing").toBool());
         QQuickItem *clock = findItem(w->contentItem(), QStringLiteral("clock"));
         QQuickItem *band = findItem(w->contentItem(), QStringLiteral("band-before"));
         QQuickItem *recall = findItem(w->contentItem(), QStringLiteral("core-recall"));
