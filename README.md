@@ -2,7 +2,7 @@
 
 The Timepiece for Tick-Tock, the pie-driven shell for KDE Plasma. Release 1, component 6.
 
-The clock button and its five faces, the core and bands, the status pie, tray app pies and the Tray pie, and getting out of the way: dodge, bead, sliver and behind fullscreen, across the ten placements.
+The clock button and its five faces, the core and bands, the status pie, tray app pies and the Timepiece pie, and getting out of the way: dodge, bead, sliver and behind fullscreen, across the ten placements.
 
 | | |
 |---|---|

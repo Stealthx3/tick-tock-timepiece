@@ -1,5 +1,11 @@
 # Status
 
+## Band pies above, and the Timepiece pie (2026-12-04, branch `timepiece-pie`)
+
+- The home pie and the **Timepiece pie** (was the Tray pie; right-click the clock or a tray band) radiate from the clock, hubless, under the clock. Status, indicator and tray-app pies are drawn above the whole Timepiece; a click where such a pie covers The Timepiece goes to the pie, elsewhere the clock and bands still switch pies as before (open point 11).
+- Renamed: the pie's name is "Timepiece", its descriptor `timepiece.json` (id `timepiece`); a stored `[Layouts] timepiece-tray` moves to `timepiece` once. The internal kind and menu id stay `tray`.
+- **Interface need:** anything reading the old descriptor id `timepiece-tray` (the layout editor in System Settings) must use `timepiece`. An already installed `timepiece-tray.json` is not removed by an install.
+
 ## Clock fans reach under the clock (2026-12-04, branch `slices-under-clock`)
 
 Fans from the clock pass `anchorRadius` (tick-tock-pie-engine#64) to `summonFanJson`: no empty hub space, the slices run behind the clock at every pie zoom. Band fans are unchanged.

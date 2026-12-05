@@ -3,7 +3,7 @@
 //
 // The Timepiece's layer-shell surface (main.cpp sets it up): transparent,
 // covering its screen, with The Timepiece drawn where it sits. Configure… in
-// the Tray pie opens the tray settings in an ordinary window (rule 4.15).
+// the Timepiece pie opens the tray settings in an ordinary window (rule 4.15).
 // The time comes from Plasma's own clock (org.kde.plasma.clock, the digital
 // clock's), which ticks on the minute (or the second, for the detailed face)
 // and follows time zone and system clock changes.
