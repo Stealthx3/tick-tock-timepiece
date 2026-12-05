@@ -382,7 +382,7 @@ private Q_SLOTS:
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         const QRectF recall = m_view->property("recallRect").toRectF();
         const QRectF clock = m_view->property("clockRect").toRectF();
-        QCOMPARE(recall.width(), 32.0);
+        QCOMPARE(recall.width(), 32.0 * 48 / 44); // a 48 px clock on 800 px of screen
         QVERIFY(recall.right() <= clock.left() + 0.5); // centered: left of the clock
         QVERIFY(m_controller->property("footprint").toRectF().contains(recall));
         m_view->setProperty("recallCount", 3);
@@ -404,7 +404,7 @@ private Q_SLOTS:
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
         const QRectF bead = m_view->property("inputRegion").toRectF();
-        QCOMPARE(bead.width(), 33.0); // rule 4.22: 75 %
+        QCOMPARE(bead.width(), 36.0); // rule 4.22: 75 %
         m_controller->setProperty("rebeadDelay", 200);
         QMetaObject::invokeMethod(m_controller, "setWindows",
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
@@ -927,10 +927,10 @@ private Q_SLOTS:
         QTest::mouseRelease(w, Qt::LeftButton, {}, p);
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
         QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("right-top"));
-        QCOMPARE(m_controller->property("clock").toPointF(), QPointF(1252, 300));
+        QCOMPARE(m_controller->property("clock").toPointF(), QPointF(1250, 300));
         QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("bottom-center")); // the bead is not the default
         // A click opens it there, running along the right edge.
-        QTRY_COMPARE(m_view->property("clockRect").toRectF().center(), QPointF(1252, 300));
+        QTRY_COMPARE(m_view->property("clockRect").toRectF().center(), QPointF(1250, 300));
         QTest::mouseClick(w, Qt::LeftButton, {}, QPoint(1252, 300));
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("open-bead"));
         QVERIFY(m_controller->property("vertical").toBool());
