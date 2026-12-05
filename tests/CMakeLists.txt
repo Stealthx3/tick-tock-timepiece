@@ -56,6 +56,13 @@ if(TICKTOCK_BUILD_RENDERER AND _have_engine_qml)
     ecm_add_test(renderer_test.cpp
         TEST_NAME tick-tock-timepiece.renderer.timepiece
         LINK_LIBRARIES Qt6::Quick Qt6::QuickTest Qt6::Test)
+    if(TARGET TickTock::PieEngineCore)
+        set(_t tick-tock-timepiece.renderer.timepiece)
+        target_sources(${_t} PRIVATE ${PROJECT_SOURCE_DIR}/src/host/formlayouts.h)
+        target_include_directories(${_t} PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+        target_link_libraries(${_t} TickTock::PieEngineCore)
+        target_compile_definitions(${_t} PRIVATE TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS=1)
+    endif()
     set_tests_properties(tick-tock-timepiece.renderer.timepiece PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-config")
 elseif(TICKTOCK_BUILD_RENDERER)

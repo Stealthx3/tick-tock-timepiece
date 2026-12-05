@@ -76,6 +76,13 @@ if(TARGET TickTock::ContextPiesHost)
 else()
     message(STATUS "tick-tock-timepiece: no TickTock::ContextPiesHost; the tray app pie uses its own DBusMenu reader")
 endif()
+if(TARGET TickTock::PieEngineCore)
+    target_sources(tick-tock-timepiece PRIVATE formlayouts.h)
+    target_link_libraries(tick-tock-timepiece PRIVATE TickTock::PieEngineCore)
+    target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS=1)
+else()
+    message(STATUS "tick-tock-timepiece: no TickTock::PieEngineCore; per-form pie layouts are left out")
+endif()
 install(TARGETS tick-tock-timepiece ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 # KWin hands privileged Wayland interfaces only to programs whose desktop file
 # lists them (here, the window-management protocol libtaskmanager uses).

@@ -543,6 +543,9 @@ Item {
     /// list of "item:<id>" and "empty" per pie id, slot i the i-th from the
     /// fan's start. No key: the default.
     property var layouts: ({})
+    /// The orders per fan form ([Layouts] <id>@fan, <id>@corner), from the
+    /// host: `apply(json, pieId)`. Null without it.
+    property var formLayouts: null
     /// Slices a layout must keep, per pie (the descriptors' "fixed").
     readonly property var fixedSlices: ({ "timepiece": ["configure"] })
     /// `items` in the pie's stored layout. A gap is an empty, disabled slot
@@ -1162,7 +1165,7 @@ Item {
         }
         pendingAppMenu = null
         // 3. The placeholder home menu.
-        const json = kind === "home" ? (homeJson || homeMenu)
+        let json = kind === "home" ? (homeJson || homeMenu)
                    : kind === "status" ? statusMenuJson()
                    : kind === "tray" ? trayPieMenu
                    : kind.startsWith("list:") ? listMenuJson(kind.slice(5))
@@ -1170,6 +1173,8 @@ Item {
                    : kind.startsWith("ind:") ? indicatorMenuJson(kind.slice(4))
                    : isApp && given !== undefined ? given
                    : (tray && isApp ? tray.menuJson(kind.slice(4)) : "")
+        const editable = kind === "status" ? "timepiece-status" : kind === "tray" ? "timepiece" : ""
+        if (json && editable && formLayouts) json = formLayouts.apply(json, editable)
         if (!json) {
             console.info("Timepiece: nothing to open for", kind)
             return false
