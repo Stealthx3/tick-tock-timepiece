@@ -453,8 +453,9 @@ Item {
     function dialItem(id, label, icon, binding) {
         const b = bindingFor(binding)
         if (!b) return menuItem(id, label, icon, "status.none", {}, { enabled: false })
-        return menuItem(id, label, icon, "status.none", {},
-                        { control: { type: "dial", binding: binding }, description: b.available ? percentOf(b) : unknownValue, enabled: b.available })
+        // A dial slice has no action (the engine refuses one).
+        return { id: id, label: label, icon: icon, control: { type: "dial", binding: binding },
+                 description: b.available ? percentOf(b) : unknownValue, enabled: b.available }
     }
     /// What the indicator says: the hub's second line.
     function indicatorState(id) {

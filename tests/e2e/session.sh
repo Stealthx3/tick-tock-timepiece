@@ -240,7 +240,7 @@ statuspie)
     # NightLight pair binding of tick-tock-controls, in the pie's place.
     case "$(prop StatusValues)" in
     *night-light=*)
-        "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 500
+        "$TT_FAKE" move "$ex" "$y" sleep 150 click left sleep 500
         p=$(ask SlicePoint "string:Night light")
         "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 down left sleep 900 up left sleep 400
         check night-light-hold-opens-the-pad hub-pad "$(prop ActiveControl)"
