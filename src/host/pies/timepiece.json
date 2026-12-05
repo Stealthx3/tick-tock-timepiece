@@ -23,7 +23,7 @@
     {
       "id": "always",
       "label": "Always show",
-      "icon": "tt-favorite"
+      "icon": "tt-pin"
     },
     {
       "id": "order",
@@ -33,7 +33,7 @@
     {
       "id": "notifications",
       "label": "Notifications",
-      "icon": "tt-messages"
+      "icon": "tt-bell"
     },
     {
       "id": "configure",

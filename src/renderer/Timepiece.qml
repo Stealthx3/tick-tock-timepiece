@@ -654,7 +654,7 @@ Item {
               items: controller.faces().map(f => ({ id: f, label: controller.faceLabel(f),
                   description: f === face ? "Current" : "",
                   action: { type: "timepiece.face", args: { face: f } } })) },
-            { id: "always", label: "Always show", icon: "tt-favorite",
+            { id: "always", label: "Always show", icon: "tt-pin",
               items: alwaysCandidates.map(c => ({ id: c.id, label: c.label, control: { type: "flip" },
                   checked: alwaysShown.indexOf(c.id) >= 0,
                   action: { type: "timepiece.always-show", args: { icon: c.id } } })) },
@@ -666,7 +666,7 @@ Item {
                       { id: "later", label: "Move later", enabled: n < icons.length - 1,
                         action: { type: "timepiece.order", args: { icon: c.key, by: "1" } } } ] })) }
               : { id: "order", label: "Order", icon: "tt-queue", enabled: false, action: { type: "timepiece.order", args: {} } },
-            { id: "notifications", label: "Notifications", icon: "tt-messages", items: notificationItems() },
+            { id: "notifications", label: "Notifications", icon: "tt-bell", items: notificationItems() },
             { id: "configure", label: "Configure…", icon: "tt-settings", action: { type: "timepiece.configure", args: {} } }
         ]) }
     })
