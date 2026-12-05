@@ -321,6 +321,7 @@ Item {
             // choosing one activates it, as a click on its icon does.
             return { id: s.id, label: s.label, description: liveValue(s.id),
                      items: trayItems.map(t => ({ id: "tray-" + trayItems.indexOf(t), label: t.title || t.id,
+                         kind: "app", // the hub previews its icon (rule 1.3)
                          icon: t.icon || "", description: t.status === "NeedsAttention" ? "Needs attention" : "",
                          action: { type: "tray.activate", args: { item: t.id } } })) }
         }
@@ -619,7 +620,10 @@ Item {
     readonly property var sizeFactors: ({ theme: 1, small: 0.85, large: 1.25, larger: 1.5 })
     readonly property var sizeLabels: ({ theme: "Theme size", small: "Small", large: "Large", larger: "Larger" })
     readonly property string sizeName: sizeFactors[size] !== undefined ? size : "theme"
-    readonly property real drawScale: zoomScale * sizeFactors[sizeName]
+    /// The size the screen asks for, over the 44 px clock the sizes below are
+    /// written for (the core's clockForScreen).
+    readonly property real screenScale: controller.clockForScreen(width, height) / 44
+    readonly property real drawScale: zoomScale * sizeFactors[sizeName] * screenScale
     /// The order of the band icons (same decision): status ids and tray app
     /// keys. Listed icons come first, in this order; the others follow in
     /// their usual order. Empty: today's order.
@@ -801,14 +805,19 @@ Item {
     /// The wide digital face spells out the time, day and date in a capsule
     /// (plate p. 85), so its clock is longer along the edge.
     readonly property real clockLength: face === "wide-digital" && !vertical ? 104 * drawScale : clockSize
-    /// The outer bands' thickness (plates: 0.56 of the clock).
-    readonly property real pillThickness: 24 * drawScale
+    /// The outer bands' thickness (plates: about 0.6 of the clock).
+    readonly property real pillThickness: 26.4 * drawScale
     /// The core pill's thickness (plates: 0.70 of the clock), raised above the bands.
-    readonly property real coreThickness: 30 * drawScale
+    readonly property real coreThickness: 31 * drawScale
     /// Each core button's length along the edge (PLACEHOLDER).
     readonly property real buttonSize: 32 * drawScale
     readonly property real iconSize: 28 * drawScale
-    readonly property real bandPadding: 6 * drawScale
+    /// A band glyph's box, from the pill: the line icons draw about three
+    /// quarters of their box, so they fill some 58 % of the pill. Tray apps'
+    /// own pictures reach nearer their edges. Whole pixels, for sharpness.
+    readonly property int glyphSize: Math.round(pillThickness * 0.78)
+    readonly property int pictureSize: Math.round(pillThickness * 0.68)
+    readonly property real bandPadding: 10 * drawScale // clear of the taper
 
     readonly property int slideMs: 600 * motionScale
     readonly property int returnMs: 1280 * motionScale
@@ -1560,7 +1569,7 @@ Item {
                 readonly property bool outerAtStart: (s + e) / 2 < body.clockAt
                 readonly property rect r: !has ? Qt.rect(0, 0, 0, 0)
                     : body.pillRect(outerAtStart ? s : body.clockAt, outerAtStart ? body.clockAt : e, root.pillThickness)
-                readonly property real taper: root.pillThickness * 0.9 // PLACEHOLDER curve
+                readonly property real taper: root.pillThickness * 1.25
                 objectName: "bandPill-" + modelData.key
                 x: r.x; y: r.y; width: r.width; height: r.height
                 rotation: root.vertical ? 90 : 0
@@ -1585,11 +1594,11 @@ Item {
                             startX: 0; startY: 0.5
                             PathLine { x: bandPath.w - bandPath.k; y: 0.5 }
                             PathCubic { x: bandPath.w - 0.5; y: bandPath.t / 2
-                                        control1X: bandPath.w - bandPath.k * 0.35; control1Y: 0.5
-                                        control2X: bandPath.w - 0.5; control2Y: bandPath.t * 0.25 }
+                                        control1X: bandPath.w - bandPath.k * 0.5; control1Y: 0.5
+                                        control2X: bandPath.w - 0.5; control2Y: bandPath.t * 0.2 }
                             PathCubic { x: bandPath.w - bandPath.k; y: bandPath.t - 0.5
-                                        control1X: bandPath.w - 0.5; control1Y: bandPath.t * 0.75
-                                        control2X: bandPath.w - bandPath.k * 0.35; control2Y: bandPath.t - 0.5 }
+                                        control1X: bandPath.w - 0.5; control1Y: bandPath.t * 0.8
+                                        control2X: bandPath.w - bandPath.k * 0.5; control2Y: bandPath.t - 0.5 }
                             PathLine { x: 0; y: bandPath.t - 0.5 }
                         }
                     }
@@ -1714,7 +1723,7 @@ Item {
                             Image {
                                 id: image
                                 anchors.centerIn: parent
-                                width: 20 * root.drawScale; height: width
+                                width: root.pictureSize; height: width
                                 sourceSize: Qt.size(width, height)
                                 // The host provides "image://icon/<name>" (the icon theme).
                                 source: icon.modelData.icon ? "image://icon/" + icon.modelData.icon : ""
@@ -1724,7 +1733,8 @@ Item {
                             ThemeIcon {
                                 id: line
                                 anchors.centerIn: parent
-                                width: 20 * root.drawScale; height: width
+                                objectName: "glyph"
+                                width: root.glyphSize; height: width
                                 name: root.bandIcon(icon.modelData)
                                 color: icon.modelData.live ? "#0e1118" : themePalette.windowText
                                 visible: !image.visible && name !== "" && valid
@@ -1845,9 +1855,11 @@ Item {
                 scale: Math.min(1, r.width / root.buttonSize)
                 // PLACEHOLDER dimming of an overview button with no overview.
                 opacity: root.unfold * (!isRecall && !root.overviewAvailable ? 0.4 : 1)
-                // While notifications wait, the recall button wears an amber
-                // ring and its amber count (rule 6.3).
+                // The overview button wears an amber ring while the overview is
+                // open. Recall has none, only its amber count (rule 6.3; the
+                // plate keeps a ring for the notification bead).
                 Rectangle {
+                    objectName: "coreRing"
                     // Inside the core pill: about half the clock across (plates).
                     anchors.centerIn: parent
                     width: root.coreThickness - 6 * root.drawScale; height: width
@@ -1855,15 +1867,15 @@ Item {
                     color: "transparent"
                     border.color: root.amber
                     border.width: 2
-                    visible: coreButton.isRecall ? root.recallCount > 0 : root.overviewLit
+                    visible: !coreButton.isRecall && root.overviewLit
                 }
                 // The artbook's icons (ct-anatomy): a speech bubble for recall,
-                // three windows for the overview; the waiting count is a badge.
+                // three windows for the overview (themes' tt-expose); the waiting count is a badge.
                 ThemeIcon {
                     id: coreIcon
                     anchors.centerIn: parent
                     width: 18 * root.drawScale; height: width
-                    name: coreButton.isRecall ? "tt-messages" : "tt-overview"
+                    name: coreButton.isRecall ? "tt-messages" : "tt-expose"
                     color: themePalette.windowText
                     visible: valid
                 }

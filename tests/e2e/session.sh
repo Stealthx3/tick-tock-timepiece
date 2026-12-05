@@ -367,7 +367,7 @@ zoom)
     checkmatch typing-reaches-the-app "*key a*" "$(cat "$h/window-Typer.log" 2>/dev/null | tr '\n' ' ')"
     call SetZoom double:2
     sleep 0.5
-    check clock-twice-as-big 88 "$(prop ClockRect | cut -d, -f3)"
+    check clock-twice-as-big 96 "$(prop ClockRect | cut -d, -f3)"
     call OpenFan string:home
     sleep 0.5
     info "home fan with the clock at zoom 2: $(prop FanLevel)"
@@ -409,7 +409,7 @@ bead)
     waitprop Presence bead
     info "windows: $(prop Windows)"
     check bead bead "$(prop Presence)"
-    check bead-is-the-clock-only yes "$(prop InputRegion | awk -F, '{ print ($3 == 33 && $4 == 33) ? "yes" : "no" }')"
+    check bead-is-the-clock-only yes "$(prop InputRegion | awk -F, '{ print ($3 == 36 && $4 == 36) ? "yes" : "no" }')"
     call Snapshot "string:$h/bead.png"
     clock=$(prop ClockRect)
     "$TT_FAKE" move "$(cx "$clock")" "$(cy "$clock")" sleep 150 click left sleep 300 move 640 300 sleep 100
@@ -794,7 +794,7 @@ drag)
     "$TT_FAKE" move "$x" "$y" sleep 150 down left sleep 100 $steps sleep 200 up left sleep 600
     check still-a-bead bead "$(prop Presence)"
     check bead-on-the-right right-top "$(prop Placement)"
-    check bead-where-dropped "1252,300" "$(cx "$(prop ClockRect)"),$(cy "$(prop ClockRect)")"
+    check bead-where-dropped "1250,300" "$(cx "$(prop ClockRect)"),$(cy "$(prop ClockRect)")"
     check default-unchanged left-top "$(prop DefaultPlacement)"
     call Snapshot "string:$h/bead-dragged.png"
     ;;

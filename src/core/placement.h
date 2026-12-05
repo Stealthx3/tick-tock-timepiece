@@ -216,4 +216,15 @@ FanPlacement fittingFan(const FanFacing &usual, Edge e, Point apex, double radiu
 /// footprint's thickness.
 Point fanApex(Edge e, const Rect &footprint, double pillThickness, double along);
 
+/// The shared sizing rule: the clock's diameter on a screen of this logical
+/// size, before the person's own zoom and Size. About 6 % of the screen's
+/// height (its shorter side, so a portrait screen is not oversized), from 44
+/// to 80 logical px. Logical px already carry Plasma's scale factor.
+/// PLACEHOLDER clamps.
+inline double clockForScreen(double width, double height)
+{
+    const double d = 0.06 * (width < height ? width : height);
+    return d < 44 ? 44 : d > 80 ? 80 : d;
+}
+
 } // namespace ticktock::timepiece

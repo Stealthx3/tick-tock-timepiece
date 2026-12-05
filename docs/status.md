@@ -1,5 +1,12 @@
 # Status
 
+## The desktop plate's proportions (2026-12-04, branch `plate-sizing`)
+
+- **Shared sizing rule** (core, `clockForScreen(width, height)` in `placement.h`): the clock is 6 % of the screen's shorter side in logical px, clamped to 44–80, times the Timepiece's zoom and Size. Logical px already carry Plasma's scale factor. The clamps are PLACEHOLDERS. 46 px at 1366×768, 65 px at 1920×1080.
+- Pills 0.6 of the clock; band glyph boxes 0.78 of the pill (the line icons draw about 58 % of it), tray pictures 0.68; longer rounded taper on the band ends; no ring on recall.
+- Overview button: `tt-expose` (two over one). **For themes:** `tt-overview` draws a 2×2 grid, not the plate's tiles glyph.
+- Checked by eye on the Dell (nested, 1366×768 and 1920×1080).
+
 ## Per-form pie layouts (2026-12-04, branch `form-layouts`)
 
 The status pie and the Timepiece pie take `[Layouts] <id>@fan` and `@corner` (System Settings, Fan and Half-fan tabs) through the pie engine's `applyPieLayouts()` (tick-tock-pie-engine#66). The host needs `TickTock::PieEngineCore`: present in tick-tock-shell's build; alone, pass `-DTICKTOCK_PIEENGINE_SOURCE_DIR=<checkout>`. Without it the feature and its test are left out (as in this repository's CI).

@@ -382,7 +382,7 @@ private Q_SLOTS:
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         const QRectF recall = m_view->property("recallRect").toRectF();
         const QRectF clock = m_view->property("clockRect").toRectF();
-        QCOMPARE(recall.width(), 32.0);
+        QCOMPARE(recall.width(), 32.0 * 48 / 44); // a 48 px clock on 800 px of screen
         QVERIFY(recall.right() <= clock.left() + 0.5); // centered: left of the clock
         QVERIFY(m_controller->property("footprint").toRectF().contains(recall));
         m_view->setProperty("recallCount", 3);
@@ -404,7 +404,7 @@ private Q_SLOTS:
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
         const QRectF bead = m_view->property("inputRegion").toRectF();
-        QCOMPARE(bead.width(), 33.0); // rule 4.22: 75 %
+        QCOMPARE(bead.width(), 36.0); // rule 4.22: 75 %
         m_controller->setProperty("rebeadDelay", 200);
         QMetaObject::invokeMethod(m_controller, "setWindows",
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
@@ -865,6 +865,29 @@ private Q_SLOTS:
 #endif
     }
 
+    // The shared sizing rule: the clock follows the screen, between clamps,
+    // and the pills and band glyphs follow the clock.
+    void sizedFromTheScreen()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        const QSize before = w->size();
+        const std::pair<QSize, double> screens[] = {{{1024, 600}, 44.0}, {{1366, 768}, 46.08}, {{1920, 1080}, 64.8}, {{3840, 2160}, 80.0}};
+        for (const auto &[size, clock] : screens) {
+            w->resize(size);
+            QTRY_COMPARE(m_view->width(), qreal(size.width()));
+            QTRY_COMPARE(m_view->property("clockSize").toDouble(), clock);
+            const double pill = m_view->property("pillThickness").toDouble();
+            QVERIFY(std::abs(pill / clock - 0.6) < 0.01);
+            const double glyph = m_view->property("glyphSize").toDouble();
+            QVERIFY(std::abs(glyph - 0.78 * pill) <= 0.5);
+            const QRectF r = m_view->property("clockRect").toRectF();
+            QVERIFY(r.bottom() <= size.height() && std::abs(r.center().x() - size.width() / 2.0) <= 1);
+        }
+        w->resize(before);
+        QTRY_COMPARE(m_view->width(), qreal(before.width()));
+    }
+
     // Rule 4.23: a flicked bead carries on and settles on an edge, on screen.
     void flickTheBead()
     {
@@ -904,10 +927,10 @@ private Q_SLOTS:
         QTest::mouseRelease(w, Qt::LeftButton, {}, p);
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
         QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("right-top"));
-        QCOMPARE(m_controller->property("clock").toPointF(), QPointF(1252, 300));
+        QCOMPARE(m_controller->property("clock").toPointF(), QPointF(1250, 300));
         QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("bottom-center")); // the bead is not the default
         // A click opens it there, running along the right edge.
-        QTRY_COMPARE(m_view->property("clockRect").toRectF().center(), QPointF(1252, 300));
+        QTRY_COMPARE(m_view->property("clockRect").toRectF().center(), QPointF(1250, 300));
         QTest::mouseClick(w, Qt::LeftButton, {}, QPoint(1252, 300));
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("open-bead"));
         QVERIFY(m_controller->property("vertical").toBool());
