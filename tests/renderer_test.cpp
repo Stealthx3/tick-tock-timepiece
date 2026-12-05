@@ -2138,6 +2138,24 @@ private Q_SLOTS:
         }
     }
 
+    // The hands turn about their own middle at any size, antialiased.
+    void handsPivotCentredWhenZoomed()
+    {
+        m_view->setProperty("face", QStringLiteral("detailed"));
+        m_view->setProperty("zoom", 1.5);
+        QQuickItem *clock = m_view->findChild<QQuickItem *>(QStringLiteral("clock"));
+        QVERIFY(clock);
+        for (const QString &name : {QStringLiteral("hourHand"), QStringLiteral("minuteHand"), QStringLiteral("secondHand")}) {
+            QQuickItem *hand = clock->findChild<QQuickItem *>(name);
+            QVERIFY2(hand, qPrintable(name));
+            QVERIFY(hand->antialiasing());
+            // The foot of the hand's middle line is the face's centre, at any angle.
+            QTRY_VERIFY2(QLineF(hand->mapToItem(hand->parentItem(), QPointF(hand->width() / 2, hand->height())),
+                                QPointF(hand->parentItem()->width() / 2, hand->parentItem()->height() / 2)).length() < 0.01,
+                         qPrintable(name));
+        }
+    }
+
     void cleanup()
     {
         m_root.reset();
