@@ -24,7 +24,7 @@
 // created here when it is installed) and statusbindings.h's Do not disturb
 // and Night light, plus PowerStatus for Battery's power profiles.
 
-#if TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
+#ifdef TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
 #include "formlayouts.h"
 #endif
 #include "homelink.h"
@@ -1216,7 +1216,7 @@ int main(int argc, char **argv)
         timepiece->setProperty("size", s.size());
         timepiece->setProperty("iconOrder", s.iconOrder());
         timepiece->setProperty("layouts", pieLayouts());
-#if TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
+#ifdef TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
         timepiece->setProperty("formLayouts", QVariant::fromValue<QObject *>(new FormLayouts({}, timepiece)));
 #endif
         QVariantMap visibility, fullScreen, screens, schedule;
