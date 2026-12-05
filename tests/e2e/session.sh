@@ -49,6 +49,8 @@ setting() { # group key value|--delete: written as System Settings writes it
     kwriteconfig6 --file ticktockrc --group "$g" --key "$k" "$@"
     gdbus emit --session --object-path /ticktockrc --signal org.kde.kconfig.notify.ConfigChanged "{'$g': [b'$k']}"
 }
+# No system bus: the machine's own NetworkManager, BlueZ and UPower stay out.
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent
 cx() { echo "$1" | awk -F, '{ printf "%d", $1 + $3 / 2 }'; }
 cy() { echo "$1" | awk -F, '{ printf "%d", $2 + $4 / 2 }'; }
 # Do two "x,y,w,h" rectangles overlap?
@@ -178,8 +180,16 @@ statuspie)
     # Rule 4.12: with no NetworkManager, BlueZ or UPower here nothing is off
     # or in use, so only what always shows (Volume).
     check glyphs-only-always-shown volume "$(prop StatusGlyphs)"
-    # Rule 4.13: clicking the status band opens the status pie from the band.
+    # Rule 4.13: clicking the status band opens the status pie from the band,
+    # beside the icons: an icon opens its own pie.
+    ex=$(echo "$band" | awk -F, '{ print $1 + 3 }')
+    "$TT_FAKE" move "$ex" "$y" sleep 150 click left sleep 500
+    check indicator-or-status status "$(prop OpenPie)"
+    "$TT_FAKE" key 1 sleep 500
     "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 500
+    check indicator-pie ind:volume "$(prop OpenPie)"
+    "$TT_FAKE" key 1 sleep 500
+    "$TT_FAKE" move "$ex" "$y" sleep 150 click left sleep 500
     check status-open "boolean true" "$(prop PieOpen)"
     check which-pie status "$(prop OpenPie)"
     check eight-statuses "Wi-Fi|Bluetooth|Brightness|Volume|Do not disturb|Night light|Battery|Tray apps" "$(prop Slices)"
@@ -192,7 +202,7 @@ statuspie)
     check esc-closes "boolean false" "$(prop PieOpen)"
     # Live values (rule 4.13). Do not disturb is a flip slice: a click flips
     # it over org.ticktock.Notifications (SetDoNotDisturb), and the pie stays open.
-    "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 500
+    "$TT_FAKE" move "$ex" "$y" sleep 150 click left sleep 500
     info "status values: $(prop StatusValues)"
     p=$(ask SlicePoint "string:Do not disturb")
     "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600

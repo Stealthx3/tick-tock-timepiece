@@ -34,6 +34,12 @@ QVariantMap window(const QString &id, QRectF r, bool maximized = false)
             {QStringLiteral("maximized"), maximized},
             {QStringLiteral("stacking"), 1}};
 }
+// The status band beside its icons: a click there opens the status pie, one
+// on an icon that indicator's own pie.
+QPointF bandPoint(const QRectF &r)
+{
+    return r.width() >= r.height() ? QPointF(r.x() + 3, r.center().y()) : QPointF(r.center().x(), r.y() + 3);
+}
 QPointF center(const QRectF &r)
 {
     return r.center();
@@ -260,7 +266,7 @@ private Q_SLOTS:
         QVERIFY(!pie->property("open").toBool());
         QCOMPARE(activated.size(), 0);
         // The status fan.
-        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         QTest::mouseMove(w, band);
         QTest::mouseClick(w, Qt::LeftButton, {}, band);
         QVERIFY(pie->property("open").toBool());
@@ -278,7 +284,7 @@ private Q_SLOTS:
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
-        const QPointF b = center(m_view->property("statusBandRect").toRectF());
+        const QPointF b = bandPoint(m_view->property("statusBandRect").toRectF());
         QTest::mouseClick(w, Qt::LeftButton, {}, b.toPoint());
         QObject *pie = m_view->property("pie").value<QObject *>();
         QVERIFY(pie->property("open").toBool());
@@ -690,7 +696,7 @@ private Q_SLOTS:
         // the keyboard on hover, like the clock, so its press knows the
         // modifier; away from both, it is given back.
         m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
-        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         QTest::mouseMove(w, QPoint(640, 300));
         QTRY_VERIFY(!m_view->property("wantsClockKeyboard").toBool());
         QTest::mouseMove(w, band);
@@ -777,7 +783,7 @@ private Q_SLOTS:
         };
 
         // Rule 4.13: every status with its live value.
-        QTest::mouseClick(w, Qt::LeftButton, {}, center(m_view->property("statusBandRect").toRectF()).toPoint());
+        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
         QVERIFY(pie->property("open").toBool());
         auto d = descriptions();
         QCOMPARE(d.value(QStringLiteral("wifi")), QStringLiteral("Home"));
@@ -787,7 +793,7 @@ private Q_SLOTS:
 
         network->setProperty("wifiEnabled", false);
         bluetooth->setProperty("connected", QStringList{QStringLiteral("Headset"), QStringLiteral("Mouse")});
-        QTest::mouseClick(w, Qt::LeftButton, {}, center(m_view->property("statusBandRect").toRectF()).toPoint());
+        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
         d = descriptions();
         QCOMPARE(d.value(QStringLiteral("wifi")), QStringLiteral("Off"));
         QCOMPARE(d.value(QStringLiteral("bluetooth")), QStringLiteral("2 connected"));
@@ -976,7 +982,7 @@ private Q_SLOTS:
         m_view->setProperty("bluetooth", QVariant::fromValue(bluetooth));
         m_view->setProperty("holdMs", 150);
         QObject *pie = m_view->property("pie").value<QObject *>();
-        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         const auto slice = [&](const QString &id) {
             for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
                 if (v.toMap().value(QStringLiteral("id")).toString() == id) {
@@ -1151,7 +1157,7 @@ private Q_SLOTS:
         };
         QObject *network = m_root->property("network").value<QObject *>();
         m_view->setProperty("network", QVariant::fromValue<QObject *>(nullptr)); // no NetworkManager: Wi-Fi is unknown
-        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         QTest::mouseMove(w, band);
         QTest::mouseClick(w, Qt::LeftButton, {}, band);
         QVERIFY(pie->property("open").toBool());
@@ -1194,7 +1200,7 @@ private Q_SLOTS:
         lay({QStringLiteral("empty")});
         QCOMPARE(trayLabels(), standard);
         m_view->setProperty("layouts", QVariantMap{{QStringLiteral("timepiece-status"), QStringList{QStringLiteral("item:battery"), QStringLiteral("item:wifi")}}});
-        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         QTest::mouseClick(w, Qt::LeftButton, {}, band);
         QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Battery|Wi-Fi"));
         QMetaObject::invokeMethod(pie, "dismiss");
@@ -1286,7 +1292,7 @@ private Q_SLOTS:
         };
         find(find, w->contentItem());
         if (!view) QSKIP("tick-tock-pie-engine before #57: no PieView.closing");
-        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         QSignalSpy finished(view, SIGNAL(closeFinished(int)));
         view->setProperty("motionScale", 1.0); // the tests run without motion otherwise
         QTest::mouseMove(w, band);
@@ -1326,7 +1332,7 @@ private Q_SLOTS:
         QObject *controls = m_view->property("controls").value<QObject *>();
         QVERIFY(controls);
 
-        const QPointF b = center(m_view->property("statusBandRect").toRectF());
+        const QPointF b = bandPoint(m_view->property("statusBandRect").toRectF());
         QTest::mouseClick(w, Qt::LeftButton, {}, b.toPoint());
         QVERIFY(pie->property("open").toBool());
         QVariantMap bySlice;
