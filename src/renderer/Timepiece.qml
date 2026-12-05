@@ -1070,7 +1070,10 @@ Item {
     property real poseT: 1
     property string poseScreen
     function poseNow(key) {
-        const to = poseTo ? poseTo[key] : pose[key]
+        // pose first: reading it can run onPoseChanged, which writes poseTo,
+        // so a binding must not have read poseTo yet (a binding loop).
+        const now = pose[key]
+        const to = poseTo ? poseTo[key] : now
         if (!poseFrom || poseT >= 1) return to
         return to.map((v, i) => poseFrom[key][i] + (v - poseFrom[key][i]) * poseT)
     }
