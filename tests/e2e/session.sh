@@ -635,7 +635,8 @@ home)
     check drawn-here "boolean false" "$(prop HomeExternal)"
     checkmatch no-hub "* hubless" "$(prop PieShape)" # rule 4.2, home's menu drawn here
     info "home slices: $(prop Slices)"
-    checkmatch home-menu "Apps|*" "$(prop Slices)"
+    # home owns the menu and its order (Power actions first since its slice order changed): only that Apps is in it.
+    checkmatch home-menu "*Apps*" "$(prop Slices)"
     # Choose a leaf: the first enabled top-level one that is not a submenu.
     leaf=$(dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.ticktock.Home.Menu 2>/dev/null \
         | python3 -c 'import json,sys; m=json.loads(sys.stdin.read()); print(next((i["label"] for i in m["menu"]["items"] if not i.get("items") and i.get("enabled", True)), ""))')
