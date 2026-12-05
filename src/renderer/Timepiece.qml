@@ -1042,7 +1042,9 @@ Item {
     }
 
     // Move durations: back home is slower than a dodge (motion studies).
-    readonly property int moveMs: zoomSettling || turning ? 0 : beadSettling ? beadMs : gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
+    readonly property int moveMs: zoomSettling || turning ? 0 : flickMs > 0 ? flickMs : beadSettling ? beadMs : gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
+    /// A flicked bead decelerates evenly (rule 4.23).
+    readonly property int moveEasing: flickMs > 0 ? Easing.OutQuad : Easing.InOutCubic
     // ---- One object ------------------------------------------------------
     // Everything drawn follows one transition (maintainer, 2026-12-04): the
     // clock's spot and size, and each part's rectangle relative to the clock,
@@ -1085,7 +1087,7 @@ Item {
     // Without motion the parts follow at once; a move waits for every part
     // of the new layout first.
     onPoseChanged: if (moveMs === 0 || width + "x" + height !== poseScreen) retarget(); else Qt.callLater(retarget)
-    NumberAnimation { id: poseAnimation; target: root; property: "poseT"; from: 0; to: 1; easing.type: Easing.InOutCubic }
+    NumberAnimation { id: poseAnimation; target: root; property: "poseT"; from: 0; to: 1; easing.type: root.moveEasing }
 
     readonly property var drawnClock: poseNow("clock")
     function drawn(key) {
@@ -1247,8 +1249,8 @@ Item {
     property real dragShiftX: dragging !== "" ? dragAt.x - pressAt.x : 0
     property real dragShiftY: dragging !== "" ? dragAt.y - pressAt.y : 0
     property bool carrying: false
-    Behavior on dragShiftX { enabled: !root.carrying; NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
-    Behavior on dragShiftY { enabled: !root.carrying; NumberAnimation { duration: root.moveMs; easing.type: Easing.InOutCubic } }
+    Behavior on dragShiftX { enabled: !root.carrying; NumberAnimation { duration: root.moveMs; easing.type: root.moveEasing } }
+    Behavior on dragShiftY { enabled: !root.carrying; NumberAnimation { duration: root.moveMs; easing.type: root.moveEasing } }
     /// Moved: the new default placement (dragged), or "bead" with its spot.
     signal dragged(string what, string placement)
 
@@ -1260,6 +1262,8 @@ Item {
     function pressOn(kind, p) {
         pressing = true
         pressKind = kind
+        trail = []
+        flickMs = 0
         pressAt = p
         dragAt = p
         if (kind === "timepiece") holdTimer.restart()
@@ -1288,6 +1292,7 @@ Item {
     function pressMoved(p, modifiers) {
         if (!pressing) return false
         dragAt = p
+        if (pressKind === "bead") noteTrail(p)
         if (dragging === "" && Math.hypot(p.x - pressAt.x, p.y - pressAt.y) > Qt.styleHints.startDragDistance) {
             holdTimer.stop() // moved before the hold: a stroke into the pie
             if (pressKind === "bead") {
@@ -1310,6 +1315,37 @@ Item {
         if (!fromPress) pressAt = dragAt // after a hold, it follows from here
         carrying = true
         dragging = "timepiece"
+    }
+    // ---- Flicking the bead (rule 4.23) ----------------------------------
+    // PLACEHOLDER numbers: the threshold and the friction (px/s, px/s²),
+    // near a Flickable's.
+    readonly property real flickThreshold: 600
+    readonly property real flickDeceleration: 2500
+    /// The drag's recent points ({ t, x, y }), for the release velocity.
+    property var trail: []
+    function noteTrail(p) {
+        const t = Date.now()
+        trail = trail.filter(s => t - s.t <= 80).concat([{ t: t, x: p.x, y: p.y }])
+    }
+    /// px/s over the last 80 ms; zero for a release that was still.
+    function releaseVelocity(p) {
+        noteTrail(p)
+        const a = trail[0], b = trail[trail.length - 1]
+        const dt = (b.t - a.t) / 1000
+        return dt < 0.016 ? Qt.point(0, 0) : Qt.point((b.x - a.x) / dt, (b.y - a.y) / dt)
+    }
+    /// While a flicked bead coasts: how long, in ms.
+    property int flickMs: 0
+    Timer { id: flickEnd; interval: Math.max(1, root.flickMs); onTriggered: root.flickMs = 0 }
+    /// Where a bead let go at `drop` with velocity `v` comes to rest: it
+    /// never leaves the screen.
+    function flickRest(drop, v) {
+        const speed = Math.hypot(v.x, v.y)
+        if (speed < flickThreshold) return drop
+        const far = speed / (2 * flickDeceleration) // distance / speed
+        const half = clockSize / 2
+        return Qt.point(Math.max(half, Math.min(width - half, drop.x + v.x * far)),
+                        Math.max(half, Math.min(height - half, drop.y + v.y * far)))
     }
     /// The press ended; true when it ended a drag.
     function pressReleased(p) {
@@ -1336,12 +1372,18 @@ Item {
             controller.held = false
             dragged("timepiece", target)
         } else if (what === "bead") {
-            const drop = dropClock
+            const velocity = releaseVelocity(p)
+            const rest = flickRest(dropClock, velocity)
+            // Coasting takes as long as the friction needs; its easing
+            // (moveEasing) starts at the release velocity.
+            const speed = Math.hypot(velocity.x, velocity.y)
+            flickMs = speed < flickThreshold ? 0 : Math.round(speed / flickDeceleration * 1000 * motionScale)
+            if (flickMs > 0) flickEnd.restart()
             beadSettling = true
             beadSettle.restart()
             carrying = false
             dragging = ""
-            controller.moveBead(drop.x, drop.y)
+            controller.moveBead(rest.x, rest.y)
             dragged("bead", controller.placement)
         }
         return what !== ""
