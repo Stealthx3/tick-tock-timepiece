@@ -59,15 +59,17 @@ Item {
     Repeater {
         model: faceRoot.face === "classic" ? 12 : faceRoot.face === "detailed" ? 60 : 0
         delegate: Rectangle {
+            id: tick
             required property int index
             readonly property bool major: faceRoot.face === "classic" || index % 5 === 0
+            antialiasing: true
             width: (major ? 2 : 1) * faceRoot.unit
             height: major ? faceRoot.size * 0.1 : faceRoot.size * 0.05
             x: faceRoot.width / 2 - width / 2
             y: faceRoot.height / 2 - faceRoot.size / 2 + 2
             color: themePalette.mid
             transform: Rotation {
-                origin.x: width / 2
+                origin.x: tick.width / 2
                 origin.y: faceRoot.size / 2 - 2
                 angle: (faceRoot.face === "classic" ? 30 : 6) * index
             }
@@ -98,20 +100,26 @@ Item {
 
     // Analog hands. The hour hand hides while the amber hand aims.
     Rectangle {
+        id: hourHand
+        objectName: "hourHand"
+        antialiasing: true
         visible: faceRoot.analog
         width: 3 * faceRoot.unit; height: faceRoot.size * 0.26
         x: faceRoot.width / 2 - width / 2; y: faceRoot.height / 2 - height
         color: themePalette.text
         opacity: faceRoot.aiming ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: faceRoot.handMs / 2 } }
-        transform: Rotation { origin.x: 1.5; origin.y: faceRoot.size * 0.26; angle: faceRoot.hourAngle }
+        transform: Rotation { origin.x: hourHand.width / 2; origin.y: faceRoot.size * 0.26; angle: faceRoot.hourAngle }
     }
     Rectangle {
+        id: secondHand
+        objectName: "secondHand"
+        antialiasing: true
         visible: faceRoot.face === "detailed" && !faceRoot.aiming
         width: Math.max(1, faceRoot.unit); height: faceRoot.size * 0.4
-        x: faceRoot.width / 2; y: faceRoot.height / 2 - height
+        x: faceRoot.width / 2 - width / 2; y: faceRoot.height / 2 - height
         color: themePalette.highlight
-        transform: Rotation { origin.x: 0.5; origin.y: faceRoot.size * 0.4; angle: faceRoot.now.getSeconds() * 6 }
+        transform: Rotation { origin.x: secondHand.width / 2; origin.y: faceRoot.size * 0.4; angle: faceRoot.now.getSeconds() * 6 }
     }
 
     // Digital: the time, and the minutes as an amber arc round the rim.
@@ -198,14 +206,16 @@ Item {
     // The aim hand (analog) or aim pointer (digital): amber, always present
     // (rule 4.3). On the digital faces the minute arc folds into it on press.
     Rectangle {
+        id: minuteHand
         objectName: "minuteHand"
+        antialiasing: true
         readonly property real len: faceRoot.analog ? faceRoot.size * 0.38 : faceRoot.size * 0.42
         visible: faceRoot.analog || faceRoot.pressed
         width: 2 * faceRoot.unit; height: len
         x: faceRoot.width / 2 - width / 2; y: faceRoot.height / 2 - height
         color: faceRoot.amber
         transform: Rotation {
-            origin.x: 1; origin.y: faceRoot.size * (faceRoot.analog ? 0.38 : 0.42)
+            origin.x: minuteHand.width / 2; origin.y: faceRoot.size * (faceRoot.analog ? 0.38 : 0.42)
             angle: faceRoot.aiming ? faceRoot.aimAngle : faceRoot.minuteAngle
             Behavior on angle { RotationAnimation { duration: faceRoot.handMs; direction: RotationAnimation.Shortest } }
         }
