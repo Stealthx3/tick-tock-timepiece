@@ -904,7 +904,7 @@ private Q_SLOTS:
         power->setProperty("low", true);
         microphone->setProperty("inUse", true);
         QObject *pie = m_view->property("pie").value<QObject *>();
-        const auto open = [&](const QString &id) {
+        const auto open = [&](const QString &id) -> QString {
             QMetaObject::invokeMethod(pie, "dismiss");
             QVariant r;
             QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id));
