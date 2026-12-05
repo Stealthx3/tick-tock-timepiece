@@ -1,5 +1,10 @@
 # Status
 
+## The Table over The Timepiece, and `--version` (2026-12-04)
+
+- The Table's widget overlay is a full-screen LayerTop surface like ours; mapped later, it stacks above The Timepiece. Nothing changes on this side (presence stays): the fix is the Table's (a lower layer, or leaving our area). Widgets inside the desktop containment are not windows, so they do not count for dodge. By reading the code, not tried live.
+- `tick-tock-timepiece --version` and `--help` now work with no display (an SSH check aborted and raised a crash report).
+
 ## The desktop plate's proportions (2026-12-04, branch `plate-sizing`)
 
 - **Shared sizing rule** (core, `clockForScreen(width, height)` in `placement.h`): the clock is 6 % of the screen's shorter side in logical px, clamped to 44–80, times the Timepiece's zoom and Size. Logical px already carry Plasma's scale factor. The clamps are PLACEHOLDERS. 46 px at 1366×768, 65 px at 1920×1080.
