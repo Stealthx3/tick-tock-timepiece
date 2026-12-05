@@ -1,5 +1,13 @@
 # Status
 
+## Clock fans reach under the clock (2026-12-04, branch `slices-under-clock`)
+
+Fans from the clock pass `anchorRadius` (tick-tock-pie-engine#64) to `summonFanJson`: no empty hub space, the slices run behind the clock at every pie zoom. Band fans are unchanged.
+
+- The value is the distance from the fan's apex to the clock's far edge (34 px at the theme size), not the clock's 22 px radius: the apex sits 12 px off the clock's center, and with 22 a click low on the clock closed the fan.
+- Checked on the Dell (28/28) at pie zooms 0.5, 1 and 2 and two Timepiece sizes. The no-gap check is geometric; nobody has looked at it on screen yet (hand check, with themes' Ember fill).
+- Also fixed: a binding loop warning on `unfold` from the one-object motion.
+
 ## Check first: does the window-management protocol report enough? (answered 2026-11-29)
 
 **Result: yes for dodge, bead and behind-fullscreen; the sliver also needs MPRIS, because the protocol says nothing about media.** Read from `plasma-window-management.xml` (plasma-wayland-protocols 1.23, interface version 21, KWin 6.8.3), then measured in a headless nested KWin (Plasma 6.8.3) through libtaskmanager. The end-to-end tests below move, maximize, fullscreen and un-border real windows with KWin scripting, and read back what The Timepiece saw.
