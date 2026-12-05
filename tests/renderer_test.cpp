@@ -400,7 +400,7 @@ private Q_SLOTS:
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
         const QRectF bead = m_view->property("inputRegion").toRectF();
-        QCOMPARE(bead.width(), 44.0);
+        QCOMPARE(bead.width(), 33.0); // rule 4.22: 75 %
         m_controller->setProperty("rebeadDelay", 200);
         QMetaObject::invokeMethod(m_controller, "setWindows",
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
@@ -719,6 +719,46 @@ private Q_SLOTS:
 
     // Rule 4.18: click, hold and drag moves the bead to any edge; a click
     // still opens it.
+    // Maintainer, 2026-12-04: The Timepiece moves and folds as one object,
+    // and the bead is the clock at 75 % (rule 4.22).
+    void foldsAsOneObject()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QTRY_VERIFY(!m_view->property("zoomSettling").toBool());
+        QVERIFY(!m_view->property("morphing").toBool());
+        QQuickItem *clock = findItem(w->contentItem(), QStringLiteral("clock"));
+        QQuickItem *band = findItem(w->contentItem(), QStringLiteral("band-before"));
+        QQuickItem *recall = findItem(w->contentItem(), QStringLiteral("core-recall"));
+        QVERIFY(clock && band && recall);
+        const auto mid = [](QQuickItem *i) { return i->mapToScene(QPointF(i->width() / 2, i->height() / 2)); };
+        const double full = clock->width();
+        const double bandAway = mid(clock).x() - mid(band).x();
+        const double recallAway = mid(clock).x() - mid(recall).x();
+        QVERIFY(bandAway > 0 && recallAway > 0);
+        m_view->setProperty("motionScale", 3.0);
+        QMetaObject::invokeMethod(m_controller, "setWindows",
+                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+        // Half way: every part is part way into the clock, together.
+        QTRY_VERIFY(m_view->property("morphing").toBool() && m_view->property("poseT").toDouble() > 0.3);
+        const double k = (mid(clock).x() - mid(band).x()) / bandAway;
+        QVERIFY2(k > 0 && k < 1, qPrintable(QString::number(k)));
+        QVERIFY(qAbs((mid(clock).x() - mid(recall).x()) / recallAway - k) < 0.02);
+        QVERIFY(qAbs(mid(band).y() - mid(clock).y()) < 1);
+        QVERIFY(band->opacity() > 0 && band->opacity() < 1);
+        QCOMPARE(band->opacity(), recall->opacity());
+        QVERIFY(clock->width() < full && clock->width() > 0.75 * full);
+        QTRY_VERIFY(!m_view->property("morphing").toBool());
+        QCOMPARE(clock->width(), 0.75 * full);
+        QCOMPARE(band->opacity(), 0.0);
+        QCOMPARE(m_view->property("inputRegion").toRectF().width(), 0.75 * full);
+        // And back to the full size as it unfolds.
+        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
+        QTRY_COMPARE(clock->width(), full);
+        QTRY_COMPARE(band->opacity(), 1.0);
+    }
+
     void dragTheBead()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());

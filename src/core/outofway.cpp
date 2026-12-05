@@ -185,7 +185,8 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
         break;
     case Presence::Bead: {
         s.clock = m_beadSpot.value_or(clockAt(p));
-        const double side = std::min(m_clockLength, isVertical(p) ? full.width : full.height);
+        // Rule 4.22: the bead is the clock at 75 % of its size.
+        const double side = 0.75 * std::min(m_clockLength, isVertical(p) ? full.width : full.height);
         s.footprint = {s.clock.x - side / 2, s.clock.y - side / 2, side, side};
         break;
     }

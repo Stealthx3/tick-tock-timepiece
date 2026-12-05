@@ -991,6 +991,12 @@ Questions the design documents do not answer; each has a marked placeholder in c
 - **tick-tock-shell (lab):** a render node in the lab guest (`in-container.sh` already passes `/dev/dri/renderD128` when the guest has one; the guest's 3D is the maintainer's host change, `docs/LAB.md` there) (the full kernel with `vgem`, or a virtio-gpu device) and `--device /dev/dri` in `in-container.sh`. Then nested KWin composites and the e2e tests no longer need `TICKTOCK_TIMEPIECE_COMMIT_STATE`. The integration build should also start passing `TICKTOCK_PIEENGINE_QML_DIR` (or build the engine first), so this project's renderer and e2e tests run there.
 - **tick-tock-shell (standing rules):** the host layer now also needs libtaskmanager (plasma-workspace), KF6 Config and wayland-client. Qt's private Gui headers are optional, for the e2e tests only. `CLAUDE.md`'s "Requirements" line is the integration session's to update. CI's `with-plasma` job installs `plasma-workspace` and `wayland` for it.
 
+## One object in motion, and the bead at 75 % (2026-12-04)
+
+- The pills, icons and core buttons flew to the screen corner when folding (their folded rectangle was 0,0) and each part animated alone. Now one transition carries the clock and every part's rectangle relative to it: they move, morph and fade together.
+- Rule 4.22: the bead is the clock at 75 %, input and hover area included.
+- Frames of dodge, corner turn, bead, sliver and behind were checked from offscreen renders on the Dell; not yet by eye in a live session.
+
 ## No dodge in a live session (2026-12-04)
 
 - Cause: KWin matches a client's executable against the full path of `Exec=`; the bare `tick-tock-timepiece` never matched, so the window-management protocol was refused and The Timepiece saw no windows. The end-to-end tests skip the permission check, so they could not see it.

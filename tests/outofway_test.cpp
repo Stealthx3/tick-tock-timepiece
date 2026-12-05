@@ -150,7 +150,7 @@ private Q_SLOTS:
         QCOMPARE(o.state().placement, Placement::BottomCenter);
         QCOMPARE(o.state().reason, std::string("no room"));
         // The bead is the clock's spot.
-        QCOMPARE(o.state().footprint.width, 44.0);
+        QCOMPARE(o.state().footprint.width, 33.0); // rule 4.22: 75 %
         QCOMPARE(o.state().footprint.center(), (Point{960, 1052}));
         o.setWindows({});
         QCOMPARE(o.state().presence, Presence::Placed);
