@@ -1091,7 +1091,8 @@ private Q_SLOTS:
         tray->setProperty("items", QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("quiet/StatusNotifierItem")},
                                                             {QStringLiteral("title"), QStringLiteral("Quiet")},
                                                             {QStringLiteral("status"), QStringLiteral("Passive")}}});
-        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QTest::qWait(700); // the band grows by the tray icon
+        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
         QCOMPARE(slice(QStringLiteral("trayapps")).value(QStringLiteral("description")).toString(), QStringLiteral("1 app"));
         p = slicePoint(pie, QStringLiteral("Tray apps"));
         QTest::mouseMove(w, p);
