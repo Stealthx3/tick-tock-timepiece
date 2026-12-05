@@ -15,7 +15,7 @@
 #include <QtQuickTest/quicktest.h>
 #include <QSignalSpy>
 #include <QTemporaryFile>
-#if TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
+#ifdef TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
 #include "formlayouts.h"
 #endif
 #include <QRegularExpression>
@@ -844,7 +844,7 @@ private Q_SLOTS:
     // System Settings' Fan tab: a stored [Layouts] <id>@fan reorders the pie.
     void storedFanLayoutReordersThePie()
     {
-#if TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
+#ifdef TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
         QTemporaryFile rc;
