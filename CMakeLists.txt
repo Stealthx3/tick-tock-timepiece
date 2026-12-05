@@ -81,6 +81,18 @@ if(TICKTOCK_BUILD_HOST)
         set(BUILD_TESTING ${_testing})
         set(TICKTOCK_BUILD_RENDERER ${_renderer})
     endif()
+    # Per-form pie layouts need the pie engine's core (TickTock::PieEngineCore,
+    # applyPieLayouts): in tick-tock-shell's build it is a target. A build of
+    # this project alone names a tick-tock-pie-engine checkout.
+    set(TICKTOCK_PIEENGINE_SOURCE_DIR "" CACHE PATH "A tick-tock-pie-engine checkout, for its core (builds of this project alone)")
+    if(TICKTOCK_PIEENGINE_SOURCE_DIR AND NOT TARGET TickTock::PieEngineCore)
+        block()
+            set(BUILD_TESTING OFF)
+            set(TICKTOCK_BUILD_RENDERER OFF)
+            set(TICKTOCK_BUILD_HOST OFF)
+            add_subdirectory(${TICKTOCK_PIEENGINE_SOURCE_DIR} tick-tock-pie-engine EXCLUDE_FROM_ALL)
+        endblock()
+    endif()
     add_subdirectory(src/host)
 endif()
 

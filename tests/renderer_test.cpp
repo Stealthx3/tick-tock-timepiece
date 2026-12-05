@@ -14,6 +14,10 @@
 #include <QQuickWindow>
 #include <QtQuickTest/quicktest.h>
 #include <QSignalSpy>
+#include <QTemporaryFile>
+#ifdef TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
+#include "formlayouts.h"
+#endif
 #include <QRegularExpression>
 #include <QTest>
 #include <QtMath>
@@ -835,6 +839,30 @@ private Q_SLOTS:
                                   Q_ARG(QVariant, level.value(QStringLiteral("y")).toDouble() - 5));
         QVERIFY(covers.toBool());
         QMetaObject::invokeMethod(pie, "dismiss");
+    }
+
+    // System Settings' Fan tab: a stored [Layouts] <id>@fan reorders the pie.
+    void storedFanLayoutReordersThePie()
+    {
+#ifdef TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QTemporaryFile rc;
+        QVERIFY(rc.open());
+        rc.write("[Layouts]\ntimepiece@fan=item:configure,item:move\n");
+        rc.close();
+        FormLayouts layouts(rc.fileName());
+        m_view->setProperty("formLayouts", QVariant::fromValue<QObject *>(&layouts));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QTest::mouseClick(w, Qt::RightButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(labels(pie).size(), 2);
+        QVERIFY(slicePoint(pie, QStringLiteral("Configure…")).x() < slicePoint(pie, QStringLiteral("Move")).x());
+        QMetaObject::invokeMethod(pie, "dismiss");
+        m_view->setProperty("formLayouts", QVariant::fromValue<QObject *>(nullptr));
+#else
+        QSKIP("built without TickTock::PieEngineCore");
+#endif
     }
 
     // Rule 4.23: a flicked bead carries on and settles on an edge, on screen.

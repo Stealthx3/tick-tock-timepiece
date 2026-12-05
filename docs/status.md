@@ -1,5 +1,9 @@
 # Status
 
+## Per-form pie layouts (2026-12-04, branch `form-layouts`)
+
+The status pie and the Timepiece pie take `[Layouts] <id>@fan` and `@corner` (System Settings, Fan and Half-fan tabs) through the pie engine's `applyPieLayouts()` (tick-tock-pie-engine#66). The host needs `TickTock::PieEngineCore`: present in tick-tock-shell's build; alone, pass `-DTICKTOCK_PIEENGINE_SOURCE_DIR=<checkout>`. Without it the feature and its test are left out (as in this repository's CI).
+
 ## Band pies above, and the Timepiece pie (2026-12-04, branch `timepiece-pie`)
 
 - The home pie and the **Timepiece pie** (was the Tray pie; right-click the clock or a tray band) radiate from the clock, hubless, under the clock. Status, indicator and tray-app pies are drawn above the whole Timepiece; a click where such a pie covers The Timepiece goes to the pie, elsewhere the clock and bands still switch pies as before (open point 11).
