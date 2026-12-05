@@ -34,6 +34,12 @@ QVariantMap window(const QString &id, QRectF r, bool maximized = false)
             {QStringLiteral("maximized"), maximized},
             {QStringLiteral("stacking"), 1}};
 }
+// The status band beside its icons: a click there opens the status pie, one
+// on an icon that indicator's own pie.
+QPointF bandPoint(const QRectF &r)
+{
+    return r.width() >= r.height() ? QPointF(r.x() + 3, r.center().y()) : QPointF(r.center().x(), r.y() + 3);
+}
 QPointF center(const QRectF &r)
 {
     return r.center();
@@ -260,7 +266,7 @@ private Q_SLOTS:
         QVERIFY(!pie->property("open").toBool());
         QCOMPARE(activated.size(), 0);
         // The status fan.
-        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         QTest::mouseMove(w, band);
         QTest::mouseClick(w, Qt::LeftButton, {}, band);
         QVERIFY(pie->property("open").toBool());
@@ -279,7 +285,7 @@ private Q_SLOTS:
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
         const QPointF b = center(m_view->property("statusBandRect").toRectF());
-        QTest::mouseClick(w, Qt::LeftButton, {}, b.toPoint());
+        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
         QObject *pie = m_view->property("pie").value<QObject *>();
         QVERIFY(pie->property("open").toBool());
         QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("status"));
@@ -690,7 +696,7 @@ private Q_SLOTS:
         // the keyboard on hover, like the clock, so its press knows the
         // modifier; away from both, it is given back.
         m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
-        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         QTest::mouseMove(w, QPoint(640, 300));
         QTRY_VERIFY(!m_view->property("wantsClockKeyboard").toBool());
         QTest::mouseMove(w, band);
@@ -832,11 +838,13 @@ private Q_SLOTS:
             for (const QVariant &v : m_view->property("visibleStatus").toList()) {
                 out << v.toMap().value(QStringLiteral("id")).toString();
             }
+            // Bluetooth shows while there is an adapter (indicatorPies).
+            out.removeAll(QStringLiteral("bluetooth"));
             return out.join(u'|');
         };
 
         // Rule 4.13: every status with its live value.
-        QTest::mouseClick(w, Qt::LeftButton, {}, center(m_view->property("statusBandRect").toRectF()).toPoint());
+        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
         QVERIFY(pie->property("open").toBool());
         auto d = descriptions();
         QCOMPARE(d.value(QStringLiteral("wifi")), QStringLiteral("Home"));
@@ -846,7 +854,7 @@ private Q_SLOTS:
 
         network->setProperty("wifiEnabled", false);
         bluetooth->setProperty("connected", QStringList{QStringLiteral("Headset"), QStringLiteral("Mouse")});
-        QTest::mouseClick(w, Qt::LeftButton, {}, center(m_view->property("statusBandRect").toRectF()).toPoint());
+        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
         d = descriptions();
         QCOMPARE(d.value(QStringLiteral("wifi")), QStringLiteral("Off"));
         QCOMPARE(d.value(QStringLiteral("bluetooth")), QStringLiteral("2 connected"));
@@ -893,7 +901,114 @@ private Q_SLOTS:
         for (const QVariant &v : m_view->property("alwaysCandidates").toList()) {
             always << v.toMap().value(QStringLiteral("id")).toString();
         }
+        QVERIFY(!always.contains(QStringLiteral("bluetooth")));
         QCOMPARE(always.mid(0, 5).join(u'|'), QStringLiteral("volume|microphone|network|vpn|battery"));
+    }
+
+    // Maintainer decision 2026-12-04: Bluetooth shows while there is an
+    // adapter, and each indicator opens its own pie.
+    void indicatorPies()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *network = m_root->property("network").value<QObject *>();
+        QObject *bluetooth = m_root->property("bluetooth").value<QObject *>();
+        QObject *power = m_root->property("power").value<QObject *>();
+        QObject *microphone = m_root->property("microphone").value<QObject *>();
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQml
+            import org.ticktock.controls
+            QtObject {
+                property list<QtObject> all: [
+                    MemoryBinding { bindingId: "output-volume"; current: 0.5; step: 0.05 },
+                    MemoryBinding { bindingId: "screen-brightness"; current: 0.5; step: 0.05 },
+                    MemoryBinding { bindingId: "output-mute"; current: 0; step: 1 },
+                    MemoryBinding { bindingId: "input-mute"; current: 0; step: 1 },
+                    MemoryBinding { bindingId: "wifi"; current: 1; step: 1 },
+                    MemoryBinding { bindingId: "bluetooth"; current: 1; step: 1 }
+                ]
+                property QtObject audio: QtObject {
+                    property bool available: true
+                    property var outputs: [{ name: "a", label: "Speakers", current: true },
+                                           { name: "b", label: "Headphones", current: false }]
+                    property string chosen
+                    function setOutput(name) { chosen = name }
+                }
+            }
+        )", QUrl(QStringLiteral("file:///indicators.qml")));
+        std::unique_ptr<QObject> holder(c.create());
+        QVERIFY2(holder, qPrintable(c.errorString()));
+        QQmlListReference list(holder.get(), "all");
+        QList<QObject *> bs;
+        for (qsizetype i = 0; i < list.count(); ++i) {
+            bs << list.at(i);
+        }
+        m_view->setProperty("bindings", QVariant::fromValue(bs));
+        m_view->setProperty("audio", holder->property("audio"));
+        m_view->setProperty("network", QVariant::fromValue(network));
+        m_view->setProperty("power", QVariant::fromValue(power));
+        m_view->setProperty("microphone", QVariant::fromValue(microphone));
+        const auto shows = [&](const QString &id) {
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                if (v.toMap().value(QStringLiteral("id")).toString() == id) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        // No adapter, no glyph; it comes and goes with the adapter.
+        QVERIFY(!shows(QStringLiteral("bluetooth")));
+        bluetooth->setProperty("available", false);
+        m_view->setProperty("bluetooth", QVariant::fromValue(bluetooth));
+        QVERIFY(!shows(QStringLiteral("bluetooth")));
+        bluetooth->setProperty("available", true);
+        QVERIFY(shows(QStringLiteral("bluetooth")));
+
+        network->setProperty("offline", true);
+        network->setProperty("vpn", true);
+        network->setProperty("vpnName", QStringLiteral("Work"));
+        power->setProperty("low", true);
+        microphone->setProperty("inUse", true);
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const auto open = [&](const QString &id) -> QString {
+            QMetaObject::invokeMethod(pie, "dismiss");
+            QVariant r;
+            QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id));
+            QTest::qWait(50);
+            const QPoint p = r.toRectF().center().toPoint();
+            QTest::mouseMove(w, p);
+            QTest::mouseClick(w, Qt::LeftButton, {}, p);
+            if (m_view->property("openPie").toString() != QStringLiteral("ind:") + id) {
+                return QStringLiteral("opened ") + m_view->property("openPie").toString();
+            }
+            return labels(pie).join(u'|');
+        };
+        QCOMPARE(open(QStringLiteral("volume")), QStringLiteral("Volume|Mute|Speakers|Headphones|Sound settings…"));
+        QPoint p = slicePoint(pie, QStringLiteral("Headphones"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(holder->property("audio").value<QObject *>()->property("chosen").toString(), QStringLiteral("b"));
+        QCOMPARE(open(QStringLiteral("microphone")), QStringLiteral("Mute microphone|Sound settings…"));
+        QCOMPARE(open(QStringLiteral("network")), QStringLiteral("Wi-Fi|Searching…|Network settings…"));
+        QVERIFY(QMetaObject::invokeMethod(network, "answerScan"));
+        QMetaObject::invokeMethod(network, "networksChanged");
+        QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Wi-Fi|Home|Cafe|Network settings…"));
+        QCOMPARE(open(QStringLiteral("bluetooth")), QStringLiteral("Bluetooth|Headset|Mouse|Bluetooth settings…"));
+        QCOMPARE(open(QStringLiteral("vpn")), QStringLiteral("Disconnect|Network settings…"));
+        QSignalSpy pages(m_view, SIGNAL(settingsRequested(QString)));
+        QVERIFY(open(QStringLiteral("battery")).endsWith(QStringLiteral("Brightness|Power settings…")));
+        p = slicePoint(pie, QStringLiteral("Power settings…"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(pages.size(), 1);
+        // A right-click on an indicator still opens the status pie (rule 4.13).
+        QMetaObject::invokeMethod(pie, "dismiss");
+        QVariant r;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("volume")));
+        QTest::mouseClick(w, Qt::RightButton, {}, r.toRectF().center().toPoint());
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("status"));
+        QMetaObject::invokeMethod(pie, "dismiss");
     }
 
     // Maintainer decision 31: Wi-Fi and Bluetooth are flip slices, and holding
@@ -927,8 +1042,9 @@ private Q_SLOTS:
         m_view->setProperty("network", QVariant::fromValue(network));
         m_view->setProperty("bluetooth", QVariant::fromValue(bluetooth));
         m_view->setProperty("holdMs", 150);
+        QTest::qWait(700); // the band grows by the Bluetooth glyph
         QObject *pie = m_view->property("pie").value<QObject *>();
-        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         const auto slice = [&](const QString &id) {
             for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
                 if (v.toMap().value(QStringLiteral("id")).toString() == id) {
@@ -1036,7 +1152,8 @@ private Q_SLOTS:
         tray->setProperty("items", QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("quiet/StatusNotifierItem")},
                                                             {QStringLiteral("title"), QStringLiteral("Quiet")},
                                                             {QStringLiteral("status"), QStringLiteral("Passive")}}});
-        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QTest::qWait(700); // the band grows by the tray icon
+        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
         QCOMPARE(slice(QStringLiteral("trayapps")).value(QStringLiteral("description")).toString(), QStringLiteral("1 app"));
         p = slicePoint(pie, QStringLiteral("Tray apps"));
         QTest::mouseMove(w, p);
@@ -1103,7 +1220,7 @@ private Q_SLOTS:
         };
         QObject *network = m_root->property("network").value<QObject *>();
         m_view->setProperty("network", QVariant::fromValue<QObject *>(nullptr)); // no NetworkManager: Wi-Fi is unknown
-        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         QTest::mouseMove(w, band);
         QTest::mouseClick(w, Qt::LeftButton, {}, band);
         QVERIFY(pie->property("open").toBool());
@@ -1146,7 +1263,7 @@ private Q_SLOTS:
         lay({QStringLiteral("empty")});
         QCOMPARE(trayLabels(), standard);
         m_view->setProperty("layouts", QVariantMap{{QStringLiteral("timepiece-status"), QStringList{QStringLiteral("item:battery"), QStringLiteral("item:wifi")}}});
-        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         QTest::mouseClick(w, Qt::LeftButton, {}, band);
         QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Battery|Wi-Fi"));
         QMetaObject::invokeMethod(pie, "dismiss");
@@ -1238,7 +1355,7 @@ private Q_SLOTS:
         };
         find(find, w->contentItem());
         if (!view) QSKIP("tick-tock-pie-engine before #57: no PieView.closing");
-        const QPoint band = center(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
         QSignalSpy finished(view, SIGNAL(closeFinished(int)));
         view->setProperty("motionScale", 1.0); // the tests run without motion otherwise
         QTest::mouseMove(w, band);
@@ -1278,7 +1395,7 @@ private Q_SLOTS:
         QObject *controls = m_view->property("controls").value<QObject *>();
         QVERIFY(controls);
 
-        const QPointF b = center(m_view->property("statusBandRect").toRectF());
+        const QPointF b = bandPoint(m_view->property("statusBandRect").toRectF());
         QTest::mouseClick(w, Qt::LeftButton, {}, b.toPoint());
         QVERIFY(pie->property("open").toBool());
         QVariantMap bySlice;
