@@ -1002,3 +1002,18 @@ Questions the design documents do not answer; each has a marked placeholder in c
 - Cause: KWin matches a client's executable against the full path of `Exec=`; the bare `tick-tock-timepiece` never matched, so the window-management protocol was refused and The Timepiece saw no windows. The end-to-end tests skip the permission check, so they could not see it.
 - Fixed: the desktop file is configured with the installed full path (test `host.desktop-file`); presence changes log one info line each, with the reason.
 - `[Timepiece] MoveModifier` now applies live (plan task 6.3).
+## Bluetooth indicator and one pie per indicator (maintainer, 2026-12-04)
+
+- Bluetooth shows in the status band whenever BlueZ has an adapter, and comes and goes with it: faint while off, with the number of connected devices on it.
+- A click or press-drag-release on an indicator opens that indicator's pie: Wi-Fi (switch, networks, settings), Bluetooth (switch, devices, settings), Volume (dial, Mute, outputs, settings), Microphone (Mute microphone, settings), VPN (Disconnect, settings), Battery (power profiles, Brightness, settings).
+- The status pie (rule 4.13) stays: a right-click on the band or an indicator, or a click on the band beside the icons.
+- Open for the design documents: rule 4.13 still says a click on the status band opens the status pie; no plate draws the indicator pies.
+- Themes: glyphs wanted for Bluetooth off and Bluetooth connected (until then: faint `tt-bluetooth` and a count).
+- Not covered by a test: `AudioDevices` (outputs, default output, mute) against a real PipeWire.
+
+Hand check on the Dell (it has Bluetooth hardware):
+
+1. The Bluetooth glyph is in the band; switching Bluetooth off dims it; connecting a device shows 1 on it.
+2. Its pie lists the paired devices; choosing one connects or disconnects it; Bluetooth settings opens.
+3. Volume pie: the outputs are listed, choosing one moves the sound; Mute silences it.
+4. Microphone (while an app records) mutes; VPN Disconnect ends the VPN; the settings slices open their pages.

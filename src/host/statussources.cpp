@@ -381,6 +381,25 @@ void NetworkStatus::setWifiEnabled(bool on)
     });
 }
 
+void NetworkStatus::disconnectVpn()
+{
+    const QDBusConnection bus = m_bus;
+    QThreadPool::globalInstance()->start([bus] {
+        bool ok = false;
+        const QVariantMap nm = getAll(bus, nmService, nmPath, nmService, &ok);
+        const auto active = qdbus_cast<QList<QDBusObjectPath>>(nm.value(u"ActiveConnections"_s));
+        for (const QDBusObjectPath &p : active) {
+            const QVariantMap c = getAll(bus, nmService, p.path(), nmActiveInterface);
+            const QString type = c.value(u"Type"_s).toString();
+            if (c.value(u"Vpn"_s).toBool() || type == u"vpn"_s || type == u"wireguard"_s) {
+                QDBusMessage call = QDBusMessage::createMethodCall(nmService, nmPath, nmService, u"DeactivateConnection"_s);
+                call << QVariant::fromValue(p);
+                QDBusConnection(bus).asyncCall(call);
+            }
+        }
+    });
+}
+
 void NetworkStatus::connectTo(const QString &name)
 {
     if (m_wifiDevice.isEmpty()) {
