@@ -79,4 +79,7 @@ endif()
 install(TARGETS tick-tock-timepiece ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 # KWin hands privileged Wayland interfaces only to programs whose desktop file
 # lists them (here, the window-management protocol libtaskmanager uses).
-install(FILES org.ticktock.Timepiece.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+# KWin matches the program's path against the first word of Exec, so it must
+# be the installed binary's full path; a bare name never matches.
+configure_file(org.ticktock.Timepiece.desktop.in ${CMAKE_CURRENT_BINARY_DIR}/org.ticktock.Timepiece.desktop @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/org.ticktock.Timepiece.desktop DESTINATION ${KDE_INSTALL_APPDIR})

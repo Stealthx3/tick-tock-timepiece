@@ -7,6 +7,12 @@ target_link_libraries(timepiece_core_version_test PRIVATE TickTock::TimepieceCor
 target_compile_definitions(timepiece_core_version_test PRIVATE EXPECTED_VERSION="${PROJECT_VERSION}")
 add_test(NAME tick-tock-timepiece.core.version COMMAND timepiece_core_version_test)
 
+if(TICKTOCK_BUILD_HOST)
+    add_test(NAME tick-tock-timepiece.host.desktop-file
+        COMMAND ${CMAKE_COMMAND} -DHOST_BUILD=${PROJECT_BINARY_DIR}/src/host -DSTAGE=${CMAKE_CURRENT_BINARY_DIR}/desktop-stage
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/desktopfile_test.cmake)
+endif()
+
 # Core tests use Qt Test as a harness only; the core itself stays standard C++.
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test)
 include(ECMAddTests)

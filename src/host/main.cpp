@@ -980,7 +980,12 @@ private Q_SLOTS:
         // Behind a fullscreen app: nothing of The Timepiece shows, so the
         // surface is not mapped at all (rule 4.20).
         const bool behind = presence() == u"behind"_s;
-        qCDebug(lcTimepiece) << "presence" << presence() << placement() << reason() << footprint();
+        // One line per change, so a live session's log shows dodge, bead,
+        // sliver and behind with their reasons.
+        if (const QString line = u"%1 %2 (%3)"_s.arg(presence(), placement(), reason()); line != m_presenceLine) {
+            m_presenceLine = line;
+            qCInfo(lcTimepiece).noquote() << "presence" << line;
+        }
         if (behind && m_window->isVisible()) {
             m_window->hide();
         } else if (!behind && !m_window->isVisible()) {
@@ -1126,6 +1131,7 @@ private:
     MediaWatcher *m_media;
     WindowWatcher *m_watcher;
     TrayHost *m_tray;
+    QString m_presenceLine; ///< The last presence logged.
     QString m_lastActivated;
     QDBusServiceWatcher *m_notifications = nullptr;
 
@@ -1232,13 +1238,21 @@ int main(int argc, char **argv)
             }
         });
     }
+    // Decision 35, way 2: Meta, unless KWin's own Meta-drag takes the press
+    // (docs/status.md records which one works); then Alt.
+    const QString givenModifier = parser.isSet(moveModifier) ? parser.value(moveModifier) : QString();
+    const auto applyModifier = [timepiece, givenModifier] {
+        const QString key = givenModifier.isEmpty() ? timepieceSettings().moveModifier() : givenModifier;
+        timepiece->setProperty("moveModifier", int(key == u"alt"_s ? Qt::AltModifier : Qt::MetaModifier));
+    };
+    applyModifier();
     // Settings written elsewhere (System Settings) apply live: read them all,
     // apply them, and save nothing back meanwhile.
     {
         static KConfigWatcher::Ptr watcher = KConfigWatcher::create(timepieceSettings().sharedConfig());
         const bool placementGiven = parser.isSet(placement);
         QObject::connect(watcher.data(), &KConfigWatcher::configChanged, timepiece,
-                         [timepiece, controller, placementGiven](const KConfigGroup &group) {
+                         [timepiece, controller, placementGiven, applyModifier](const KConfigGroup &group) {
                              if (group.name() == u"Layouts"_s) {
                                  timepieceSettings().load(); // reads the file again
                                  timepiece->setProperty("layouts", pieLayouts());
@@ -1260,15 +1274,9 @@ int main(int argc, char **argv)
                              timepiece->setProperty("size", size);
                              timepiece->setProperty("iconOrder", order);
                              timepiece->setProperty("applyingSettings", false);
+                             applyModifier();
                          });
     }
-    // Decision 35, way 2: Meta, unless KWin's own Meta-drag takes the press
-    // (docs/status.md records which one works); then Alt.
-    {
-        const QString key = parser.isSet(moveModifier) ? parser.value(moveModifier) : timepieceSettings().moveModifier();
-        timepiece->setProperty("moveModifier", int(key == u"alt"_s ? Qt::AltModifier : Qt::MetaModifier));
-    }
-
     QScreen *screen = QGuiApplication::primaryScreen();
     window->setScreen(screen);
     window->setGeometry(screen->geometry());
