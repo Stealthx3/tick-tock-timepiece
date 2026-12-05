@@ -880,7 +880,7 @@ private Q_SLOTS:
             const double pill = m_view->property("pillThickness").toDouble();
             QVERIFY(std::abs(pill / clock - 0.6) < 0.01);
             const double glyph = m_view->property("glyphSize").toDouble();
-            QVERIFY(std::abs(glyph - 0.78 * pill) <= 0.5);
+            QVERIFY(std::abs(glyph - 0.56 * pill) <= 0.5);
             const QRectF r = m_view->property("clockRect").toRectF();
             QVERIFY(r.bottom() <= size.height() && std::abs(r.center().x() - size.width() / 2.0) <= 1);
         }

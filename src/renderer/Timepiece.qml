@@ -813,10 +813,11 @@ Item {
     readonly property real buttonSize: 32 * drawScale
     readonly property real iconSize: 28 * drawScale
     /// A band glyph's box, from the pill: the line icons draw about three
-    /// quarters of their box, so they fill some 58 % of the pill. Tray apps'
-    /// own pictures reach nearer their edges. Whole pixels, for sharpness.
-    readonly property int glyphSize: Math.round(pillThickness * 0.78)
-    readonly property int pictureSize: Math.round(pillThickness * 0.68)
+    /// quarters of their box, so they fill some 42 % of the pill, as on the
+    /// bird's-eye plate (36 to 42 %, measured). Tray apps' own pictures reach
+    /// nearer their edges. Whole pixels, for sharpness.
+    readonly property int glyphSize: Math.round(pillThickness * 0.56)
+    readonly property int pictureSize: Math.round(pillThickness * 0.46)
     readonly property real bandPadding: 10 * drawScale // clear of the taper
 
     readonly property int slideMs: 600 * motionScale
@@ -1535,7 +1536,7 @@ Item {
 
         // The pills (rules 4.6, 4.7; plates pp. 87, 92, 103): two outer bands,
         // dark, as long as what they hold, with a tapered outer end and the
-        // clock's ticks along the edge that faces the screen's edge; they run
+        // clock's ticks along the edge that faces into the screen; they run
         // on under the core to the clock, so the pills are unbroken behind
         // the face. Over them, the core pill: raised and lighter, with
         // round ends (maintainer decision), holding the recall and overview buttons, the clock
@@ -1545,9 +1546,11 @@ Item {
         function axisEnd(r) { return root.vertical ? r.y + r.height : r.x + r.width }
         readonly property real clockAt: root.vertical ? root.drawnClock[1] : root.drawnClock[0]
         readonly property real crossAt: root.vertical ? root.drawnClock[0] : root.drawnClock[1]
-        // Rotated a quarter turn, a side edge's outward side is local
-        // bottom on the left edge and local top on the right one.
-        readonly property bool ticksBelow: root.controller.edge === "bottom" || root.controller.edge === "left"
+        // The ticks run along the side that faces into the screen (plates:
+        // the upper edge for a bottom placement). Rotated a quarter turn, a
+        // side edge's inward side is local top on the left edge and local
+        // bottom on the right one.
+        readonly property bool ticksBelow: root.controller.edge === "top" || root.controller.edge === "right"
         /// Where a pill from `lo` to `hi` along the axis, `thick` across, is
         /// put: drawn horizontally, turned a quarter (local +x down) on a side edge.
         function pillRect(lo, hi, thick) {
@@ -1602,7 +1605,7 @@ Item {
                             PathLine { x: 0; y: bandPath.t - 0.5 }
                         }
                     }
-                    // The clock's ticks along the outer edge, counted from the
+                    // The clock's ticks along the inner edge, counted from the
                     // clock outwards, a long one every fifth (PLACEHOLDER step).
                     Repeater {
                         model: Math.max(0, Math.floor((bandPill.width - bandPill.taper) / (6 * root.drawScale)))
@@ -1874,7 +1877,7 @@ Item {
                 ThemeIcon {
                     id: coreIcon
                     anchors.centerIn: parent
-                    width: 18 * root.drawScale; height: width
+                    width: 14 * root.drawScale; height: width
                     name: coreButton.isRecall ? "tt-messages" : "tt-expose"
                     color: themePalette.windowText
                     visible: valid
