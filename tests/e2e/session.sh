@@ -499,13 +499,13 @@ crash)
     start_app
     call SetDefaultPlacement string:left-top
     sleep 1
-    old=$(pgrep -n -f "$TT_APP")
+    old=$(pgrep -n -f "^$TT_APP( |\$)")
     info "pid before: $old placement=$(prop Placement)"
     kill -SEGV "$old"
     t0=$(date +%s.%N); new=
     i=0
     while [ "$i" -lt 100 ]; do
-        cur=$(pgrep -n -f "$TT_APP")
+        cur=$(pgrep -n -f "^$TT_APP( |\$)")
         if [ -n "$cur" ] && [ "$cur" != "$old" ] && [ "$(prop Placement)" != "" ]; then new=$cur; break; fi
         sleep 0.1; i=$((i + 1))
     done
@@ -526,7 +526,7 @@ crash)
         kill -SEGV "$cur"
         i=0; nxt=
         while [ "$i" -lt 100 ]; do
-            c=$(pgrep -n -f "$TT_APP")
+            c=$(pgrep -n -f "^$TT_APP( |\$)")
             if [ -n "$c" ] && [ "$c" != "$cur" ] && [ "$(prop Placement)" != "" ]; then nxt=$c; break; fi
             sleep 0.1; i=$((i + 1))
         done
@@ -537,10 +537,11 @@ crash)
     sleep 2
     kill -SEGV "$cur" 2>/dev/null
     sleep 7
-    final=$(pgrep -n -f "$TT_APP")
-    info "final: $final $(ps -o args= -p "${final:-1}" | cut -c1-150)"
+    final=$(pgrep -n -f "^$TT_APP( |\$)")
     check stays-down-after-the-guard none "$( [ -z "$final" ] && echo none || echo "$final")"
     check guard-logged 1 "$(grep -c "not restarting again" "$h/app.log")"
+    # DrKonqi instances of this build's crashes are left behind: clear them.
+    pkill -f "drkonqi.*--apppath $(dirname "$TT_APP")" 2>/dev/null
     ;;
 tray)
     start_app
