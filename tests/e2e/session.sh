@@ -519,13 +519,27 @@ crash)
     clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
     "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 600
     check works-after "boolean true" "$(prop PieOpen)"
-    # A crash soon after a restart: said in the report, not asserted (KCrash's
-    # own guard against a restart loop).
+    # The restart-loop guard: after 3 restarts within 60 s the next crash stays down.
     "$TT_FAKE" key 1 sleep 400
-    kill -SEGV "$new"
-    sleep 6
-    third=$(pgrep -n -f "$TT_APP")
-    info "second crash soon after the restart: $( [ -n "$third" ] && [ "$third" != "$new" ] && echo "restarted again (pid $third)" || echo "not restarted")"
+    cur=$new; n=1
+    while [ "$n" -le 2 ]; do
+        kill -SEGV "$cur"
+        i=0; nxt=
+        while [ "$i" -lt 100 ]; do
+            c=$(pgrep -n -f "$TT_APP")
+            if [ -n "$c" ] && [ "$c" != "$cur" ] && [ "$(prop Placement)" != "" ]; then nxt=$c; break; fi
+            sleep 0.1; i=$((i + 1))
+        done
+        info "restart $((n + 1)): ${nxt:-none}"
+        [ -n "$nxt" ] || break
+        cur=$nxt; n=$((n + 1))
+    done
+    sleep 2
+    kill -SEGV "$cur" 2>/dev/null
+    sleep 7
+    final=$(pgrep -n -f "$TT_APP")
+    check stays-down-after-the-guard none "$( [ -z "$final" ] && echo none || echo "$final")"
+    checkmatch guard-logged "*not restarting again*" "$(cat "$h/app.log")"
     ;;
 tray)
     start_app
