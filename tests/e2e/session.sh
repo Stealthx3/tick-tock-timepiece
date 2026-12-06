@@ -524,7 +524,8 @@ crash)
     t1=$(date +%s.%N)
     info "pid after: $new in $(echo "$t0 $t1" | awk '{ printf "%.1f", $2 - $1 }') s"
     check restarted yes "$( [ -n "$new" ] && echo yes || echo no)"
-    check restarted-in-5s yes "$(echo "$t0 $t1" | awk '{ print ($2 - $1 < 5) ? "yes" : "no" }')"
+    # 2.6 to 3 s idle; 5.2 s with 4 busy loops on the Dell: the bound is 8 s.
+    check restarted-in-8s yes "$(echo "$t0 $t1" | awk '{ print ($2 - $1 < 8) ? "yes" : "no" }')"
     check same-placement left-top "$(prop Placement)"
     sleep 1
     check mapped-again "boolean true" "$(prop Mapped)"
