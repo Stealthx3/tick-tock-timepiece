@@ -494,22 +494,33 @@ behind)
     check bead-after-show-desktop bead "$(prop Presence)"
     ;;
 crash)
-    # A SIGSEGV: KCrash restarts it (the autostart unit has Restart=no), within
-    # 5 s, on the same placement, and it still works.
+    # A real fault (CrashForTests, test-gated; a signal sent with kill is not
+    # one: without DrKonqi the crash handler returns from it). KCrash restarts
+    # it (the autostart unit has Restart=no) within 5 s, on the same
+    # placement, still working; after 3 restarts within 60 s it stays down.
     export TICKTOCK_TIMEPIECE_TEST_CRASH=1
+    # The process that owns the bus name: the one that is up and answering,
+    # not a crashed one still unwinding or a restart still starting.
+    owner() { dbus-send --session --print-reply=literal --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetConnectionUnixProcessID \
+        string:org.ticktock.Timepiece 2>/dev/null | awk '{ print $NF }' | grep -E '^[0-9]+$'; }
+    # Waits (tenths of a second) for another owner than $1 that answers.
+    next_owner() {
+        i=0
+        while [ "$i" -lt "$2" ]; do
+            o=$(owner)
+            if [ -n "$o" ] && [ "$o" != "$1" ] && [ -n "$(prop Placement)" ]; then echo "$o"; return 0; fi
+            sleep 0.1; i=$((i + 1))
+        done
+        return 1
+    }
     start_app
     call SetDefaultPlacement string:left-top
     sleep 1
-    old=$(pgrep -n -f "^$TT_APP( |\$)")
+    old=$(owner)
     info "pid before: $old placement=$(prop Placement)"
+    t0=$(date +%s.%N)
     call CrashForTests
-    t0=$(date +%s.%N); new=
-    i=0
-    while [ "$i" -lt 100 ]; do
-        cur=$(pgrep -n -f "^$TT_APP( |\$)")
-        if [ -n "$cur" ] && [ "$cur" != "$old" ] && [ "$(prop Placement)" != "" ]; then new=$cur; break; fi
-        sleep 0.1; i=$((i + 1))
-    done
+    new=$(next_owner "$old" 100)
     t1=$(date +%s.%N)
     info "pid after: $new in $(echo "$t0 $t1" | awk '{ printf "%.1f", $2 - $1 }') s"
     check restarted yes "$( [ -n "$new" ] && echo yes || echo no)"
@@ -520,33 +531,24 @@ crash)
     clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
     "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 600
     check works-after "boolean true" "$(prop PieOpen)"
-    # The restart-loop guard: after 3 restarts within 60 s the next crash stays down.
+    # The restart-loop guard: the third restart within 60 s starts without
+    # AutoRestart, so its crash stays down.
     "$TT_FAKE" key 1 sleep 400
     cur=$new; n=1
     while [ "$n" -le 2 ]; do
+        sleep 1 # let the run finish starting
         call CrashForTests
-        i=0; nxt=
-        while [ "$i" -lt 100 ]; do
-            c=$(pgrep -n -f "^$TT_APP( |\$)")
-            if [ -n "$c" ] && [ "$c" != "$cur" ] && [ "$(prop Placement)" != "" ]; then nxt=$c; break; fi
-            sleep 0.1; i=$((i + 1))
-        done
+        nxt=$(next_owner "$cur" 150)
         info "restart $((n + 1)): ${nxt:-none}"
         [ -n "$nxt" ] || break
         cur=$nxt; n=$((n + 1))
     done
     sleep 2
-    # A real fault (CrashForTests): without DrKonqi a signal sent with kill is
-    # returned from by the crash handler, a fault is not.
-    k=0
-    while [ "$k" -lt 3 ] && kill -0 "$cur" 2>/dev/null; do
-        call CrashForTests
-        sleep 3; k=$((k + 1))
-    done
-    info "faulted $k times in the guarded run"
-    sleep 3
-    final=$(pgrep -n -f "^$TT_APP( |\$)")
-    check stays-down-after-the-guard none "$( [ -z "$final" ] && echo none || echo "$final")"
+    call CrashForTests
+    sleep 8
+    final=$(owner)
+    check stays-down-after-the-guard none "${final:-none}"
+    check no-process-left none "$(pgrep -n -f "^$TT_APP( |\$)" | while read -r q; do [ "$(awk '{ print $3 }' "/proc/$q/stat" 2>/dev/null)" != Z ] && echo "$q"; done | head -1 | grep . || echo none)"
     check guard-logged 1 "$(grep -c "not restarting again" "$h/app.log")"
     # DrKonqi instances of this build's crashes are left behind: clear them.
     pkill -f "drkonqi.*--apppath $(dirname "$TT_APP")" 2>/dev/null
