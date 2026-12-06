@@ -537,7 +537,7 @@ crash)
     cur=$new; n=1
     while [ "$n" -le 2 ]; do
         sleep 1 # let the run finish starting
-        call CrashForTests
+        info "env: $(tr "\\0" "\\n" < /proc/$cur/environ 2>&1 | grep -c TEST_CRASH) call: $(dbus-send --session --print-reply --dest=org.ticktock.Timepiece /Timepiece org.ticktock.Timepiece.CrashForTests 2>&1 | head -2 | tr "\\n" " ")"
         nxt=$(next_owner "$cur" 150)
         info "restart $((n + 1)): ${nxt:-none}"
         [ -n "$nxt" ] || break
