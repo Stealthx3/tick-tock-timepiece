@@ -49,6 +49,8 @@
 #endif
 
 #include <QThread>
+#include <QDir>
+#include <QDateTime>
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QDBusPendingCallWatcher>
@@ -1219,8 +1221,38 @@ int main(int argc, char **argv)
     // ticktockrc; the windows are read again at start. KCrash does not
     // restart a process that crashes at once after starting (no loop), and
     // DrKonqi still reports.
+    // KCrash alone restarts for ever: after 3 restarts within 60 s this run
+    // starts without AutoRestart, so the next crash stays down (DrKonqi still
+    // reports). The restart times are kept in $XDG_RUNTIME_DIR/tick-tock/
+    // tick-tock-timepiece.crashes (gone at logout).
     KCrash::initialize();
-    KCrash::setFlags(KCrash::AutoRestart);
+    bool autoRestart = true;
+    if (qEnvironmentVariableIsSet("KCRASH_AUTO_RESTARTED")) {
+        const QString dir = qEnvironmentVariable("XDG_RUNTIME_DIR") + u"/tick-tock"_s;
+        QDir().mkpath(dir);
+        QFile file(dir + u"/tick-tock-timepiece.crashes"_s);
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        QList<qint64> times;
+        if (file.open(QIODevice::ReadOnly)) {
+            for (const QByteArray &line : file.readAll().split('\n')) {
+                if (const qint64 t = line.toLongLong(); t > 0 && now - t < 60) {
+                    times << t;
+                }
+            }
+            file.close();
+        }
+        times << now;
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            for (qint64 t : std::as_const(times)) {
+                file.write(QByteArray::number(t) + '\n');
+            }
+        }
+        if (times.size() >= 3) {
+            autoRestart = false;
+            qWarning("tick-tock-timepiece: restarted %d times within 60 s after crashes: not restarting again", int(times.size()));
+        }
+    }
+    KCrash::setFlags(autoRestart ? KCrash::AutoRestart : KCrash::CrashFlags());
 #endif
 
     // Before the QML: the pie engine's RememberedZoom reads ticktockrc once it is created.
