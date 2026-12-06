@@ -538,6 +538,7 @@ crash)
     kill -SEGV "$cur" 2>/dev/null
     sleep 7
     final=$(pgrep -n -f "$TT_APP")
+    info "final: $final $(ps -o args= -p "${final:-1}" | cut -c1-150)"
     check stays-down-after-the-guard none "$( [ -z "$final" ] && echo none || echo "$final")"
     check guard-logged 1 "$(grep -c "not restarting again" "$h/app.log")"
     ;;
