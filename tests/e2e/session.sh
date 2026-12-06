@@ -538,10 +538,10 @@ a11y)
     start_app
     sleep 2
     python3 "$TT_E2E/atspi-surface.py" --app tick-tock-timepiece \
-        --expect 'push button:Clock, opens the home pie:^[0-9][0-9]:[0-9][0-9]$' \
-        --expect 'push button:Notifications:waiting' \
-        --expect 'push button:Window overview' \
-        --expect 'push button:Volume:.' \
+        --expect 'button:Clock, opens the home pie:^[0-9][0-9]:[0-9][0-9]$' \
+        --expect 'button:Notifications:waiting' \
+        --expect 'button:Window overview' \
+        --expect 'button:Volume:.' \
         --expect 'panel:Status' >"$h/atspi.out" 2>&1
     st=$?
     sed 's/^/info /' "$h/atspi.out" >>"$r"

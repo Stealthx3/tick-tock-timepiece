@@ -6,7 +6,7 @@
 # checks roles, names and values. Prints "ok ..." or "FAIL ..." and exits 1 on
 # a failure.
 #   atspi-surface.py --app NAME --expect ROLE:NAME[:DESCRIPTION-REGEX] ...
-# Role names are AT-SPI's ("push button", "panel"...). NAME is exact.
+# Role names are AT-SPI's ("button", "panel"...). NAME is exact.
 import argparse
 import re
 import sys
