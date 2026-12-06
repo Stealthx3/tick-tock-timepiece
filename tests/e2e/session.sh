@@ -536,14 +536,17 @@ crash)
     "$TT_FAKE" key 1 sleep 400
     cur=$new; n=1
     while [ "$n" -le 2 ]; do
-        sleep 1 # let the run finish starting
-        info "env: $(tr "\\0" "\\n" < /proc/$cur/environ 2>&1 | grep -c TEST_CRASH) call: $(dbus-send --session --print-reply --dest=org.ticktock.Timepiece /Timepiece org.ticktock.Timepiece.CrashForTests 2>&1 | head -2 | tr "\\n" " ")"
+        # Without DrKonqi, KCrash itself does not restart a run that crashes
+        # within some seconds of starting; give each run time, so the guard
+        # under test is ours (the 3 restarts still come within 60 s).
+        sleep 11
+        call CrashForTests
         nxt=$(next_owner "$cur" 150)
         info "restart $((n + 1)): ${nxt:-none}"
         [ -n "$nxt" ] || break
         cur=$nxt; n=$((n + 1))
     done
-    sleep 2
+    sleep 11
     call CrashForTests
     sleep 8
     final=$(owner)
