@@ -527,6 +527,26 @@ crash)
     third=$(pgrep -n -f "$TT_APP")
     info "second crash soon after the restart: $( [ -n "$third" ] && [ "$third" != "$new" ] && echo "restarted again (pid $third)" || echo "not restarted")"
     ;;
+a11y)
+    # Phase 7.1: the clock, the core buttons and the band icons on the
+    # accessibility bus with roles, names and values.
+    export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
+    for l in /usr/lib/at-spi-bus-launcher /usr/libexec/at-spi-bus-launcher; do
+        [ -x "$l" ] && { "$l" --launch-immediately >"$h/atspi.log" 2>&1 & break; }
+    done
+    sleep 1
+    start_app
+    sleep 2
+    python3 "$TT_E2E/atspi-surface.py" --app tick-tock-timepiece \
+        --expect 'button:Clock, opens the home pie:^[0-9][0-9]:[0-9][0-9]$' \
+        --expect 'button:Notifications:waiting' \
+        --expect 'button:Window overview' \
+        --expect 'button:Volume:.' \
+        --expect 'panel:Status' >"$h/atspi.out" 2>&1
+    st=$?
+    sed 's/^/info /' "$h/atspi.out" >>"$r"
+    check atspi-surface 0 "$st"
+    ;;
 tray)
     start_app
     "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
