@@ -519,6 +519,13 @@ crash)
     clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
     "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 600
     check works-after "boolean true" "$(prop PieOpen)"
+    # A crash soon after a restart: said in the report, not asserted (KCrash's
+    # own guard against a restart loop).
+    "$TT_FAKE" key 1 sleep 400
+    kill -SEGV "$new"
+    sleep 6
+    third=$(pgrep -n -f "$TT_APP")
+    info "second crash soon after the restart: $( [ -n "$third" ] && [ "$third" != "$new" ] && echo "restarted again (pid $third)" || echo "not restarted")"
     ;;
 tray)
     start_app
