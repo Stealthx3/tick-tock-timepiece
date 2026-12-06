@@ -24,6 +24,7 @@
 
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Effects
 import org.ticktock.themes
 import org.ticktock.pieengine
 import org.ticktock.controls
@@ -1966,6 +1967,37 @@ Item {
             opacity: root.presence === "sliver" && !root.controller.revealed ? 0
                    : root.presence === "bead" ? (beadHover.hovered ? 1 : 0.4) : 1
             Behavior on opacity { NumberAnimation { duration: root.foldMs } }
+
+            // The clock's drop shadow (plate ct-states): a soft dark disc a
+            // little below the face, blurred once into a layer; the clock
+            // moves its hands without touching it, and the bead's and the
+            // fade's opacity are applied to the finished texture. Colour: the
+            // theme's `shadow` (ThemePalette.shadow); blur and offset, as
+            // fractions of the clock's size, from the theme's
+            // shape.clockShadow (tick-tock-themes), else 0.22 and 0.06.
+            readonly property var shadowToken: ActiveTheme.theme.shape.clockShadow ?? null
+            Rectangle {
+                id: clockShadowSource
+                anchors.fill: parent
+                radius: height / 2
+                antialiasing: true
+                color: themePalette.shadow
+                visible: false
+                layer.enabled: true
+                layer.smooth: true
+            }
+            MultiEffect {
+                objectName: "clockShadow"
+                source: clockShadowSource
+                anchors.fill: clockShadowSource
+                anchors.topMargin: clock.height * (clock.shadowToken ? clock.shadowToken.offsetY : 0.06)
+                anchors.bottomMargin: -anchors.topMargin
+                blurEnabled: true
+                blur: 1.0
+                blurMax: Math.max(8, Math.round(clock.height * (clock.shadowToken ? clock.shadowToken.blur : 0.22)))
+                autoPaddingEnabled: true
+                z: -1
+            }
 
             ClockFace {
                 anchors.fill: parent
