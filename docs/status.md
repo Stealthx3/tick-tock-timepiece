@@ -1111,6 +1111,8 @@ waits up to 10 s for the old one to release `org.ticktock.Timepiece`. Placement,
 face and the rest come back from ticktockrc, and the windows are read again, so
 dodge, bead and sliver are recomputed. Nested e2e `crash`: SIGSEGV, back in
 about 2.7 s on the same placement, one real action (opening the home pie)
-works. Seen: a second SIGSEGV some 4 s after a restart restarts again, so
-KCrash's own guard does not stop a loop at that spacing (decision for the
-integration session: a rate limit is not added here).
+works. The restart-loop guard (phase 7.2 convention): KCrash alone restarts for
+ever, so after 3 restarts within 60 s (times in
+`$XDG_RUNTIME_DIR/tick-tock/tick-tock-timepiece.crashes`) the run starts without
+AutoRestart, logs one line, and the next crash stays down. Nested e2e `crash`
+covers it.
