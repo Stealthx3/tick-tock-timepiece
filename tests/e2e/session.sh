@@ -539,9 +539,9 @@ crash)
     # signal sent with kill (a real fault would fault again): send it again
     # while the same process is still there, as a real crash would.
     k=0
-    while [ "$k" -lt 4 ] && kill -0 "$cur" 2>/dev/null; do
-        kill -SEGV "$cur" 2>/dev/null
-        sleep 2; k=$((k + 1))
+    while [ "$k" -lt 3 ] && kill -0 "$cur" 2>/dev/null; do
+        gdb -p "$cur" -batch -ex 'handle SIGSEGV nostop noprint pass' -ex 'set $pc = 0' -ex 'continue' >"$h/gdb.log" 2>&1 &
+        sleep 3; k=$((k + 1))
     done
     info "SEGV sent $k times to the guarded run"
     sleep 3
