@@ -851,6 +851,16 @@ public:
 
 public Q_SLOTS:
     /// Move in the Tray pie, or a drag, would call this (rules 4.8, 4.15).
+    /// For tests only (TICKTOCK_TIMEPIECE_TEST_CRASH set): a real fault, as a
+    /// crash is; a signal sent with kill is not, and a crash handler may
+    /// return from that.
+    void CrashForTests()
+    {
+        if (qEnvironmentVariableIsSet("TICKTOCK_TIMEPIECE_TEST_CRASH")) {
+            volatile int *nothing = nullptr;
+            *nothing = 1;
+        }
+    }
     bool SetDefaultPlacement(const QString &name)
     {
         m_controller->setProperty("defaultPlacement", name);

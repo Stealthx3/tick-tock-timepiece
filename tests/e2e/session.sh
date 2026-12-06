@@ -496,12 +496,13 @@ behind)
 crash)
     # A SIGSEGV: KCrash restarts it (the autostart unit has Restart=no), within
     # 5 s, on the same placement, and it still works.
+    export TICKTOCK_TIMEPIECE_TEST_CRASH=1
     start_app
     call SetDefaultPlacement string:left-top
     sleep 1
     old=$(pgrep -n -f "^$TT_APP( |\$)")
     info "pid before: $old placement=$(prop Placement)"
-    kill -SEGV "$old"
+    call CrashForTests
     t0=$(date +%s.%N); new=
     i=0
     while [ "$i" -lt 100 ]; do
@@ -523,7 +524,7 @@ crash)
     "$TT_FAKE" key 1 sleep 400
     cur=$new; n=1
     while [ "$n" -le 2 ]; do
-        kill -SEGV "$cur"
+        call CrashForTests
         i=0; nxt=
         while [ "$i" -lt 100 ]; do
             c=$(pgrep -n -f "^$TT_APP( |\$)")
@@ -535,15 +536,14 @@ crash)
         cur=$nxt; n=$((n + 1))
     done
     sleep 2
-    # Without DrKonqi the guarded run's handler may simply return from a
-    # signal sent with kill (a real fault would fault again): send it again
-    # while the same process is still there, as a real crash would.
+    # A real fault (CrashForTests): without DrKonqi a signal sent with kill is
+    # returned from by the crash handler, a fault is not.
     k=0
     while [ "$k" -lt 3 ] && kill -0 "$cur" 2>/dev/null; do
-        gdb -p "$cur" -batch -ex 'handle SIGSEGV nostop noprint pass' -ex 'set $pc = 0' -ex 'continue' >"$h/gdb.log" 2>&1 &
+        call CrashForTests
         sleep 3; k=$((k + 1))
     done
-    info "SEGV sent $k times to the guarded run"
+    info "faulted $k times in the guarded run"
     sleep 3
     final=$(pgrep -n -f "^$TT_APP( |\$)")
     check stays-down-after-the-guard none "$( [ -z "$final" ] && echo none || echo "$final")"
