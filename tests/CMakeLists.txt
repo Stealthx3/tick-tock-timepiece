@@ -143,6 +143,9 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
     # keyboard mode after its first frame, which needs the host's test-only
     # state commit while the lab's nested KWin cannot composite (docs/status.md).
     set(_cases dodge covering zoom bead behind recall)
+    if(TICKTOCK_TIMEPIECE_HAS_KCRASH)
+        list(APPEND _cases crash)
+    endif()
     if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
         list(PREPEND _cases show statuspie sliver)
     else()

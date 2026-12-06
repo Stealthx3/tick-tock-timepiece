@@ -493,6 +493,40 @@ behind)
     waitprop Presence bead
     check bead-after-show-desktop bead "$(prop Presence)"
     ;;
+crash)
+    # A SIGSEGV: KCrash restarts it (the autostart unit has Restart=no), within
+    # 5 s, on the same placement, and it still works.
+    start_app
+    call SetDefaultPlacement string:left-top
+    sleep 1
+    old=$(pgrep -n -f "$TT_APP")
+    info "pid before: $old placement=$(prop Placement)"
+    kill -SEGV "$old"
+    t0=$(date +%s.%N); new=
+    i=0
+    while [ "$i" -lt 100 ]; do
+        cur=$(pgrep -n -f "$TT_APP")
+        if [ -n "$cur" ] && [ "$cur" != "$old" ] && [ "$(prop Placement)" != "" ]; then new=$cur; break; fi
+        sleep 0.1; i=$((i + 1))
+    done
+    t1=$(date +%s.%N)
+    info "pid after: $new in $(echo "$t0 $t1" | awk '{ printf "%.1f", $2 - $1 }') s"
+    check restarted yes "$( [ -n "$new" ] && echo yes || echo no)"
+    check restarted-in-5s yes "$(echo "$t0 $t1" | awk '{ print ($2 - $1 < 5) ? "yes" : "no" }')"
+    check same-placement left-top "$(prop Placement)"
+    sleep 1
+    check mapped-again "boolean true" "$(prop Mapped)"
+    clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+    "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 600
+    check works-after "boolean true" "$(prop PieOpen)"
+    # A crash soon after a restart: said in the report, not asserted (KCrash's
+    # own guard against a restart loop).
+    "$TT_FAKE" key 1 sleep 400
+    kill -SEGV "$new"
+    sleep 6
+    third=$(pgrep -n -f "$TT_APP")
+    info "second crash soon after the restart: $( [ -n "$third" ] && [ "$third" != "$new" ] && echo "restarted again (pid $third)" || echo "not restarted")"
+    ;;
 tray)
     start_app
     "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
