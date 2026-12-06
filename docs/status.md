@@ -1114,3 +1114,14 @@ about 2.7 s on the same placement, one real action (opening the home pie)
 works. Seen: a second SIGSEGV some 4 s after a restart restarts again, so
 KCrash's own guard does not stop a loop at that spacing (decision for the
 integration session: a rate limit is not added here).
+
+## The clock's drop shadow (2026-12-06)
+
+Plate ct-states: a soft shadow under the clock, drawn by a MultiEffect blur of a
+static disc kept in a layer (the hands never touch it, the bead's and fade's
+opacity apply to the finished texture). Colour: the theme's `shadow`
+(ThemePalette.shadow, 45 % black in Ember); there is no theme token for the
+clock's blur or offset, so 0.22 and 0.06 of the clock's size are PLACEHOLDER
+constants for themes to take over. Software-GL render timing of the bead e2e,
+without and with: average render 6.3 ms and 5.3 ms, longest 67 and 80 ms (the
+first frame); no real-GPU measurement.
