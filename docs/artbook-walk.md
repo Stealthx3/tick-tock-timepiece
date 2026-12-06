@@ -6,19 +6,19 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 
 | Plate | Verdict | Notes |
 |---|---|---|
-| ct-states | differs | Idle, hover rim, press face and the hidden hour hand match. Amber hub dot added. The hover tooltip is added. The clock’s drop shadow is not drawn. |
+| ct-states | still differs | Idle, hover rim, press face, hidden hour hand, amber hub dot and tooltip match. The clock's drop shadow is still not drawn (needs a shadow effect; small, not done: say if it is wanted). |
 | ct-faces | fixed | Amber hub dot; detailed date moved clear of the 6; digital gained "SAT 28" and a thicker minute arc; wide digital: amber day over the date and the minute bar. Tick weights and numeral sizes stay placeholders. |
-| ct-anatomy | fixed / differs | Band and core now draw the artbook’s icons (tt-<key>, themes#60); the recall count is a badge. Battery, VPN, brightness, offline and microphone use themes’ next icon set; night light and Bluetooth off have no artbook glyph (themes open points). Plate’s core is flatter on its band side; ours is a rounded pill. |
+| ct-anatomy | matches (decided) | Band and core draw the artbook's icons; the recall count is a badge. The core is a round-ended pill, not the plate's flatter shape: decided by the maintainer, 30 Nov and again 5 Dec (kept round). Band ends are chamfered and ticks run the whole inner edge (PR 95). |
 | ct-desk | matches | Centered split, clock in the middle. |
 | ct-place | matches | Ten placements, order mirrored at the far ends. |
-| ct-open | differs | Fan from the clock with the name on a plate past the apex. Slice icons come from tick-tock-home’s menu (the placeholder menu here has none). The engine’s fan clips long labels where an icon is missing. |
-| ct-status | fixed / differs | A fan from the band has a hub titled "Status" with the date, as the plate; slice icons are tt-<key>. The hub text sits at the apex, partly under The Timepiece (engine/theme look). |
+| ct-open | still differs (fixture) | Fan from the clock with the name on a plate past the apex. In the test with no tick-tock-home the placeholder menu has no icons and clips long labels ("Cont…"); with the real home menu the icons come from it (e2e `home` passes, but its snapshot is taken after the pie closes, so not compared by eye: hand check). |
+| ct-status | fixed (PR 86) | A fan from the band has the hub titled "Status" with the date; band pies now draw above The Timepiece, so the hub text is readable. |
 | ct-config | matches (rule over plate) | From the clock the Tray fan is hubless (rule 4.2); from the tray band it has a "Tray / Settings" hub. Seven slices by later decisions. |
-| ct-trayapps | differs | The app pie’s hub (app name and status) sits under the clock and core, so it cannot be read; the plate raises the fan above The Timepiece. Follow-up in this project. |
+| ct-trayapps | fixed (PR 86) | The app pie sits above The Timepiece and its hub ("Test tray / Needs attention") is readable. |
 | ct-dodge | matches | Slides along the edge to the free corner. |
 | rule 4.22 | done | The bead is the clock at 75 % of its size, shrinking in the same transition as the fold; hovering brings back full opacity, not size. |
 | rule 4.23 | done | A flick carries the bead on, slowing evenly, to the nearest edge, on screen. Threshold and friction are placeholders. |
-| ct-bead | differs | Faint clock bead and drag match; hovering does not bloom the full Timepiece out of the bead: rule 4.18 says it stays faint until hovered and a click opens it, so the rule wins over the plate. |
+| ct-bead | decided (rule 4.18) | Faint clock bead and drag match; hover does not bloom the Timepiece: rule 4.18 says it stays faint until hovered and a click opens it, so the rule wins over the plate. |
 | ct-sliver | matches | Thin line on its edge with amber marks. |
 | ct-behind | matches | Unmapped behind fullscreen (tested by e2e behind). |
 | ct-phone, ct-tray-phone | not in release 1 | Phone form factor. |
@@ -51,3 +51,7 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 - **Themes:** night light and Bluetooth-off glyphs (not in the artbook; themes open points); label clipping in narrow slices (themes open point 21).
 - **Decided (maintainer):** where a rule and a plate differ the rule wins, else the plate: fans from a band have a titled hub; pies from the clock stay hubless (rule 4.2).
 - **Pie engine and themes:** a fan's hub text in the visible half above the apex (pie-engine#56).
+
+## Close-out (phase 7.5, 2026-12-06)
+
+Re-checked on main of 2026-12-06 with nested snapshots on the Dell. Two rows fixed (ct-status, ct-trayapps), two decided (ct-anatomy, ct-bead), two still differ (ct-states shadow, ct-open fixture).
