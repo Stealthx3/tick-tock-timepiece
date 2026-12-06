@@ -1101,3 +1101,16 @@ Band ends are chamfered to a blunt point (0.8 of the pill long, nose 0.4 of its
 height) as on the bird's-eye plate, and the ticks run the whole inner edge up to
 the chamfer. The core pill stays a round-ended pill (maintainer decision on the
 Dell, 2026-11-30) until the maintainer says the plate's trapezoid is wanted.
+
+## Crash recovery (phase 7.2, 2026-12-06)
+
+The Timepiece restarts itself after a crash (`KCrash::AutoRestart`, as
+tick-tock-home does; optional at build time, found as KF6Crash): the autostart
+unit has Restart=no, so before this a SIGSEGV left no Timepiece. The new run
+waits up to 10 s for the old one to release `org.ticktock.Timepiece`. Placement,
+face and the rest come back from ticktockrc, and the windows are read again, so
+dodge, bead and sliver are recomputed. Nested e2e `crash`: SIGSEGV, back in
+about 2.7 s on the same placement, one real action (opening the home pie)
+works. Seen: a second SIGSEGV some 4 s after a restart restarts again, so
+KCrash's own guard does not stop a loop at that spacing (decision for the
+integration session: a rate limit is not added here).
