@@ -539,7 +539,7 @@ crash)
     sleep 7
     final=$(pgrep -n -f "$TT_APP")
     check stays-down-after-the-guard none "$( [ -z "$final" ] && echo none || echo "$final")"
-    checkmatch guard-logged "*not restarting again*" "$(cat "$h/app.log")"
+    check guard-logged 1 "$(grep -c "not restarting again" "$h/app.log")"
     ;;
 tray)
     start_app

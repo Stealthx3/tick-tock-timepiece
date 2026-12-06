@@ -1252,7 +1252,7 @@ int main(int argc, char **argv)
             qWarning("tick-tock-timepiece: restarted %d times within 60 s after crashes: not restarting again", int(times.size()));
         }
     }
-    KCrash::setFlags(autoRestart ? KCrash::AutoRestart : KCrash::Flags());
+    KCrash::setFlags(autoRestart ? KCrash::AutoRestart : KCrash::CrashFlags());
 #endif
 
     // Before the QML: the pie engine's RememberedZoom reads ticktockrc once it is created.
