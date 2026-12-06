@@ -1131,3 +1131,14 @@ ever, so after 3 restarts within 60 s (times in
 `$XDG_RUNTIME_DIR/tick-tock/tick-tock-timepiece.crashes`) the run starts without
 AutoRestart, logs one line, and the next crash stays down. Nested e2e `crash`
 covers it.
+
+## e2e crash on a machine without DrKonqi (2026-12-06)
+
+The integration CI (Arch, no DrKonqi) failed `crash`: a signal sent with `kill`
+is returned from by KCrash's handler when no DrKonqi starts, so the guarded run
+was never killed. The test now makes a real fault (`CrashForTests` on D-Bus,
+only with `TICKTOCK_TIMEPIECE_TEST_CRASH` set), follows the bus-name owner
+rather than `pgrep`, and waits 11 s before each crash: without DrKonqi KCrash
+itself does not restart a run that crashes a few seconds after starting (with
+DrKonqi it does, which is why the guard is ours). Checked on the Dell with
+DrKonqi hidden (unshare, bind mount), with it, and under 4 busy loops.
