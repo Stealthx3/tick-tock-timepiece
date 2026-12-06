@@ -40,6 +40,15 @@
 #include "windowwatcher.h"
 
 #include <QCommandLineParser>
+#ifdef TICKTOCK_TIMEPIECE_HAS_KCRASH
+#include <KCrash>
+#endif
+
+#ifdef TICKTOCK_TIMEPIECE_HAS_KCRASH
+#include <KCrash>
+#endif
+
+#include <QThread>
 #include <QDBusConnection>
 #include <QDBusError>
 #include <QDBusPendingCallWatcher>
@@ -1204,6 +1213,15 @@ int main(int argc, char **argv)
                                     u"The modifier that moves The Timepiece with a press-drag (maintainer decision 35): meta or alt."_s, u"key"_s);
     parser.addOptions({placement, rebead, motion, moveModifier});
     parser.process(app);
+#ifdef TICKTOCK_TIMEPIECE_HAS_KCRASH
+    // Restarted after a crash, as tick-tock-home and plasmashell are (the
+    // autostart unit has Restart=no). The placement and face are in
+    // ticktockrc; the windows are read again at start. KCrash does not
+    // restart a process that crashes at once after starting (no loop), and
+    // DrKonqi still reports.
+    KCrash::initialize();
+    KCrash::setFlags(KCrash::AutoRestart);
+#endif
 
     // Before the QML: the pie engine's RememberedZoom reads ticktockrc once it is created.
     migrateClockZoom();
@@ -1423,8 +1441,14 @@ int main(int argc, char **argv)
     TimepieceHost host(window, &media, &watcher, &tray);
 
     auto bus = QDBusConnection::sessionBus();
-    if (!bus.registerObject(u"/Timepiece"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals)
-        || !bus.registerService(u"org.ticktock.Timepiece"_s)) {
+    bool registered = bus.registerObject(u"/Timepiece"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals);
+    // After a crash KCrash starts this run while the crashed one may still own
+    // the name for a moment: wait for it to go, up to 10 s.
+    for (int i = 0; registered && i < 50 && !bus.registerService(u"org.ticktock.Timepiece"_s); ++i) {
+        registered = i < 49;
+        QThread::msleep(200);
+    }
+    if (!registered) {
         qWarning("tick-tock-timepiece: cannot register on the session bus: %s", qPrintable(bus.lastError().message()));
     }
 

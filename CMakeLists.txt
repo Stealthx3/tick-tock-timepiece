@@ -60,6 +60,9 @@ if(TICKTOCK_BUILD_HOST)
     endif()
     find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS Config WindowSystem) # LibTaskManager's config needs Config too
     find_package(LibTaskManager REQUIRED)
+    # Restart after a crash (KCrash's AutoRestart, as tick-tock-home does):
+    # optional, without it a crash leaves The Timepiece gone.
+    find_package(KF6Crash ${KF_MIN_VERSION} QUIET)
     find_package(LayerShellQt REQUIRED)
     find_package(Wayland REQUIRED COMPONENTS Client)
     find_package(PlasmaWaylandProtocols REQUIRED)

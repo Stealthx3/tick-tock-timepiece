@@ -46,6 +46,13 @@ qt_add_resources(tick-tock-timepiece timepiecehost_qml
 target_link_libraries(tick-tock-timepiece PRIVATE
     Qt6::Gui Qt6::Quick Qt6::Qml Qt6::DBus
     PW::LibTaskManager LayerShellQt::Interface Wayland::Client KF6::ConfigCore KF6::WindowSystem)
+if(TARGET KF6::Crash)
+    target_link_libraries(tick-tock-timepiece PRIVATE KF6::Crash)
+    target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_HAS_KCRASH)
+    set(TICKTOCK_TIMEPIECE_HAS_KCRASH ON PARENT_SCOPE)
+else()
+    message(STATUS "tick-tock-timepiece: no KF6Crash; The Timepiece will not restart after a crash")
+endif()
 if(TARGET Qt6::GuiPrivate)
     target_link_libraries(tick-tock-timepiece PRIVATE Qt6::GuiPrivate)
     target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE=1)
