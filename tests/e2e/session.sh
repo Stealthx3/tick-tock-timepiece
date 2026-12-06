@@ -538,6 +538,7 @@ crash)
     kill -SEGV "$cur" 2>/dev/null
     sleep 7
     final=$(pgrep -n -f "^$TT_APP( |\$)")
+    info "final state: $(ps -o stat=,wchan:20=,args= -p "${final:-1}" 2>&1 | cut -c1-120) bus-owned=$(dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner string:org.ticktock.Timepiece 2>/dev/null | grep -c true)"
     check stays-down-after-the-guard none "$( [ -z "$final" ] && echo none || echo "$final")"
     check guard-logged 1 "$(grep -c "not restarting again" "$h/app.log")"
     # DrKonqi instances of this build's crashes are left behind: clear them.
