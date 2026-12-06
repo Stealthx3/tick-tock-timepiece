@@ -499,13 +499,13 @@ crash)
     start_app
     call SetDefaultPlacement string:left-top
     sleep 1
-    old=$(pgrep -n -f "$TT_APP")
+    old=$(pgrep -n -f "^$TT_APP( |\$)")
     info "pid before: $old placement=$(prop Placement)"
     kill -SEGV "$old"
     t0=$(date +%s.%N); new=
     i=0
     while [ "$i" -lt 100 ]; do
-        cur=$(pgrep -n -f "$TT_APP")
+        cur=$(pgrep -n -f "^$TT_APP( |\$)")
         if [ -n "$cur" ] && [ "$cur" != "$old" ] && [ "$(prop Placement)" != "" ]; then new=$cur; break; fi
         sleep 0.1; i=$((i + 1))
     done
@@ -519,13 +519,49 @@ crash)
     clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
     "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 600
     check works-after "boolean true" "$(prop PieOpen)"
-    # A crash soon after a restart: said in the report, not asserted (KCrash's
-    # own guard against a restart loop).
+    # The restart-loop guard: after 3 restarts within 60 s the next crash stays down.
     "$TT_FAKE" key 1 sleep 400
-    kill -SEGV "$new"
-    sleep 6
-    third=$(pgrep -n -f "$TT_APP")
-    info "second crash soon after the restart: $( [ -n "$third" ] && [ "$third" != "$new" ] && echo "restarted again (pid $third)" || echo "not restarted")"
+    cur=$new; n=1
+    while [ "$n" -le 2 ]; do
+        kill -SEGV "$cur"
+        i=0; nxt=
+        while [ "$i" -lt 100 ]; do
+            c=$(pgrep -n -f "^$TT_APP( |\$)")
+            if [ -n "$c" ] && [ "$c" != "$cur" ] && [ "$(prop Placement)" != "" ]; then nxt=$c; break; fi
+            sleep 0.1; i=$((i + 1))
+        done
+        info "restart $((n + 1)): ${nxt:-none}"
+        [ -n "$nxt" ] || break
+        cur=$nxt; n=$((n + 1))
+    done
+    sleep 2
+    kill -SEGV "$cur" 2>/dev/null
+    sleep 7
+    final=$(pgrep -n -f "^$TT_APP( |\$)")
+    check stays-down-after-the-guard none "$( [ -z "$final" ] && echo none || echo "$final")"
+    check guard-logged 1 "$(grep -c "not restarting again" "$h/app.log")"
+    # DrKonqi instances of this build's crashes are left behind: clear them.
+    pkill -f "drkonqi.*--apppath $(dirname "$TT_APP")" 2>/dev/null
+    ;;
+a11y)
+    # Phase 7.1: the clock, the core buttons and the band icons on the
+    # accessibility bus with roles, names and values.
+    export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
+    for l in /usr/lib/at-spi-bus-launcher /usr/libexec/at-spi-bus-launcher; do
+        [ -x "$l" ] && { "$l" --launch-immediately >"$h/atspi.log" 2>&1 & break; }
+    done
+    sleep 1
+    start_app
+    sleep 2
+    python3 "$TT_E2E/atspi-surface.py" --app tick-tock-timepiece \
+        --expect 'button:Clock, opens the home pie:^[0-9][0-9]:[0-9][0-9]$' \
+        --expect 'button:Notifications:waiting' \
+        --expect 'button:Window overview' \
+        --expect 'button:Volume:.' \
+        --expect 'panel:Status' >"$h/atspi.out" 2>&1
+    st=$?
+    sed 's/^/info /' "$h/atspi.out" >>"$r"
+    check atspi-surface 0 "$st"
     ;;
 tray)
     start_app

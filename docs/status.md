@@ -1122,6 +1122,12 @@ static disc kept in a layer (the hands never touch it, the bead's and fade's
 opacity apply to the finished texture). Colour: the theme's `shadow`
 (ThemePalette.shadow, 45 % black in Ember); there is no theme token for the
 clock's blur or offset, so 0.22 and 0.06 of the clock's size are PLACEHOLDER
-constants for themes to take over. Software-GL render timing of the bead e2e,
+constants; they are now the fallback for the theme's `shape.clockShadow`
+(tick-tock-themes#97), read as `ActiveTheme.theme.shape.clockShadow`. Software-GL render timing of the bead e2e,
 without and with: average render 6.3 ms and 5.3 ms, longest 67 and 80 ms (the
 first frame); no real-GPU measurement.
+works. The restart-loop guard (phase 7.2 convention): KCrash alone restarts for
+ever, so after 3 restarts within 60 s (times in
+`$XDG_RUNTIME_DIR/tick-tock/tick-tock-timepiece.crashes`) the run starts without
+AutoRestart, logs one line, and the next crash stays down. Nested e2e `crash`
+covers it.
