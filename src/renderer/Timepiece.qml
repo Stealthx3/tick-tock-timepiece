@@ -1656,6 +1656,9 @@ Item {
                 readonly property real gathered: Math.min(1, (root.vertical ? r.height : r.width) / Math.max(1, root.bandLength(modelData.icons.length)))
                 readonly property bool holdsStatus: root.hasStatus(modelData.icons)
                 objectName: "band-" + modelData.key
+                // For screen readers (phase 7.1): a group naming what it holds.
+                Accessible.role: Accessible.Grouping
+                Accessible.name: holdsStatus ? "Status" : "Tray apps"
                 z: 0.3 // over the pills
                 visible: modelData.icons.length > 0
                 x: r.x; y: r.y; width: r.width; height: r.height
@@ -1712,6 +1715,11 @@ Item {
                             id: icon
                             required property var modelData
                             objectName: "icon-" + modelData.id
+                            // A status icon reads its state; a tray app says when it needs attention.
+                            Accessible.role: Accessible.Button
+                            Accessible.name: modelData.label
+                            Accessible.description: modelData.kind === "status" ? root.indicatorState(modelData.id)
+                                                    : modelData.attention ? "Needs attention" : ""
                             rotation: -root.turnAngle // upright while the pills turn
                             width: root.iconSize; height: root.iconSize
                             // In use (the microphone, rule 4.12): an amber disc
@@ -1856,6 +1864,10 @@ Item {
                 readonly property bool isRecall: modelData === "recall"
                 readonly property rect r: root.drawn(modelData)
                 objectName: "core-" + modelData
+                Accessible.role: Accessible.Button
+                Accessible.name: isRecall ? "Notifications" : "Window overview"
+                Accessible.description: isRecall ? (root.recallCount > 0 ? root.recallCount + " waiting" : "None waiting")
+                                                 : (root.overviewAvailable ? "" : "Not available")
                 rotation: -root.turnAngle
                 z: 0.4 // on the core pill
                 x: r.x + r.width / 2 - width / 2; y: r.y + r.height / 2 - height / 2
@@ -1936,6 +1948,11 @@ Item {
         Item {
             id: clock
             objectName: "clock"
+            // The clock reads the time; it is the home pie's button (rule 4.2),
+            // and folded into the bead it says so.
+            Accessible.role: Accessible.Button
+            Accessible.name: root.presence === "bead" || root.presence === "open-bead" ? "The Timepiece, folded" : "Clock, opens the home pie"
+            Accessible.description: Qt.formatTime(root.now, "HH:mm")
             z: 0.5 // bulging past the pills (rule 4.6)
             readonly property bool aiming: root.openPie === "home" && pie.aimedIndex >= 0
             readonly property real aimAngle: {
