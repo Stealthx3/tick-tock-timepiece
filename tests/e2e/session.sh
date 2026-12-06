@@ -535,10 +535,17 @@ crash)
         cur=$nxt; n=$((n + 1))
     done
     sleep 2
-    kill -SEGV "$cur" 2>/dev/null
-    sleep 7
+    # Without DrKonqi the guarded run's handler may simply return from a
+    # signal sent with kill (a real fault would fault again): send it again
+    # while the same process is still there, as a real crash would.
+    k=0
+    while [ "$k" -lt 4 ] && kill -0 "$cur" 2>/dev/null; do
+        kill -SEGV "$cur" 2>/dev/null
+        sleep 2; k=$((k + 1))
+    done
+    info "SEGV sent $k times to the guarded run"
+    sleep 3
     final=$(pgrep -n -f "^$TT_APP( |\$)")
-    info "final state: $(ps -o stat=,wchan:20=,args= -p "${final:-1}" 2>&1 | cut -c1-120) bus-owned=$(dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner string:org.ticktock.Timepiece 2>/dev/null | grep -c true)"
     check stays-down-after-the-guard none "$( [ -z "$final" ] && echo none || echo "$final")"
     check guard-logged 1 "$(grep -c "not restarting again" "$h/app.log")"
     # DrKonqi instances of this build's crashes are left behind: clear them.
