@@ -133,6 +133,14 @@ NightLightSwitch::NightLightSwitch(QObject *parent)
 {
     QDBusConnection::sessionBus().connect(nightLightService, nightLightPath, propertiesInterface, u"PropertiesChanged"_s, this,
                                           SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
+    // KWin restarting drops our inhibition and the cached state: forget both
+    // and read again.
+    auto *watcher = new QDBusServiceWatcher(nightLightService, QDBusConnection::sessionBus(), QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, [this] {
+        m_holding = false;
+        m_cancelPending = false;
+        read();
+    });
     read();
 }
 
@@ -146,6 +154,7 @@ void NightLightSwitch::read()
         QDBusPendingReply<QVariantMap> reply = *call;
         if (reply.isError()) {
             qCInfo(lcStatus) << "night light: KWin's NightLight is not on the bus:" << reply.error().message();
+            m_nlAvailable = false;
             setState(false, false);
             return;
         }
@@ -165,37 +174,57 @@ void NightLightSwitch::onPropertiesChanged(const QString &interface, const QVari
     if (changed.contains(u"inhibited"_s)) {
         m_inhibited = changed.value(u"inhibited"_s).toBool();
     }
-    const bool available = changed.contains(u"available"_s) ? changed.value(u"available"_s).toBool() : true;
-    setState(available, m_enabled && !m_inhibited);
+    if (changed.contains(u"available"_s)) {
+        m_nlAvailable = changed.value(u"available"_s).toBool();
+    }
+    setState(m_nlAvailable, m_enabled && !m_inhibited);
+}
+
+void NightLightSwitch::uninhibit(uint cookie)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(nightLightService, nightLightPath, nightLightService, u"uninhibit"_s);
+    call << cookie;
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        read();
+    });
 }
 
 void NightLightSwitch::switchSource(bool on)
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
-    if (!on && !m_holding) {
+    if (!on && m_inhibitPending) {
+        m_cancelPending = false; // off again before the reply: keep the hold
+    } else if (!on && !m_holding) {
         QDBusMessage call = QDBusMessage::createMethodCall(nightLightService, nightLightPath, nightLightService, u"inhibit"_s);
         auto *w = new QDBusPendingCallWatcher(bus.asyncCall(call), this);
-        m_holding = true;
+        m_inhibitPending = true;
+        m_cancelPending = false;
         connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
             c->deleteLater();
+            m_inhibitPending = false;
             QDBusPendingReply<uint> reply = *c;
             if (reply.isError()) {
-                m_holding = false;
+                m_cancelPending = false;
                 qCWarning(lcStatus) << "night light: inhibit failed:" << reply.error().message();
                 return;
             }
+            if (m_cancelPending) {
+                // Switched back on while the reply was on its way: lift it at once.
+                m_cancelPending = false;
+                uninhibit(reply.value());
+                return;
+            }
+            m_holding = true;
             m_cookie = reply.value();
             read();
         });
+    } else if (on && m_inhibitPending) {
+        m_cancelPending = true; // lifted when the reply brings the cookie
     } else if (on && m_holding) {
-        QDBusMessage call = QDBusMessage::createMethodCall(nightLightService, nightLightPath, nightLightService, u"uninhibit"_s);
-        call << m_cookie;
         m_holding = false;
-        auto *w = new QDBusPendingCallWatcher(bus.asyncCall(call), this);
-        connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
-            c->deleteLater();
-            read();
-        });
+        uninhibit(m_cookie);
     } else if (on) {
         // Inhibited by someone else, or off in System Settings: not ours to change.
         qCInfo(lcStatus) << "night light: nothing to lift (enabled" << m_enabled << "inhibited" << m_inhibited << ")";
@@ -268,6 +297,11 @@ PowerStatus::PowerStatus(QObject *parent)
     QDBusConnection session = QDBusConnection::sessionBus();
     session.connect(powerDevilService, profilePath, profileInterface, u"currentProfileChanged"_s, this, SLOT(onProfile(QString)));
     session.connect(powerDevilService, profilePath, profileInterface, u"profileChoicesChanged"_s, this, SLOT(onProfileChoices(QStringList)));
+    // PowerDevil may start after this process: read the profiles when it appears.
+    auto *powerWatcher = new QDBusServiceWatcher(powerDevilService, session, QDBusServiceWatcher::WatchForRegistration, this);
+    connect(powerWatcher, &QDBusServiceWatcher::serviceRegistered, this, [this] {
+        readProfiles();
+    });
     readProfiles();
 
     QDBusConnection::systemBus().connect(upowerService, displayDevicePath, propertiesInterface, u"PropertiesChanged"_s, this, SLOT(readBattery()));
