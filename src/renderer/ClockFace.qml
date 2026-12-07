@@ -26,6 +26,7 @@ Item {
     property real aimAngle: 0
     property bool pressed: false
     property bool hovered: false
+    // PLACEHOLDER: the hand's amber, no theme token yet (TP-24; as Timepiece.amber).
     property color amber: "#f2a516"
     property int handMs: 400
 
