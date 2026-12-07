@@ -2196,21 +2196,6 @@ Item {
             }
             // A push into the edge brings it back (plate p. 96).
             HoverHandler { onHoveredChanged: if (hovered) root.controller.setSliverRevealed(true) }
-            // So does a swipe in from the edge, with a finger or a pen (rule
-            // 4.19), past the drag distance (TP-19).
-            DragHandler {
-                id: sliverSwipe
-                objectName: "sliverSwipe"
-                target: null
-                acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
-                // Past its drag threshold it is active: a swipe, if it went inward.
-                function inward() {
-                    const e = root.controller.edge, t = activeTranslation
-                    return e === "bottom" ? -t.y : e === "top" ? t.y : e === "left" ? t.x : -t.x
-                }
-                onActiveChanged: if (active && inward() > 0) root.controller.setSliverRevealed(true)
-                onActiveTranslationChanged: if (active && inward() > Qt.styleHints.startDragDistance) root.controller.setSliverRevealed(true)
-            }
         }
 
         // Activity on an opened bead, and the pointer leaving a revealed sliver.
@@ -2327,6 +2312,29 @@ Item {
     }
     onPieOpenChanged: if (pieOpen) input.forceActiveFocus()
     onActiveFocusChanged: if (activeFocus && pieOpen) input.forceActiveFocus()
+
+    // The sliver comes back on a swipe in from the edge, with a finger or a
+    // pen (rule 4.19), as a push into the edge does with the pointer (TP-19).
+    // An item of its own over everything, so the touch reaches it first.
+    Item {
+        id: sliverSwipeArea
+        objectName: "sliverSwipeArea"
+        z: 2.2
+        enabled: root.presence === "sliver" && !root.controller.revealed
+        x: root.fp.x; y: root.fp.y; width: root.fp.width; height: root.fp.height
+        DragHandler {
+            id: sliverSwipe
+            target: null
+            acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
+            // Past its drag threshold it is active: a swipe, if it went inward.
+            function inward() {
+                const e = root.controller.edge, t = activeTranslation
+                return e === "bottom" ? -t.y : e === "top" ? t.y : e === "left" ? t.x : -t.x
+            }
+            onActiveChanged: if (active && inward() > 0) root.controller.setSliverRevealed(true)
+            onActiveTranslationChanged: if (active && inward() > Qt.styleHints.startDragDistance) root.controller.setSliverRevealed(true)
+        }
+    }
 
     // The Timepiece's own rules over the input layer; every other press falls
     // through to it (accepted false), and so do hover, keys and the wheel.
