@@ -13,10 +13,12 @@
 #include <QCoreApplication>
 #include <QLoggingCategory>
 #include <QPointer>
+#include <QThread>
 #include <QThreadPool>
 #include <QTimer>
 
 #include <algorithm>
+#include <optional>
 
 using namespace Qt::StringLiterals;
 
@@ -285,6 +287,37 @@ QVariantList readNetworks(const QDBusConnection &bus, const QString &device)
     return out;
 }
 
+/// Asks `device` for a scan and waits until it is done (LastScan changes),
+/// at most `maxMs`. The access points listed right after RequestScan are
+/// the ones from before it, which while connected can be the connected
+/// one alone (LW-16). A refused request (NetworkManager rate-limits
+/// scans: one just ran) or a device without LastScan does not wait.
+/// Blocking: run off the GUI thread.
+void scanAndWait(const QDBusConnection &bus, const QString &device, int maxMs)
+{
+    const auto lastScan = [&]() -> std::optional<qint64> {
+        const QVariantMap p = getAll(bus, nmService, device, nmWirelessInterface);
+        if (!p.contains(u"LastScan"_s)) {
+            return std::nullopt;
+        }
+        return p.value(u"LastScan"_s).toLongLong();
+    };
+    const std::optional<qint64> before = lastScan();
+    QDBusMessage request = QDBusMessage::createMethodCall(nmService, device, nmWirelessInterface, u"RequestScan"_s);
+    request << QVariantMap();
+    const QDBusMessage reply = bus.call(request, QDBus::Block, 2000);
+    if (!before || reply.type() == QDBusMessage::ErrorMessage) {
+        return;
+    }
+    constexpr int stepMs = 250;
+    for (int waited = 0; waited < maxMs; waited += stepMs) {
+        QThread::msleep(stepMs);
+        if (lastScan() != before) {
+            return;
+        }
+    }
+}
+
 /// The call that connects `device` to the network named `ssid`: its saved
 /// connection, or a new one. Blocking lookups: run off the GUI thread.
 QDBusMessage connectCall(const QDBusConnection &bus, const QString &device, const QByteArray &ssid, bool *isNew)
@@ -339,11 +372,6 @@ void NetworkStatus::scan()
         }
         return;
     }
-    // A new scan for the next time (NetworkManager rate-limits it).
-    QDBusMessage request = QDBusMessage::createMethodCall(nmService, m_wifiDevice, nmWirelessInterface, u"RequestScan"_s);
-    request << QVariantMap();
-    m_bus.asyncCall(request);
-
     m_scanning = true;
     m_networks.clear(); // never the older list (decision 46)
     Q_EMIT networksChanged();
@@ -351,6 +379,8 @@ void NetworkStatus::scan()
     const QDBusConnection bus = m_bus;
     const QString device = m_wifiDevice;
     QThreadPool::globalInstance()->start([self, bus, device] {
+        // A fresh scan first, so the list holds every network in range.
+        scanAndWait(bus, device, 6000);
         const QVariantList list = readNetworks(bus, device);
         QMetaObject::invokeMethod(
             QCoreApplication::instance(),
