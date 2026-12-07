@@ -92,7 +92,7 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_statusbindings_test PRIVATE Qt6::DBus Qt6::Test KF6::ConfigCore)
     add_test(NAME tick-tock-timepiece.host.status-bindings
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_statusbindings_test>)
-    add_executable(timepiece_homelink_testhost/homelink_test.cpp ${PROJECT_SOURCE_DIR}/src/host/homelink.cpp)
+    add_executable(timepiece_homelink_test host/homelink_test.cpp ${PROJECT_SOURCE_DIR}/src/host/homelink.cpp)
     target_include_directories(timepiece_homelink_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
     target_link_libraries(timepiece_homelink_test PRIVATE Qt6::DBus Qt6::Test)
     add_test(NAME tick-tock-timepiece.host.home-link
