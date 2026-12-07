@@ -15,6 +15,7 @@
 #include <QObject>
 #include <QSet>
 #include <QStringList>
+#include <QTimer>
 
 class NetworkStatus : public QObject
 {
@@ -82,6 +83,11 @@ public:
     {
         return m_scanning;
     }
+    /// For tests: how many object paths changes are looked at for.
+    int watchedCount() const
+    {
+        return m_watched.size();
+    }
 
     /// Reads the networks in range again, off the GUI thread (open point 46):
     /// `networks` empties and `scanning` is true until the list is in. Started
@@ -106,6 +112,8 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     void scheduleRead();
+    /// The service-wide PropertiesChanged match: reads again only for what matters.
+    void onPropertiesChanged(const QDBusMessage &message);
 
 private:
     QDBusConnection m_bus;
@@ -115,10 +123,10 @@ private:
     QString m_wifiName;
     bool m_offline = false;
     QString m_vpnName;
-    bool m_readPending = false;
     bool m_reading = false; ///< A read is on its way (off the GUI thread).
     bool m_readAgain = false; ///< Something changed while it was.
-    QSet<QString> m_watched;
+    QSet<QString> m_watched; ///< The paths whose changes matter now; replaced on each read.
+    QTimer m_debounce; ///< Single-shot, 200 ms: change signals gather into one read.
     QVariantList m_networks;
     bool m_scanning = false;
 };
@@ -154,6 +162,11 @@ public:
     {
         return m_devices;
     }
+    /// For tests: how many object paths changes are looked at for.
+    int watchedCount() const
+    {
+        return m_watched.size();
+    }
 
     /// Switches every adapter on or off (org.bluez.Adapter1 Powered).
     Q_INVOKABLE void setPowered(bool on);
@@ -168,6 +181,8 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     void scheduleRead();
+    /// The service-wide PropertiesChanged match: reads again only for what matters.
+    void onPropertiesChanged(const QDBusMessage &message);
 
 private:
     void applyObjects(const QDBusMessage &reply);
@@ -177,8 +192,8 @@ private:
     QStringList m_connected;
     QVariantList m_devices;
     QStringList m_adapters;
-    bool m_readPending = false;
     bool m_reading = false; ///< GetManagedObjects is on its way.
     bool m_readAgain = false; ///< Something changed while it was.
-    QSet<QString> m_watched;
+    QSet<QString> m_watched; ///< The paths whose changes matter now; replaced on each read.
+    QTimer m_debounce; ///< Single-shot, 200 ms: change signals gather into one read.
 };
