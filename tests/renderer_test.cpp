@@ -2089,6 +2089,24 @@ private Q_SLOTS:
         m_view->setProperty("zoom", 1.0);
     }
 
+    // LW-14: a click on the status pie's hub leads home: the home pie opens.
+    void hubClickOpensHome()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("status"));
+        const QVariantMap level = pie->property("levels").toList().first().toMap();
+        QVERIFY(!level.value(QStringLiteral("hubless")).toBool());
+        const QPoint hub(int(level.value(QStringLiteral("x")).toDouble()), int(level.value(QStringLiteral("y")).toDouble()));
+        QTest::mouseMove(w, hub);
+        QTest::mouseClick(w, Qt::LeftButton, {}, hub);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+    }
+
     // Rule 1.15 on The Timepiece: zoom changes only size. At zoom 2 the
     // clock, the bands, the core pill and the core buttons are twice as big,
     // in the same order and still centered; zoom stays within 0.5 to 3.

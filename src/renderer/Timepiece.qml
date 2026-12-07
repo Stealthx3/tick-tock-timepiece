@@ -1529,6 +1529,19 @@ Item {
         onToggled: (path, checked, binding, actionType, args) => root.runAction(root.openPie, path, actionType, args, checked)
     }
 
+    // A deliberate click on the hub of a status, indicator, Timepiece or tray
+    // app pie leads home: the home pie opens from the clock (LW-14). With
+    // tick-tock-pie-engine#80 the hub offers Home only where a host handles
+    // this; before it, the hub offered Home and the click did nothing here.
+    Connections {
+        target: pie
+        function onHomeRequested(x, y) {
+            if (root.openPie === "home") return
+            pie.dismiss()
+            Qt.callLater(root.openFan, "home", false)
+        }
+    }
+
     // tick-tock-controls between the input and the pie: the dial opens in the
     // pie's place and runs its own input until a selection or Back (rule 2.7),
     // and flip slices stay in step with their bindings (rule 2.12).
