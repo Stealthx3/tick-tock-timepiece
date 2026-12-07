@@ -1222,6 +1222,7 @@ Item {
         // The clock's two pies sit under The Timepiece; every other pie is
         // drawn above it, its hub whole (rules 4.13, 4.14).
         pieAbove = !clockPie
+        pieOnTop = pieAbove
         controller.held = true
         let ok
         if (typeof pie.summonFanJson === "function") {
@@ -1513,10 +1514,17 @@ Item {
     // the clock (rule 4.2); other pies sit above all of it. It keeps its place
     // while the pie closes.
     property bool pieAbove: false
+    /// The pie is drawn over The Timepiece: a band's pie always; a clock's
+    /// pie once a submenu is open, as its child rings would otherwise lie
+    /// under the bands and the clock (LW-70). It keeps its place while the
+    /// pie closes.
+    property bool pieOnTop: false
+    readonly property bool pieWantsTop: pieAbove || (pie.open && pie.levels.length > 1)
+    onPieWantsTopChanged: if (pie.open || pieWantsTop) pieOnTop = pieWantsTop
     /// Whether the open pie, drawn above, covers this spot: nothing of The
     /// Timepiece under it takes a click.
     function pieCovers(x, y) {
-        if (!pie.open || !pieAbove) return false
+        if (!pie.open || !pieOnTop) return false
         return pie.levels.some(l => {
             const d = Math.hypot(x - l.x, y - l.y)
             const turn = ((Math.atan2(x - l.x, l.y - y) * 180 / Math.PI - l.spanStart) % 360 + 360) % 360
@@ -1533,7 +1541,7 @@ Item {
         // (the tests' --motion) sets it; never -1, which an engine from
         // before #36 would take as a scale.
         look: ActiveTheme.look // the active theme draws the pies (tick-tock-themes)
-        z: root.pieAbove ? 1.45 : 0 // over the body (1) and its hold ring, under a control
+        z: root.pieOnTop ? 1.45 : 0 // over the body (1) and its hold ring, under a control
     }
 
     // ---- The Timepiece itself ---------------------------------------------
