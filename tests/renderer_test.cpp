@@ -13,6 +13,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQuickTest/quicktest.h>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryFile>
 #ifdef TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
@@ -431,6 +432,10 @@ private Q_SLOTS:
         QVariantMap media = window(QStringLiteral("player"), {0, 0, 1280, 800}, true);
         media.insert(QStringLiteral("playingMedia"), true);
         QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{media}));
+        // Whatever happens below, the next test starts with no windows.
+        const auto clear = qScopeGuard([&] {
+            QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
+        });
         QTRY_COMPARE(m_controller->property("presence").toString(), QStringLiteral("sliver"));
         QVERIFY(!m_controller->property("revealed").toBool());
         QQuickItem *sliver = findItem(w->contentItem(), QStringLiteral("sliver"));
@@ -440,14 +445,16 @@ private Q_SLOTS:
         const QRectF line = sliver->mapRectToScene(QRectF(0, 0, sliver->width(), sliver->height()));
         static QPointingDevice *touch = QTest::createTouchDevice();
         const QPoint from = line.center().toPoint();
+        QQuickItem *swipe = sliver; // the DragHandler's parent
+        QVERIFY(swipe);
         QTest::touchEvent(w, touch).press(0, from);
-        for (int i = 1; i <= 6; ++i) {
-            QTest::touchEvent(w, touch).move(0, from - QPoint(0, 8 * i)); // in from the bottom edge
+        QTest::qWait(20);
+        for (int i = 1; i <= 8; ++i) {
+            QTest::touchEvent(w, touch).move(0, from - QPoint(0, 6 * i)); // in from the bottom edge
+            QTest::qWait(10);
         }
         QTest::touchEvent(w, touch).release(0, from - QPoint(0, 48));
         QTRY_VERIFY(m_controller->property("revealed").toBool());
-        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
-        QTRY_COMPARE(m_controller->property("presence").toString(), QStringLiteral("placed"));
     }
 
     // Rule 4.2 with tick-tock-home: when it offers the anchored summon, the

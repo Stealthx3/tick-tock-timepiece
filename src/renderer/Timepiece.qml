@@ -2203,12 +2203,13 @@ Item {
                 objectName: "sliverSwipe"
                 target: null
                 acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
-                readonly property real inward: {
-                    const e = root.controller.edge
-                    return e === "bottom" ? -translation.y : e === "top" ? translation.y
-                         : e === "left" ? translation.x : -translation.x
+                // Past its drag threshold it is active: a swipe, if it went inward.
+                function inward() {
+                    const e = root.controller.edge, t = activeTranslation
+                    return e === "bottom" ? -t.y : e === "top" ? t.y : e === "left" ? t.x : -t.x
                 }
-                onInwardChanged: if (inward > Qt.styleHints.startDragDistance) root.controller.setSliverRevealed(true)
+                onActiveChanged: if (active && inward() > 0) root.controller.setSliverRevealed(true)
+                onActiveTranslationChanged: if (active && inward() > Qt.styleHints.startDragDistance) root.controller.setSliverRevealed(true)
             }
         }
 
