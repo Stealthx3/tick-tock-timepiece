@@ -28,6 +28,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QHash>
+#include <QStandardPaths>
 #include <QLoggingCategory>
 #include <QFileInfo>
 #include <QIcon>
