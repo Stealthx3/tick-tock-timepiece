@@ -915,6 +915,32 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(m_view, "resetZooms");
     }
 
+    // LW-70: the Timepiece pie (a clock's pie) sits under The Timepiece, but
+    // once a submenu opens, the pie is drawn over the bands and the clock, so
+    // the child ring is not hidden under them; a new clock pie is under again.
+    void clockPieSubmenuIsOnTop()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mouseClick(w, Qt::RightButton, {}, clock);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("tray"));
+        QVERIFY(!m_view->property("pieOnTop").toBool());
+        const QPoint p = slicePoint(pie, QStringLiteral("Clock face"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(pie->property("levels").toList().size(), 2);
+        QVERIFY(m_view->property("pieOnTop").toBool());
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        QTest::mouseClick(w, Qt::RightButton, {}, clock);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("tray"));
+        QVERIFY(!m_view->property("pieOnTop").toBool());
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+    }
+
     // Rules 4.13 and 4.14: a pie from a band is drawn above The Timepiece,
     // and nothing it covers takes a click.
     void bandPiesSitAboveTheTimepiece()
