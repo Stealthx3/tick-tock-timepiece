@@ -1,5 +1,56 @@
 # Status
 
+## Audit fix pass (2026-12-07)
+
+The audit of 2026-12-06 (`Planning phase/Audit-2026-12-06/timepiece.md`, and the live walk's LW items), fixed one PR per coherent change:
+- **Merged:** #103 (TP-01: band tips; e2e `bandedges`).
+- **Open PRs:**
+
+  | PR | Findings |
+  |---|---|
+  | #104 | the e2e session's background kill under dash |
+  | #105 | TP-02 |
+  | #106 | TP-03, LW-36 |
+  | #107 | LW-11 |
+  | #108 | LW-12 |
+  | #109 | LW-13 |
+  | #110 | TP-04, TP-05 |
+  | #111 | TP-12, TP-13, TP-14, TP-26 |
+  | #112 | TP-06, TP-07, TP-22 |
+  | #113 | TP-17, TP-18, TP-25 |
+  | #114 | TP-09, TP-10 |
+  | #115 | TP-08, TP-10, TP-11, TP-23 |
+  | #116 | LW-15, LW-38 |
+  | #117 | LW-16 |
+  | #118 | LW-45, TP-19 |
+  | #119 | LW-37, TP-16 |
+  | #120 | TP-24 |
+  | #121 | LW-14 |
+  | #122 | LW-70 |
+  | #123 | SH-C2 |
+- **CI runs only the core and host tests.** The renderer test and the nested e2e cases (`bandedges`, `trayband`, `reclick`, the SIGTERM check in `dodge`) run in the nested KWin on the Dell or in the lab.
+- **Next:** LW-47, a click on the status band lost right after a pie closes. The e2e case `reclick` reproduces the walk's steps; the fix follows once it has run nested.
+
+Open points (design questions for the maintainer, not settled in code):
+- **TP-15:** `Accessible.onPressAction`, and a keyboard path to the status pie.
+- **TP-20:** rule 4.15's Notifications ring.
+- **TP-21:** "Behind" for a fullscreen window that is not on top.
+- **TP-01:** the band rim's alpha and the chamfer angle.
+- **LW-35:** keep the clock at the placement point and let the bands grow, or keep centring the whole footprint as now.
+- **LW-11:** the clock's own fans stay quarter fans in a corner (rule 4.2), only the bands' fans open as half fans; whether the clock's should change too.
+
+Interface needs:
+- **tick-tock-themes:**
+  - the glyphs `tt-balanced` and `tt-performance` (LW-38 uses `tt-battery` and `tt-power` as stand-ins);
+  - a token for the clock hand's deeper amber (`#f2a516`, still hard-coded; TP-24);
+  - the label layout that shrinks a slice's label beside a description (LW-69);
+  - the Plasma-source icon mapping (LW-45).
+- **tick-tock-pie-engine:**
+  - LW-70: child rings kept off the screen edge, and the node off the clock;
+  - LW-11: icon size that doesn't follow slice width;
+  - #80 (LW-14): the hub offers Home only where a host handles `homeRequested`. The Timepiece now handles it (#121).
+- **tick-tock-home-search:** LW-04, the Table action's restart of The Timepiece. The Timepiece already ignores windows hidden by show-desktop.
+
 ## The Table over The Timepiece, and `--version` (2026-12-04)
 
 - The Table's widget overlay is a full-screen LayerTop surface like ours; mapped later, it stacks above The Timepiece. Nothing changes on this side (presence stays): the fix is the Table's (a lower layer, or leaving our area). Widgets inside the desktop containment are not windows, so they do not count for dodge. By reading the code, not tried live.
