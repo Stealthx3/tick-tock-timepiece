@@ -197,11 +197,15 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
         const Point bead = m_beadSpot.value_or(clockAt(p));
         const double off = m_extent.centeredClockOffset();
         Rect f = full;
+        // Longer than the edge between its margins (many tray icons on a
+        // side edge): centred on the screen. std::clamp with its bounds the
+        // wrong way round is undefined (TP-05).
+        const auto along = [](double want, double lo, double hi) { return lo <= hi ? std::clamp(want, lo, hi) : (lo + hi) / 2; };
         if (isVertical(p)) {
-            f.y = std::clamp(bead.y - off, m_screen.y + m_config.margin, m_screen.bottom() - m_config.margin - f.height);
+            f.y = along(bead.y - off, m_screen.y + m_config.margin, m_screen.bottom() - m_config.margin - f.height);
             s.clock = {f.x + f.width / 2, f.y + off};
         } else {
-            f.x = std::clamp(bead.x - off, m_screen.x + m_config.margin, m_screen.right() - m_config.margin - f.width);
+            f.x = along(bead.x - off, m_screen.x + m_config.margin, m_screen.right() - m_config.margin - f.width);
             s.clock = {f.x + off, f.y + f.height / 2};
         }
         s.footprint = f;
