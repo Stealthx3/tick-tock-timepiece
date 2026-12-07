@@ -1355,7 +1355,11 @@ Item {
     /// with no position as the press's end with nothing chosen.
     function releaseToPie(p) {
         const stroke = Math.hypot(p.x - pressAt.x, p.y - pressAt.y) > Qt.styleHints.startDragDistance
-        controls.pointerReleased(stroke ? p.x : NaN, stroke ? p.y : NaN)
+        if (stroke) controls.pointerReleased(p.x, p.y)
+        // The engine's own way to end a press without choosing
+        // (tick-tock-pie-engine#77); before it, a release with no position.
+        else if (typeof pie.pointerCancelled === "function") pie.pointerCancelled()
+        else controls.pointerReleased(NaN, NaN)
     }
     function startMove(fromPress) {
         if (!pressing || dragging !== "") return
