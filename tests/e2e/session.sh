@@ -287,6 +287,12 @@ dodge)
     waitprop Placement bottom-center 60
     check returns bottom-center "$(prop Placement)"
     check reason-home "default free" "$(prop Reason)"
+    # TP-17: SIGTERM ends the app cleanly (the exit order: the QML goes before
+    # what it binds to); no TypeError from bindings re-evaluated at exit.
+    kill "$app_pid"
+    wait "$app_pid"
+    check sigterm-exit-clean 0 "$?"
+    check no-errors-at-exit 0 "$(grep -c -E 'TypeError|Cannot read property' "$h/app.log")"
     ;;
 covering)
     # Rule 4.17 (artbook 5.12): a dialog counts as its parent window; an

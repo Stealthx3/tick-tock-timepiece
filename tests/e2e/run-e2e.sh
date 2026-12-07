@@ -10,7 +10,8 @@
 #              right); Esc closes it; a click chooses Volume
 #   dodge      a window moved over The Timepiece makes it dodge to the nearest
 #              free placement (bottom right), a second window sends it to the
-#              bottom left (plate p. 94), and it returns when the space clears
+#              bottom left (plate p. 94), and it returns when the space clears;
+#              SIGTERM then ends it with exit code 0 and no TypeError (TP-17)
 #   bead       a maximized window: the bead; a click opens it; left alone it
 #              folds back; unmaximized it returns
 #   sliver     a maximized window playing media (MPRIS): the sliver; a push into
