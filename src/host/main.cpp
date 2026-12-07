@@ -86,6 +86,9 @@
 #include <csignal>
 #include <memory>
 #include <unistd.h>
+#ifdef Q_OS_LINUX
+#include <sys/prctl.h>
+#endif
 #include <utility>
 
 #include <KConfig>
@@ -870,6 +873,13 @@ public Q_SLOTS:
     void CrashForTests()
     {
         if (qEnvironmentVariableIsSet("TICKTOCK_TIMEPIECE_TEST_CRASH")) {
+#ifdef Q_OS_LINUX
+            // No core dump: systemd-coredump would hand it to DrKonqi's
+            // launcher in the logged-in session, outside the test's own bus,
+            // and post "closed unexpectedly" there (LW-32). KCrash's restart
+            // does not need the dump.
+            prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+#endif
             volatile int *nothing = nullptr;
             *nothing = 1;
         }

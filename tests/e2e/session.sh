@@ -522,6 +522,7 @@ crash)
     start_app
     call SetDefaultPlacement string:left-top
     sleep 1
+    since=$(date '+%Y-%m-%d %H:%M:%S')
     old=$(owner)
     info "pid before: $old placement=$(prop Placement)"
     t0=$(date +%s.%N)
@@ -560,6 +561,11 @@ crash)
     check stays-down-after-the-guard none "${final:-none}"
     check no-process-left none "$(pgrep -n -f "^$TT_APP( |\$)" | while read -r q; do [ "$(awk '{ print $3 }' "/proc/$q/stat" 2>/dev/null)" != Z ] && echo "$q"; done | head -1 | grep . || echo none)"
     check guard-logged 1 "$(grep -c "not restarting again" "$h/app.log")"
+    # Non-dumpable before the fault (LW-32): no core of this build reaches
+    # systemd-coredump, so nothing goes to DrKonqi in a logged-in session.
+    if command -v coredumpctl >/dev/null 2>&1; then
+        check no-core-dumps 0 "$(coredumpctl --no-pager --no-legend list --since "$since" "$TT_APP" 2>/dev/null | grep -c .)"
+    fi
     # DrKonqi instances of this build's crashes are left behind: clear them.
     pkill -f "drkonqi.*--apppath $(dirname "$TT_APP")" 2>/dev/null
     ;;
