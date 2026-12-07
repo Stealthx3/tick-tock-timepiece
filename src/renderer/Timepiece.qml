@@ -2276,6 +2276,10 @@ Item {
                     return
                 }
                 const r = root.iconRect(app)
+                // The ring closes first: a menu that arrives over an open pie
+                // is not opened (the person moved on). keepRegion holds the
+                // screen until this button is let go.
+                pie.dismiss()
                 root.openFan("app:" + app, false, r.width > 0 ? r : root.statusBandRect)
                 return
             }
