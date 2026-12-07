@@ -2269,6 +2269,7 @@ Item {
                 // opens the app's own menu, as a right-click on its icon
                 // does (rule 4.14). Taken here, its release stays here too.
                 // Any other right press is the input layer's (Back).
+                controls.pointerMoved(mouse.x, mouse.y) // aim where it is pressed
                 const app = root.trayItemAimed()
                 if (app === "") {
                     mouse.accepted = false
