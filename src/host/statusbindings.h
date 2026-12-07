@@ -141,10 +141,15 @@ private Q_SLOTS:
     void read();
 
 private:
+    void uninhibit(uint cookie);
+
     bool m_enabled = false;
     bool m_inhibited = false;
+    bool m_nlAvailable = true; ///< Last known "available", kept across unrelated property changes
     uint m_cookie = 0;
-    bool m_holding = false;
+    bool m_holding = false; ///< We hold an inhibition (m_cookie)
+    bool m_inhibitPending = false; ///< An inhibit call awaits its reply
+    bool m_cancelPending = false; ///< Switched back on meanwhile: lift the cookie on arrival
 };
 
 class NetworkStatus;
