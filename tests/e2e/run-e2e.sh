@@ -23,6 +23,10 @@
 #   a11y       the clock, core buttons and band icons on the accessibility bus (phase 7.1)
 #   traypie    a right-click on the clock opens the Timepiece pie (seven slices);
 #              Clock face, Digital changes the face; Move, Top center moves it
+#   bandedges  at 1366x768 (TICKTOCK_TEST_SIZE), four placements and three
+#              zooms: the band tip's chamfers are anti-aliased, its straight
+#              edges and nose whole pixels, its ticks evenly spaced
+#              (timepiece-test-edges, TICKTOCK_TEST_EDGES)
 # Windows are moved, maximized and made fullscreen through KWin scripting, and
 # the pointer is driven through KWin's fake-input protocol. The Timepiece's
 # state is read from its D-Bus object (org.ticktock.Timepiece).
@@ -49,7 +53,7 @@ mkdir -p "$home/config" "$home/runtime" "$home/data"
 chmod 700 "$home/runtime"
 
 SIZE="${TICKTOCK_TEST_SIZE:-1280x800}"
-TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_E2E="$E2E" TT_HOME="$home" TT_CASE="$CASE" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_TRAYAPP="$TRAYAPP" TT_HOMEAPP="$HOMEAPP" \
+TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_E2E="$E2E" TT_HOME="$home" TT_CASE="$CASE" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_TRAYAPP="$TRAYAPP" TT_HOMEAPP="$HOMEAPP" TT_EDGES="${TICKTOCK_TEST_EDGES:-}" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/runtime" KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
     QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="${TICKTOCK_KWIN_LOGGING:-}" timeout 150 dbus-run-session -- kwin_wayland --virtual --width "${SIZE%x*}" --height "${SIZE#*x}" --no-lockscreen \
     --exit-with-session "$E2E/session.sh" >"$home/kwin.log" 2>&1

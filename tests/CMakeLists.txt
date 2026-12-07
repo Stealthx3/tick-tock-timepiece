@@ -138,11 +138,14 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
 
     add_executable(timepiece-test-window e2e/testwindow.cpp)
     target_link_libraries(timepiece-test-window PRIVATE Qt6::Gui Qt6::DBus)
+    # Measures a band tip's edges in a Snapshot (TP-01, the case bandedges).
+    add_executable(timepiece-test-edges e2e/edges.cpp)
+    target_link_libraries(timepiece-test-edges PRIVATE Qt6::Gui)
 
     # show, statuspie and sliver change the surface's input region or
     # keyboard mode after its first frame, which needs the host's test-only
     # state commit while the lab's nested KWin cannot composite (docs/status.md).
-    set(_cases dodge covering zoom bead behind recall)
+    set(_cases dodge covering zoom bead behind recall bandedges)
     if(TICKTOCK_TIMEPIECE_HAS_KCRASH)
         list(APPEND _cases crash)
     endif()
@@ -197,6 +200,10 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         set_tests_properties(tick-tock-timepiece.e2e.${_case} PROPERTIES LABELS e2e TIMEOUT 180
             ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX}")
     endforeach()
+    # The band tips on the GPU path, at the live Dell's screen size, where
+    # the clock's scale is fractional (TP-01).
+    set_tests_properties(tick-tock-timepiece.e2e.bandedges PROPERTIES ENVIRONMENT
+        "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=1366x768;TICKTOCK_TEST_EDGES=$<TARGET_FILE:timepiece-test-edges>")
     if(home IN_LIST _cases)
         if(TICKTOCK_HOME_EXECUTABLE)
             get_filename_component(_home_bin "${TICKTOCK_HOME_EXECUTABLE}" DIRECTORY)
