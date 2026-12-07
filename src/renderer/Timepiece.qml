@@ -2126,8 +2126,11 @@ Item {
                     root.controller.noteActivity()
                     const at = mapToItem(root, mouse.x, mouse.y)
                     if (root.presence === "bead") {
-                        // Click opens it, click, hold and drag moves it (rule 4.18).
+                        // Click opens it, click, hold and drag moves it (rule 4.18);
+                        // a right-click opens the Timepiece pie, as on the clock
+                        // (rule 4.15; LW-45).
                         if (mouse.button === Qt.LeftButton) root.pressOn("bead", at)
+                        else root.openFan("tray", false)
                         return
                     }
                     if (mouse.button === Qt.LeftButton) {
@@ -2172,8 +2175,41 @@ Item {
                 width: root.vertical ? parent.width : root.clockSize
                 height: root.vertical ? root.clockSize : parent.height
             }
+            // Amber where a tray app asks for attention too (rule 4.19:
+            // "amber marking the clock and anything asking for attention"),
+            // at the spot its icon has when shown (TP-19).
+            Repeater {
+                model: sliver.on ? root.trayItems.filter(t => t.status === "NeedsAttention") : []
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property rect icon: root.usualIconRect(modelData.id)
+                    readonly property real at: root.vertical ? icon.y - root.fp.y : icon.x - root.fp.x
+                    objectName: "sliverAttention"
+                    antialiasing: true
+                    visible: icon.width > 0
+                    color: root.attentionAmber
+                    x: root.vertical ? 0 : at
+                    y: root.vertical ? at : 0
+                    width: root.vertical ? sliver.width : icon.width
+                    height: root.vertical ? icon.height : sliver.height
+                }
+            }
             // A push into the edge brings it back (plate p. 96).
             HoverHandler { onHoveredChanged: if (hovered) root.controller.setSliverRevealed(true) }
+            // So does a swipe in from the edge, with a finger or a pen (rule
+            // 4.19), past the drag distance (TP-19).
+            DragHandler {
+                id: sliverSwipe
+                objectName: "sliverSwipe"
+                target: null
+                acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
+                readonly property real inward: {
+                    const e = root.controller.edge
+                    return e === "bottom" ? -translation.y : e === "top" ? translation.y
+                         : e === "left" ? translation.x : -translation.x
+                }
+                onInwardChanged: if (inward > Qt.styleHints.startDragDistance) root.controller.setSliverRevealed(true)
+            }
         }
 
         // Activity on an opened bead, and the pointer leaving a revealed sliver.
