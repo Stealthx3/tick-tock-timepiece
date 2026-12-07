@@ -50,6 +50,19 @@ if(TARGET KF6::Crash)
     target_link_libraries(tick-tock-timepiece PRIVATE KF6::Crash)
     target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_HAS_KCRASH)
     set(TICKTOCK_TIMEPIECE_HAS_KCRASH ON PARENT_SCOPE)
+    # The one crash-loop guard of every Tick-Tock program (SH-C2,
+    # tick-tock-pie-engine#79): a target in tick-tock-shell's build or with
+    # TICKTOCK_PIEENGINE_SOURCE_DIR, else from an installed engine. Without
+    # it, main.cpp keeps the same rule and file.
+    if(NOT TARGET TickTock::CrashGuard)
+        find_package(TickTockPieEngine 0.1 QUIET)
+    endif()
+    if(TARGET TickTock::CrashGuard)
+        target_link_libraries(tick-tock-timepiece PRIVATE TickTock::CrashGuard)
+        target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_HAS_CRASHGUARD)
+    else()
+        message(STATUS "tick-tock-timepiece: no TickTock::CrashGuard (tick-tock-pie-engine); its own copy of the crash-loop rule")
+    endif()
 else()
     message(STATUS "tick-tock-timepiece: no KF6Crash; The Timepiece will not restart after a crash")
 endif()
