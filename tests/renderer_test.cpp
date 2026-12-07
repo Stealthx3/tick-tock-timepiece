@@ -1222,6 +1222,14 @@ private Q_SLOTS:
         QTRY_COMPARE(controls->property("activeType").toString(), QStringLiteral("hub-pad"));
         QVERIFY(controls->property("hubPad").value<QObject *>());
         QCOMPARE(bs.at(2)->property("value").toDouble(), 1.0);
+        // LW-15: Back from the pad returns to the status fan, Night light aimed.
+        controls->metaObject()->invokeMethod(controls, "back");
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("status"));
+        {
+            QVariant aimed;
+            QMetaObject::invokeMethod(m_view, "aimedSliceId", Q_RETURN_ARG(QVariant, aimed));
+            QCOMPARE(aimed.toString(), QStringLiteral("nightlight"));
+        }
         pie->metaObject()->invokeMethod(pie, "dismiss");
         QTRY_VERIFY(!pie->property("open").toBool());
         // A click still flips it.
@@ -1262,6 +1270,14 @@ private Q_SLOTS:
         QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Searching…"));
         QMetaObject::invokeMethod(network, "answerScan");
         QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Home|Cafe"));
+        // LW-15: Back from the list returns to the status fan, Wi-Fi aimed.
+        pie->metaObject()->invokeMethod(pie, "back");
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("status"));
+        {
+            QVariant aimed;
+            QMetaObject::invokeMethod(m_view, "aimedSliceId", Q_RETURN_ARG(QVariant, aimed));
+            QCOMPARE(aimed.toString(), QStringLiteral("wifi"));
+        }
         // A scan in before the hold fires: the list opens full at once.
         pie->metaObject()->invokeMethod(pie, "dismiss");
         QTest::mouseClick(w, Qt::LeftButton, {}, band);
@@ -1599,6 +1615,21 @@ private Q_SLOTS:
         QTest::mouseMove(w, p);
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
         QTRY_COMPARE(labels(pie), (QStringList{QStringLiteral("Power save"), QStringLiteral("Balanced"), QStringLiteral("Performance")}));
+        {
+            // LW-38: a glyph of its own each, and the current one lit.
+            QStringList icons;
+            QStringList lit;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                const QVariantMap sl = v.toMap();
+                icons << sl.value(QStringLiteral("icon")).toString();
+                if (sl.value(QStringLiteral("checked")).toBool()) {
+                    lit << sl.value(QStringLiteral("label")).toString();
+                }
+            }
+            icons.removeDuplicates();
+            QCOMPARE(icons.size(), 3);
+            QCOMPARE(lit, QStringList{QStringLiteral("Balanced")});
+        }
         p = slicePoint(pie, QStringLiteral("Performance"));
         QTest::mouseMove(w, p);
         QTest::mouseClick(w, Qt::LeftButton, {}, p);

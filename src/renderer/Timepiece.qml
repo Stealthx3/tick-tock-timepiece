@@ -224,6 +224,12 @@ Item {
         const span = b.maximum - b.minimum
         return Math.round(span > 0 ? (b.value - b.minimum) / span * 100 : 0) + "%"
     }
+    /// A glyph per power profile, each its own (LW-38). PLACEHOLDER for
+    /// balanced and performance: tick-tock-themes has no tt-balanced or
+    /// tt-performance yet (asked for); tt-battery and tt-power stand in.
+    function profileIcon(name) {
+        return name === "power-saver" ? "tt-saver" : name === "performance" ? "tt-power" : "tt-battery"
+    }
     /// PLACEHOLDER names for power-profiles-daemon's profiles (English).
     function profileLabel(name) {
         return name === "power-saver" ? "Power save" : name === "balanced" ? "Balanced"
@@ -329,8 +335,8 @@ Item {
         if (s.id === "battery" && power && power.profiles.length > 0) {
             const charge = power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : ""
             return { id: s.id, label: s.label, description: charge || profileLabel(power.activeProfile),
-                     items: power.profiles.map(p => ({ id: p, label: profileLabel(p),
-                         description: p === power.activeProfile ? "Current" : "",
+                     items: power.profiles.map(p => ({ id: p, label: profileLabel(p), icon: profileIcon(p),
+                         description: p === power.activeProfile ? "Current" : "", checked: p === power.activeProfile,
                          action: { type: "timepiece.power-profile", args: { profile: p } } })) }
         }
         if (s.id === "battery" && power && power.percentage >= 0) {
@@ -425,8 +431,30 @@ Item {
             root.listHoldFired = true
             const which = root.listHoldSlice
             pie.dismiss()
-            if (which === "nightlight") root.openPad("nightlight")
-            else root.openFan("list:" + which, false, root.statusBandRect)
+            const opened = which === "nightlight" ? root.openPad("nightlight") : root.openFan("list:" + which, false, root.statusBandRect)
+            // Back from it returns to the status fan, its slice aimed (LW-15).
+            root.backToStatus = opened ? which : ""
+        }
+    }
+    /// The status slice whose hold opened the list or pad now open, or "":
+    /// Back (Esc, a right-click) from there returns to the status fan with
+    /// that slice aimed, instead of closing everything (LW-15).
+    property string backToStatus: ""
+    function returnToStatus() {
+        const id = backToStatus
+        backToStatus = ""
+        if (pie.open) pie.dismiss()
+        if (!openFan("status", false)) return
+        const slices = pie.levels.length ? pie.levels[0].slices : []
+        const slot = slices.findIndex(x => x.id === id)
+        // From no aim, each step aims the next enabled slot.
+        if (slot >= 0) pie.step(slices.slice(0, slot + 1).filter(x => x.enabled !== false).length)
+    }
+    Connections {
+        target: pie
+        function onRestored() {
+            // The pad's control closed back to its one-slice level.
+            if (root.backToStatus !== "" && root.openPie.startsWith("pad:")) Qt.callLater(root.returnToStatus)
         }
     }
     // The Wi-Fi list open while its scan was on its way fills in when the
@@ -505,8 +533,10 @@ Item {
                              { enabled: !!network && network.vpn }),
                     settingsItem("Network settings…", "kcm_networkmanagement")]
         if (id === "battery") {
-            const profiles = !power ? [] : power.profiles.map(p => menuItem(p, profileLabel(p), p === "power-saver" ? "tt-saver" : "tt-power",
-                "timepiece.power-profile", { profile: p }, { description: p === power.activeProfile ? "Current" : "" }))
+            // The current profile is marked: lit (checked) and "Current" (LW-38).
+            const profiles = !power ? [] : power.profiles.map(p => menuItem(p, profileLabel(p), profileIcon(p),
+                "timepiece.power-profile", { profile: p }, { description: p === power.activeProfile ? "Current" : "",
+                                                             checked: p === power.activeProfile }))
             return profiles.concat([dialItem("brightness", "Brightness", "tt-sun", "screen-brightness"),
                                     settingsItem("Power settings…", "kcm_powerdevilprofilesconfig")])
         }
@@ -1494,7 +1524,15 @@ Item {
     PieController {
         id: pie
         screen: Qt.rect(0, 0, root.width, root.height)
-        onClosed: { root.openPie = ""; root.controller.held = false }
+        onClosed: (reason) => {
+            const was = root.openPie
+            root.openPie = ""
+            root.controller.held = false
+            if (root.backToStatus !== "" && reason === PieController.Cancelled && (was.startsWith("list:") || was.startsWith("pad:")))
+                Qt.callLater(root.returnToStatus)
+            else if (reason !== PieController.Dismissed)
+                root.backToStatus = ""
+        }
         onActivated: (path, actionType, args) => root.runAction(root.openPie, path, actionType, args)
         // Flip slices (rule 2.26): Always show in the Timepiece pie, check items in a tray app's menu.
         onToggled: (path, checked, binding, actionType, args) => root.runAction(root.openPie, path, actionType, args, checked)
