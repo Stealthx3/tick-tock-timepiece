@@ -127,10 +127,13 @@ public:
     {
         return m_state;
     }
-    /// When an opened bead folds back, if nothing happens before.
+    /// When an opened bead folds back, if nothing happens before. None while
+    /// held: it does not fold under an open pie, and letting go counts as
+    /// activity, which sets a new deadline (TP-04: a past deadline kept while
+    /// held had the controller's timer firing every millisecond).
     std::optional<double> rebeadDeadline() const
     {
-        return m_rebeadAt;
+        return m_held ? std::nullopt : m_rebeadAt;
     }
     const Config &config() const
     {

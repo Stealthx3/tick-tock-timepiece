@@ -934,5 +934,11 @@ bandedges)
     ;;
 esac
 echo done >>"$r"
-kill $(jobs -p) 2>/dev/null
+# Everything this session started in the background. Not `kill $(jobs -p)`:
+# under dash the command substitution runs in a subshell that has no jobs,
+# so it killed nothing. The job list is written from this shell, and any
+# other child of this shell goes too.
+jobs -p >"$h/jobs.pids"
+kill $(cat "$h/jobs.pids") 2>/dev/null
+pkill -P $$ 2>/dev/null
 exit 0

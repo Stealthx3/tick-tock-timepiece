@@ -250,6 +250,38 @@ private Q_SLOTS:
         QCOMPARE(o.state().presence, Presence::Bead);
     }
 
+    // TP-04: while held, an opened bead has no fold deadline, so the
+    // controller's timer stops instead of firing every millisecond.
+    void noRebeadDeadlineWhileHeld()
+    {
+        OutOfWay o = make();
+        o.setWindows({maximized("editor")});
+        o.openBead(0);
+        QVERIFY(o.rebeadDeadline().has_value());
+        o.setHeld(true);
+        QVERIFY(!o.rebeadDeadline().has_value());
+        o.setHeld(false);
+        o.activity(10000);
+        QVERIFY(o.rebeadDeadline().has_value());
+        QVERIFY(*o.rebeadDeadline() > 10000);
+    }
+
+    // TP-05: opened on a side edge shorter than The Timepiece, it is centred
+    // on the screen (std::clamp with reversed bounds was undefined).
+    void openedBeadLongerThanTheEdge()
+    {
+        OutOfWay o = make();
+        o.setExtent({1200, 44}, 44);
+        o.setWindows({maximized("editor")});
+        QCOMPARE(o.state().presence, Presence::Bead);
+        o.moveBead({0, 500});
+        QCOMPARE(edgeOf(o.state().placement), Edge::Left);
+        o.openBead(0);
+        QCOMPARE(o.state().presence, Presence::OpenBead);
+        const Rect f = o.state().footprint;
+        QCOMPARE(f.y + f.height / 2, 540.0);
+    }
+
     void returnsHomeFromTheBead()
     {
         OutOfWay o = make();

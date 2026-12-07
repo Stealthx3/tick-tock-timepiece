@@ -336,8 +336,8 @@ void TimepieceController::setHeld(bool held)
         if (!held) {
             // Leaving a pie counts as an action on The Timepiece.
             m_core->activity(now());
-            scheduleRebead();
         }
+        scheduleRebead(); // held: no deadline, so the timer stops (TP-04)
         Q_EMIT changed();
     }
 }
