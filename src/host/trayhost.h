@@ -160,6 +160,7 @@ private:
         QString id; ///< "service/path"
         QString appId; ///< The item's Id property.
         QString service;
+        QString owner; ///< The service's unique bus name (signals come from it); "" until known.
         QString path;
         QString title;
         QString icon;
@@ -170,10 +171,19 @@ private:
         QImage pixmap; ///< Shown when the icon theme has no `icon` name.
     };
     void readItem(const QString &id);
+    /// Tells the external watcher about this host and reads its items again:
+    /// the ones it no longer lists go, the new ones come. At start, and
+    /// whenever the watcher gets a new owner (kded restarted).
+    void registerWithWatcher();
+    /// Looks up an item's unique bus name once, without blocking.
+    void resolveOwner(const QString &id, const QString &service);
     Item *find(const QString &id);
     /// menuJson()'s document from a fetched layout (fetchDBusMenuLayout).
     QString menuDocument(const Item &i, const QVariant &layout) const;
 
     StatusNotifierWatcher *m_ownWatcher = nullptr;
+    QDBusServiceWatcher *m_watcherWatch = nullptr; ///< Owner changes of org.kde.StatusNotifierWatcher.
+    QDBusServiceWatcher *m_ownerWatch = nullptr; ///< Owner changes of the items' well-known names.
+    QString m_hostName;
     QList<Item> m_items;
 };

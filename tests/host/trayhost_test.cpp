@@ -4,15 +4,23 @@
 // TrayHost with someone else's StatusNotifierWatcher (kded in a Plasma
 // session), on a private session bus (run under dbus-run-session): the items
 // already registered are read without blocking The Timepiece's start, and
-// one that registers later arrives by the watcher's signal.
+// one that registers later arrives by the watcher's signal. When the watcher
+// restarts, the host registers again and reads its list again.
 
+#include "dbusmenu.h"
 #include "trayhost.h"
 
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTest>
+
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
@@ -56,6 +64,62 @@ Q_SIGNALS:
     void StatusNotifierHostRegistered();
 };
 
+/// A StatusNotifierWatcher on a connection of its own, as kded would be.
+struct Kded {
+    explicit Kded(const QString &connectionName)
+        : name(connectionName)
+        , bus(QDBusConnection::connectToBus(QDBusConnection::SessionBus, connectionName))
+    {
+    }
+    ~Kded()
+    {
+        stop();
+        bus = QDBusConnection(QString());
+        QDBusConnection::disconnectFromBus(name);
+    }
+    bool start()
+    {
+        return bus.isConnected() && bus.registerObject(u"/StatusNotifierWatcher"_s, &watcher, QDBusConnection::ExportAllContents)
+            && bus.registerService(u"org.kde.StatusNotifierWatcher"_s);
+    }
+    void stop()
+    {
+        bus.unregisterService(u"org.kde.StatusNotifierWatcher"_s);
+        bus.unregisterObject(u"/StatusNotifierWatcher"_s);
+    }
+    QString name;
+    Watcher watcher;
+    QDBusConnection bus;
+};
+
+/// A tray app: an item on a well-known name of its own bus connection. Its
+/// Title is read on every GetAll, which counts how often the host asks.
+class ItemApp : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.StatusNotifierItem")
+    Q_PROPERTY(QString Id READ id)
+    Q_PROPERTY(QString Title READ title)
+    Q_PROPERTY(QString Status READ status)
+public:
+    mutable int reads = 0;
+    QString id() const
+    {
+        return u"app"_s;
+    }
+    QString title() const
+    {
+        ++reads;
+        return u"App"_s;
+    }
+    QString status() const
+    {
+        return u"Active"_s;
+    }
+Q_SIGNALS:
+    void NewTitle();
+};
+
 QStringList ids(const TrayHost &host)
 {
     QStringList out;
@@ -72,24 +136,126 @@ class TrayHostTest : public QObject
 private Q_SLOTS:
     void readsTheWatchersItemsWithoutBlocking()
     {
-        // The watcher on a connection of its own, as kded would be.
-        QDBusConnection kded = QDBusConnection::connectToBus(QDBusConnection::SessionBus, u"kded"_s);
-        QVERIFY(kded.isConnected());
-        Watcher watcher;
-        watcher.registered << u"org.example.Early/StatusNotifierItem"_s;
-        QVERIFY(kded.registerObject(u"/StatusNotifierWatcher"_s, &watcher, QDBusConnection::ExportAllContents));
-        QVERIFY(kded.registerService(u"org.kde.StatusNotifierWatcher"_s));
+        Kded kded(u"kded"_s);
+        kded.watcher.registered << u"org.example.Early/StatusNotifierItem"_s;
+        QVERIFY(kded.start());
 
         TrayHost host;
         QVERIFY(!host.ownWatcher());
         // Read without blocking: not there yet when the constructor returns.
         QVERIFY(ids(host).isEmpty());
         QTRY_COMPARE(ids(host), QStringList{u"org.example.Early/StatusNotifierItem"_s});
-        QTRY_COMPARE(watcher.hosts.size(), 1);
+        QTRY_COMPARE(kded.watcher.hosts.size(), 1);
         // A later item arrives by the signal, once.
-        watcher.RegisterStatusNotifierItem(u"org.example.Late/StatusNotifierItem"_s);
+        kded.watcher.RegisterStatusNotifierItem(u"org.example.Late/StatusNotifierItem"_s);
         QTRY_COMPARE(ids(host).size(), 2);
         QVERIFY(ids(host).contains(u"org.example.Late/StatusNotifierItem"_s));
+    }
+
+    // TP-11: kded restarts. The new watcher has never heard of this host or
+    // its items: the host registers again and reads the new list (the items
+    // that are gone leave, the new ones come).
+    void followsAWatcherRestart()
+    {
+        auto first = std::make_unique<Kded>(u"kded1"_s);
+        first->watcher.registered << u"org.example.One/StatusNotifierItem"_s << u"org.example.Two/StatusNotifierItem"_s;
+        QVERIFY(first->start());
+
+        TrayHost host;
+        QVERIFY(!host.ownWatcher());
+        QTRY_COMPARE(ids(host).size(), 2);
+        QTRY_COMPARE(first->watcher.hosts.size(), 1);
+        const QString hostName = first->watcher.hosts.first();
+
+        // The watcher goes away and a new one takes the name on a new connection.
+        first.reset();
+        Kded second(u"kded2"_s);
+        second.watcher.registered << u"org.example.Two/StatusNotifierItem"_s << u"org.example.Three/StatusNotifierItem"_s;
+        QVERIFY(second.start());
+        QTRY_COMPARE(second.watcher.hosts, QStringList{hostName});
+        QTRY_COMPARE(ids(host).size(), 2);
+        QVERIFY(!ids(host).contains(u"org.example.One/StatusNotifierItem"_s));
+        QVERIFY(ids(host).contains(u"org.example.Two/StatusNotifierItem"_s));
+        QVERIFY(ids(host).contains(u"org.example.Three/StatusNotifierItem"_s));
+        // It still follows the new watcher's signals.
+        second.watcher.RegisterStatusNotifierItem(u"org.example.Four/StatusNotifierItem"_s);
+        QTRY_COMPARE(ids(host).size(), 3);
+    }
+
+    // TP-08: an item on a well-known name signals from its unique name; the
+    // host knows that name from when the item was added, and reads the item
+    // again on each signal (no bus call in between).
+    void rereadsAnItemOnItsSignal()
+    {
+        Kded kded(u"kded"_s);
+        QVERIFY(kded.start());
+        QDBusConnection appBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, u"app"_s);
+        QVERIFY(appBus.isConnected());
+        ItemApp app;
+        QVERIFY(appBus.registerObject(u"/StatusNotifierItem"_s, &app, QDBusConnection::ExportAllContents));
+        QVERIFY(appBus.registerService(u"org.example.App"_s));
+
+        TrayHost host;
+        kded.watcher.RegisterStatusNotifierItem(u"org.example.App/StatusNotifierItem"_s);
+        QTRY_VERIFY(app.reads > 0);
+        // Until the owner has been looked up a signal may pass; then each one counts.
+        int before = app.reads;
+        for (int round = 0; round < 3; ++round) {
+            for (int tries = 0; tries < 50 && app.reads == before; ++tries) {
+                Q_EMIT app.NewTitle();
+                QTest::qWait(40);
+            }
+            QVERIFY2(app.reads > before, "the host did not read the item again on NewTitle");
+            before = app.reads;
+        }
+        Q_EMIT kded.watcher.StatusNotifierItemUnregistered(u"org.example.App/StatusNotifierItem"_s);
+        QTRY_VERIFY(ids(host).isEmpty());
+        appBus.unregisterService(u"org.example.App"_s);
+        appBus.unregisterObject(u"/StatusNotifierItem"_s);
+        appBus = QDBusConnection(QString());
+        QDBusConnection::disconnectFromBus(u"app"_s);
+    }
+
+    // TP-23: a submenu whose children have not come (children-display
+    // "submenu", filled on its own AboutToShow) is not a leaf: choosing it
+    // must not send `clicked`, so it has no action. A real leaf keeps its.
+    void aSubmenuWithoutChildrenIsNotALeaf()
+    {
+        DBusMenuNode lazy;
+        lazy.id = 2;
+        lazy.properties = {{u"label"_s, u"Recent"_s}, {u"children-display"_s, u"submenu"_s}};
+        DBusMenuNode filled;
+        filled.id = 4;
+        filled.properties = {{u"label"_s, u"More"_s}, {u"children-display"_s, u"submenu"_s}};
+        DBusMenuNode inner;
+        inner.id = 5;
+        inner.properties = {{u"label"_s, u"One"_s}};
+        filled.children << inner;
+        DBusMenuNode leaf;
+        leaf.id = 3;
+        leaf.properties = {{u"label"_s, u"Quit"_s}};
+        DBusMenuNode root;
+        root.children << lazy << leaf << filled;
+
+        const QJsonDocument doc = QJsonDocument::fromJson(dbusMenuDocument(root, u"app/Item"_s, u"App"_s, QString()).toUtf8());
+        const QJsonArray items = doc.object().value(u"menu"_s).toObject().value(u"items"_s).toArray();
+        QCOMPARE(items.size(), 3);
+        QCOMPARE(items[0].toObject().value(u"label"_s).toString(), u"Recent"_s);
+        QVERIFY(!items[0].toObject().contains(u"action"_s));
+        QCOMPARE(items[1].toObject().value(u"action"_s).toObject().value(u"type"_s).toString(), u"tray.menu"_s);
+        QVERIFY(!items[2].toObject().contains(u"action"_s));
+        QCOMPARE(items[2].toObject().value(u"items"_s).toArray().size(), 1);
+    }
+
+    // TP-23: a reply that is not (ia{sv}av) is not read.
+    void aLayoutOfTheWrongSignatureIsNotRead()
+    {
+        QDBusArgument wrong;
+        wrong << 5;
+        const DBusMenuNode node = readDBusMenuLayout(wrong);
+        QCOMPARE(node.id, 0);
+        QVERIFY(node.properties.isEmpty());
+        QVERIFY(node.children.isEmpty());
     }
 
     // tick-tock-pie-engine#35: while a pie is open, its process owns

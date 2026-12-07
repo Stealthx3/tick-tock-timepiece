@@ -65,7 +65,11 @@ void MediaWatcher::onNameOwnerChanged(const QString &name, const QString &oldOwn
         return;
     }
     if (newOwner.isEmpty()) {
-        if (m_players.remove(name) > 0) {
+        const auto it = m_players.find(name);
+        if (it != m_players.end()) {
+            const QString owner = it->owner;
+            m_players.erase(it);
+            unwatchOwner(owner);
             Q_EMIT changed();
         }
         return;
@@ -76,13 +80,39 @@ void MediaWatcher::onNameOwnerChanged(const QString &name, const QString &oldOwn
 void MediaWatcher::addPlayer(const QString &name, const QString &owner)
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
+    // The name changed hands without going free: the old owner's hook goes.
+    const QString previous = m_players.value(name).owner;
     Player p;
     p.owner = owner;
     p.pid = bus.interface() ? bus.interface()->servicePid(name).value() : 0;
+    // PropertiesChanged arrives from the owner's unique name; one hook per
+    // owner, however many player names it holds.
+    const bool hooked = ownerInUse(owner);
     m_players.insert(name, p);
-    // PropertiesChanged arrives from the owner's unique name.
-    bus.connect(owner, mprisPath, propertiesInterface, u"PropertiesChanged"_s, this, SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
+    if (!hooked) {
+        bus.connect(owner, mprisPath, propertiesInterface, u"PropertiesChanged"_s, this, SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
+    }
+    if (!previous.isEmpty() && previous != owner) {
+        unwatchOwner(previous);
+    }
     readPlayer(name);
+}
+
+bool MediaWatcher::ownerInUse(const QString &owner) const
+{
+    for (const Player &p : m_players) {
+        if (p.owner == owner) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void MediaWatcher::unwatchOwner(const QString &owner)
+{
+    if (!owner.isEmpty() && !ownerInUse(owner)) {
+        QDBusConnection::sessionBus().disconnect(owner, mprisPath, propertiesInterface, u"PropertiesChanged"_s, this, SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
+    }
 }
 
 void MediaWatcher::readPlayer(const QString &name)
