@@ -1371,6 +1371,21 @@ Item {
         carrying = true
         dragging = "timepiece"
     }
+    /// Esc while The Timepiece is carried: it goes back where it was, and
+    /// the screen and the keyboard are given back (TP-02). True when it
+    /// cancelled a carry.
+    function cancelCarry() {
+        if (dragging !== "timepiece") return false
+        holdTimer.stop()
+        pressing = false
+        fanOnClick = null
+        gliding = true
+        glideEnd.restart()
+        carrying = false // the shift glides back to zero: back where it was
+        dragging = ""
+        controller.held = false
+        return true
+    }
     // ---- Flicking the bead (rule 4.23) ----------------------------------
     // PLACEHOLDER numbers: the threshold and the friction (px/s, px/s²),
     // near a Flickable's.
@@ -1744,16 +1759,22 @@ Item {
                     enabled: root.shown
                     onPressed: (mouse) => {
                         root.controller.noteActivity()
+                        // A band of tray icons only takes a right-click. A left
+                        // press it refuses must not start the hold either: with
+                        // no grab, no release would ever end it, and the carry
+                        // would keep the whole screen and the keyboard (TP-02).
+                        if (!band.holdsStatus && mouse.button === Qt.LeftButton) {
+                            mouse.accepted = false
+                            return
+                        }
                         const r = mapToItem(root, 0, 0, width, height)
                         if (mouse.button === Qt.LeftButton) root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y))
                         if (band.holdsStatus && mouse.button === Qt.LeftButton && (mouse.modifiers & root.moveModifier)) {
                             root.fanOnClick = { kind: "status", from: r } // a move, or a click (open point 45)
                         } else if (band.holdsStatus) {
                             root.openFan("status", mouse.button === Qt.LeftButton, r)
-                        } else if (mouse.button === Qt.RightButton) {
-                            root.openFan("tray", false)
                         } else {
-                            mouse.accepted = false
+                            root.openFan("tray", false)
                         }
                     }
                     onPositionChanged: (mouse) => {
@@ -2114,6 +2135,8 @@ Item {
                 onTimepiece: true
                 enabled: !pie.open && root.shown
                 focus: true // the keyboard rows need it (when the surface has the keyboard)
+                // Esc puts a carried Timepiece back (TP-02).
+                Keys.onEscapePressed: (event) => { event.accepted = root.cancelCarry() }
                 onTimepieceZoomRequested: (delta) => { if (root.clockKeyboardIdleMs > 0) clockKeyboardIdle.restart(); root.zoomBy(delta) }
             }
             MouseArea {
