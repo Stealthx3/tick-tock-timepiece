@@ -60,6 +60,9 @@
 #include <QHash>
 #include <QProcess>
 #include <QStandardPaths>
+#ifdef TICKTOCK_TIMEPIECE_HAS_CRASHGUARD
+#include <crashguard.h>
+#endif
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJSValue>
@@ -1236,9 +1239,22 @@ int main(int argc, char **argv)
     // reports). The restart times are kept in $XDG_RUNTIME_DIR/tick-tock/
     // tick-tock-timepiece.crashes (gone at logout).
     KCrash::initialize();
+#ifdef TICKTOCK_TIMEPIECE_HAS_CRASHGUARD
+    // tick-tock-pie-engine's guard, shared by every Tick-Tock program (SH-C2).
+    const bool autoRestart = TickTock::CrashGuard::allowAutoRestart(u"timepiece"_s);
+    if (!autoRestart) {
+        qWarning("tick-tock-timepiece: restarted 3 times within 60 s after crashes: not restarting again");
+    }
+#else
+    // The same rule and file as TickTock::CrashGuard, for a build without
+    // tick-tock-pie-engine: never "/tick-tock" when XDG_RUNTIME_DIR is unset.
     bool autoRestart = true;
     if (qEnvironmentVariableIsSet("KCRASH_AUTO_RESTARTED")) {
-        const QString dir = qEnvironmentVariable("XDG_RUNTIME_DIR") + u"/tick-tock"_s;
+        QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+        if (runtime.isEmpty()) {
+            runtime = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+        }
+        const QString dir = runtime + u"/tick-tock"_s;
         QDir().mkpath(dir);
         QFile file(dir + u"/tick-tock-timepiece.crashes"_s);
         const qint64 now = QDateTime::currentSecsSinceEpoch();
@@ -1262,6 +1278,7 @@ int main(int argc, char **argv)
             qWarning("tick-tock-timepiece: restarted %d times within 60 s after crashes: not restarting again", int(times.size()));
         }
     }
+#endif
     KCrash::setFlags(autoRestart ? KCrash::AutoRestart : KCrash::CrashFlags());
 #endif
 
