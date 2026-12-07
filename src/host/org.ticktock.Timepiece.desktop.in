@@ -4,6 +4,8 @@
 Type=Application
 Name=Tick-Tock Timepiece
 Comment=The clock button, status and tray of Tick-Tock
+# Its windows' icon (the tray settings; LW-37): Tick-Tock's mark, from tick-tock-themes.
+Icon=tt-ticktock
 Exec=@CMAKE_INSTALL_FULL_BINDIR@/tick-tock-timepiece
 NoDisplay=true
 X-KDE-Wayland-Interfaces=org_kde_plasma_window_management
