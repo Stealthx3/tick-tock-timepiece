@@ -142,6 +142,11 @@ public:
     /// The image behind an item's `icon` "tray-pixmap/<n>" (an app that sends
     /// only pixmaps, IconPixmap), or a null image. For "image://icon/".
     static QImage pixmap(const QString &icon);
+    /// An icon the app ships itself (IconName as a file, or by name under
+    /// its IconThemePath), or a null image. Bounded and cached (TP-03).
+    static QImage appIcon(const QString &themePath, const QString &name);
+    /// An icon theme name for the app by its title or Id, or "" (LW-36).
+    static QString themeIconFor(const QString &title, const QString &appId);
 
 Q_SIGNALS:
     void itemsChanged();
@@ -163,6 +168,7 @@ private:
         QString path;
         QString title;
         QString icon;
+        QString themeIcon; ///< An icon theme name for pies, or "".
         QString status;
         QString category;
         QString menuPath;

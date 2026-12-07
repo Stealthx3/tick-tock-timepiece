@@ -253,6 +253,14 @@ Item {
     /// no glyphs for the status pie; some follow the state (muted, off).
     /// The artbook's icon for a status glyph in the band, or "" (no glyph in
     /// the theme's set).
+    /// A tray app's icon in a pie, which draws icon theme names only: a
+    /// picture the app sends ("tray-pixmap/<n>") has none, so the name the
+    /// theme has for the app instead (LW-36), else none (its label shows).
+    function pieIcon(t) {
+        if (t.themeIcon) return t.themeIcon
+        const icon = t.icon || ""
+        return icon.startsWith("tray-pixmap/") || icon.startsWith("/") ? "" : icon
+    }
     function bandIcon(i) {
         if (i.kind !== "status") return ""
         if (i.id === "volume") {
@@ -321,9 +329,9 @@ Item {
             // Every tray app, hidden ones included (maintainer decision 31);
             // choosing one activates it, as a click on its icon does.
             return { id: s.id, label: s.label, description: liveValue(s.id),
-                     items: trayItems.map(t => ({ id: "tray-" + trayItems.indexOf(t), label: t.title || t.id,
+                     items: trayItems.map((t, i) => ({ id: "tray-" + i, label: t.title || t.id,
                          kind: "app", // the hub previews its icon (rule 1.3)
-                         icon: t.icon || "", description: t.status === "NeedsAttention" ? "Needs attention" : "",
+                         icon: root.pieIcon(t), description: t.status === "NeedsAttention" ? "Needs attention" : "",
                          action: { type: "tray.activate", args: { item: t.id } } })) }
         }
         if (s.id === "battery" && power && power.profiles.length > 0) {
