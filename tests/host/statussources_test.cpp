@@ -40,12 +40,12 @@ class StandIn : public QDBusVirtualObject
     Q_OBJECT
 public:
     QMutex lock;
+    /// Run (with `lock` held) 600 ms after a RequestScan, as a scan ends later.
+    std::function<void()> scanDone;
     QMap<QString, QMap<QString, QVariantMap>> properties; // path -> interface -> properties
     ManagedObjects objects;
     QMap<QString, InterfaceMap> connectionSettings; // saved connection path -> settings
     QStringList calls; // "Member path [args]"
-    /// Run (with `lock` held) 600 ms after a RequestScan, as a scan ends later.
-    std::function<void()> scanDone;
 
     QString introspect(const QString &) const override
     {
@@ -181,6 +181,56 @@ private Q_SLOTS:
         QVERIFY(!bluetooth.available());
     }
 
+    // LW-16: the list waits for the scan it asks for. Right after
+    // RequestScan NetworkManager still lists what it saw before (while
+    // connected, often the connected network alone); LastScan changes when
+    // the scan is done.
+    void wifiListWaitsForTheScan()
+    {
+        Service nm(u"org.freedesktop.NetworkManager"_s, nmPath);
+        const QString device = nmPath + u"/Devices/3"_s;
+        const QString ap1 = nmPath + u"/AccessPoint/1"_s, ap2 = nmPath + u"/AccessPoint/2"_s, ap3 = nmPath + u"/AccessPoint/3"_s;
+        const QString apInterface = u"org.freedesktop.NetworkManager.AccessPoint"_s;
+        const QString wireless = u"org.freedesktop.NetworkManager.Device.Wireless"_s;
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            nm.standIn.properties[nmPath][u"org.freedesktop.NetworkManager"_s] = {
+                {u"WirelessEnabled"_s, true}, {u"State"_s, 70u},
+                {u"Devices"_s, QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(device)})},
+                {u"ActiveConnections"_s, QVariant::fromValue(QList<QDBusObjectPath>{})}};
+            nm.standIn.properties[device][u"org.freedesktop.NetworkManager.Device"_s] = {{u"DeviceType"_s, 2u}};
+            nm.standIn.properties[device][wireless] = {
+                {u"AccessPoints"_s, QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(ap2)})},
+                {u"ActiveAccessPoint"_s, QVariant::fromValue(QDBusObjectPath(ap2))},
+                {u"LastScan"_s, qint64(1000)}};
+            nm.standIn.properties[ap1][apInterface] = {{u"Ssid"_s, QByteArray("Cafe")}, {u"Strength"_s, QVariant::fromValue(uchar(70))}, {u"WpaFlags"_s, 0u}, {u"RsnFlags"_s, 0u}, {u"Flags"_s, 0u}};
+            nm.standIn.properties[ap2][apInterface] = {{u"Ssid"_s, QByteArray("Home")}, {u"Strength"_s, QVariant::fromValue(uchar(40))}, {u"WpaFlags"_s, 0u}, {u"RsnFlags"_s, 8u}, {u"Flags"_s, 1u}};
+            nm.standIn.properties[ap3][apInterface] = {{u"Ssid"_s, QByteArray("Library")}, {u"Strength"_s, QVariant::fromValue(uchar(20))}, {u"WpaFlags"_s, 0u}, {u"RsnFlags"_s, 0u}, {u"Flags"_s, 0u}};
+            nm.standIn.properties[nmPath + u"/Settings"_s][u"org.freedesktop.NetworkManager.Settings"_s] = {};
+            nm.standIn.scanDone = [&nm, device, wireless, ap1, ap2, ap3] {
+                QVariantMap &w = nm.standIn.properties[device][wireless];
+                w[u"AccessPoints"_s] = QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(ap1), QDBusObjectPath(ap2), QDBusObjectPath(ap3)});
+                w[u"LastScan"_s] = qint64(2000);
+            };
+        }
+        QThread thread;
+        run(&nm, &thread);
+
+        NetworkStatus network(nullptr, QDBusConnection::sessionBus());
+        QTRY_VERIFY(network.available());
+        network.scan();
+        QVERIFY(network.scanning());
+        QTRY_VERIFY_WITH_TIMEOUT(!network.scanning(), 8000);
+        QStringList names;
+        for (const QVariant &n : network.networks()) {
+            names << n.toMap().value(u"ssid"_s).toString();
+        }
+        QCOMPARE(names, (QStringList{u"Home"_s, u"Cafe"_s, u"Library"_s})); // connected first, then by strength
+
+        thread.quit();
+        thread.wait();
+    }
+
     void networkManager()
     {
         Service nm(u"org.freedesktop.NetworkManager"_s, nmPath);
@@ -297,56 +347,6 @@ private Q_SLOTS:
         network.setWifiEnabled(false);
         QTRY_VERIFY(nm.standIn.calls.contains(u"Set "_s + nmPath + u" WirelessEnabled=false"_s));
         QTRY_VERIFY(!network.wifiEnabled());
-
-        thread.quit();
-        thread.wait();
-    }
-
-    // LW-16: the list waits for the scan it asks for. Right after
-    // RequestScan NetworkManager still lists what it saw before (while
-    // connected, often the connected network alone); LastScan changes when
-    // the scan is done.
-    void wifiListWaitsForTheScan()
-    {
-        Service nm(u"org.freedesktop.NetworkManager"_s, nmPath);
-        const QString device = nmPath + u"/Devices/3"_s;
-        const QString ap1 = nmPath + u"/AccessPoint/1"_s, ap2 = nmPath + u"/AccessPoint/2"_s, ap3 = nmPath + u"/AccessPoint/3"_s;
-        const QString apInterface = u"org.freedesktop.NetworkManager.AccessPoint"_s;
-        const QString wireless = u"org.freedesktop.NetworkManager.Device.Wireless"_s;
-        {
-            QMutexLocker l(&nm.standIn.lock);
-            nm.standIn.properties[nmPath][u"org.freedesktop.NetworkManager"_s] = {
-                {u"WirelessEnabled"_s, true}, {u"State"_s, 70u},
-                {u"Devices"_s, QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(device)})},
-                {u"ActiveConnections"_s, QVariant::fromValue(QList<QDBusObjectPath>{})}};
-            nm.standIn.properties[device][u"org.freedesktop.NetworkManager.Device"_s] = {{u"DeviceType"_s, 2u}};
-            nm.standIn.properties[device][wireless] = {
-                {u"AccessPoints"_s, QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(ap2)})},
-                {u"ActiveAccessPoint"_s, QVariant::fromValue(QDBusObjectPath(ap2))},
-                {u"LastScan"_s, qint64(1000)}};
-            nm.standIn.properties[ap1][apInterface] = {{u"Ssid"_s, QByteArray("Cafe")}, {u"Strength"_s, QVariant::fromValue(uchar(70))}, {u"WpaFlags"_s, 0u}, {u"RsnFlags"_s, 0u}, {u"Flags"_s, 0u}};
-            nm.standIn.properties[ap2][apInterface] = {{u"Ssid"_s, QByteArray("Home")}, {u"Strength"_s, QVariant::fromValue(uchar(40))}, {u"WpaFlags"_s, 0u}, {u"RsnFlags"_s, 8u}, {u"Flags"_s, 1u}};
-            nm.standIn.properties[ap3][apInterface] = {{u"Ssid"_s, QByteArray("Library")}, {u"Strength"_s, QVariant::fromValue(uchar(20))}, {u"WpaFlags"_s, 0u}, {u"RsnFlags"_s, 0u}, {u"Flags"_s, 0u}};
-            nm.standIn.properties[nmPath + u"/Settings"_s][u"org.freedesktop.NetworkManager.Settings"_s] = {};
-            nm.standIn.scanDone = [&nm, device, wireless, ap1, ap2, ap3] {
-                QVariantMap &w = nm.standIn.properties[device][wireless];
-                w[u"AccessPoints"_s] = QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(ap1), QDBusObjectPath(ap2), QDBusObjectPath(ap3)});
-                w[u"LastScan"_s] = qint64(2000);
-            };
-        }
-        QThread thread;
-        run(&nm, &thread);
-
-        NetworkStatus network(nullptr, QDBusConnection::sessionBus());
-        QTRY_VERIFY(network.available());
-        network.scan();
-        QVERIFY(network.scanning());
-        QTRY_VERIFY_WITH_TIMEOUT(!network.scanning(), 8000);
-        QStringList names;
-        for (const QVariant &n : network.networks()) {
-            names << n.toMap().value(u"ssid"_s).toString();
-        }
-        QCOMPARE(names, (QStringList{u"Home"_s, u"Cafe"_s, u"Library"_s})); // connected first, then by strength
 
         thread.quit();
         thread.wait();
