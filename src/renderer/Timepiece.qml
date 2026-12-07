@@ -533,6 +533,16 @@ Item {
         return openFan("ind:" + id, held, from || iconRect(id))
     }
 
+    /// The tray app whose slice is aimed in the newest level (Tray apps), by
+    /// its tray id, or "".
+    function trayItemAimed() {
+        const levels = pie.levels
+        if (levels.length === 0 || pie.aimedIndex < 0) return ""
+        const s = levels[levels.length - 1].slices.find(x => x.index === pie.aimedIndex)
+        if (!s || !String(s.id).startsWith("tray-")) return ""
+        const t = trayItems[Number(s.id.slice(5))]
+        return t ? t.id : ""
+    }
     function aimedSliceId() {
         const levels = pie.levels
         if (levels.length === 0 || pie.aimedIndex < 0) return ""
@@ -687,7 +697,18 @@ Item {
     readonly property bool pieOpen: pie.open
     /// Where The Timepiece takes pointer input: everything while one of its
     /// pies is open (targets reach the screen edge, rule 1.12).
-    readonly property rect inputRegion: pie.open || dragging !== "" ? Qt.rect(0, 0, width, height) : controller.inputRegion
+    readonly property rect inputRegion: pie.open || dragging !== "" || keepRegion ? Qt.rect(0, 0, width, height) : controller.inputRegion
+    /// A pie closed while a button pressed on it was still down (a right
+    /// press that went back out of the pie, a choice made on the press): the
+    /// whole screen stays The Timepiece's until it is let go, so the release
+    /// does not reach the app or the Table below (LW-13).
+    property bool keepRegion: false
+    PointHandler {
+        id: buttonsDown
+        target: null
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        onActiveChanged: if (!active) root.keepRegion = false
+    }
 
     signal activated(string pieName, var path, string actionType, var args)
     /// A tray app was activated with a click (rule 4.14).
@@ -2227,7 +2248,10 @@ Item {
         visible: pie.open
         controller: controls
     }
-    onPieOpenChanged: if (pieOpen) input.forceActiveFocus()
+    onPieOpenChanged: {
+        if (pieOpen) input.forceActiveFocus()
+        else if (buttonsDown.active) keepRegion = true
+    }
     onActiveFocusChanged: if (activeFocus && pieOpen) input.forceActiveFocus()
 
     // The Timepiece's own rules over the input layer; every other press falls
@@ -2237,9 +2261,23 @@ Item {
         anchors.fill: parent
         z: 2.1
         enabled: pie.open
-        acceptedButtons: Qt.LeftButton
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
         function onTimepiece(x, y, r) { return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height }
         onPressed: (mouse) => {
+            if (mouse.button === Qt.RightButton) {
+                // LW-13: a right press on a tray app's slice (Tray apps)
+                // opens the app's own menu, as a right-click on its icon
+                // does (rule 4.14). Taken here, its release stays here too.
+                // Any other right press is the input layer's (Back).
+                const app = root.trayItemAimed()
+                if (app === "") {
+                    mouse.accepted = false
+                    return
+                }
+                const r = root.iconRect(app)
+                root.openFan("app:" + app, false, r.width > 0 ? r : root.statusBandRect)
+                return
+            }
             // PLACEHOLDER (open point 11): a click on the clock or the band
             // whose pie is open closes it, like a Start button; a click on
             // the other one switches to its pie. Where the pie covers them,
