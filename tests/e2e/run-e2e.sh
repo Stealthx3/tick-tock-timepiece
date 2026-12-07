@@ -20,6 +20,8 @@
 #   tray       a tray app asking for attention shows in a band; a click
 #              activates it; a right-click opens its own menu as a fan with a
 #              hub naming it; choosing Open reaches the app (DBusMenu)
+#   trayband   a left click on a band of tray apps only starts no carry (the
+#              input region stays The Timepiece's); Esc ends a carry
 #   a11y       the clock, core buttons and band icons on the accessibility bus (phase 7.1)
 #   traypie    a right-click on the clock opens the Timepiece pie (seven slices);
 #              Clock face, Digital changes the face; Move, Top center moves it

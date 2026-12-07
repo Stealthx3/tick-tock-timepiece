@@ -648,6 +648,65 @@ private Q_SLOTS:
         QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("left-top"));
     }
 
+    // TP-02: a left press on a band that holds only tray icons is refused,
+    // and must not start the hold: with no grab, nothing would end the carry,
+    // and the whole screen would stay The Timepiece's. Esc puts a carried
+    // Timepiece back where it was.
+    void trayBandPressAndEscDoNotStrand()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        m_view->setProperty("holdMs", 150);
+        const QRectF full(0, 0, w->width(), w->height());
+        const QString placement = m_controller->property("placement").toString();
+        QVariant r;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("app/StatusNotifierItem")));
+        const QRectF icon = r.toRectF();
+        QVERIFY(!icon.isEmpty());
+        // The band the tray icon is in holds no status glyph.
+        QRectF band;
+        for (const char *key : {"beforeBandRect", "afterBandRect"}) {
+            if (m_view->property(key).toRectF().contains(icon.center())) {
+                band = m_view->property(key).toRectF();
+            }
+        }
+        QVERIFY(!band.isEmpty());
+        QVERIFY(band != m_view->property("statusBandRect").toRectF());
+        // Its padding, clear of the icon, away from the clock.
+        const bool outerRight = band.center().x() > m_view->property("clockRect").toRectF().center().x();
+        const QPoint pad = QPointF(outerRight ? band.right() - 2 : band.left() + 2, band.center().y()).toPoint();
+        QVERIFY(!icon.contains(pad));
+        QTest::mousePress(w, Qt::LeftButton, {}, pad);
+        QTest::qWait(400); // past the hold
+        QCOMPARE(m_view->property("dragging").toString(), QString());
+        QVERIFY(!m_view->property("pressing").toBool());
+        QVERIFY(m_view->property("inputRegion").toRectF() != full);
+        QTest::mouseRelease(w, Qt::LeftButton, {}, pad);
+
+        // A real carry, from the clock; Esc cancels it.
+        const QPoint c = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mousePress(w, Qt::LeftButton, {}, c);
+        QTRY_COMPARE(m_view->property("dragging").toString(), QStringLiteral("timepiece"));
+        QTest::mouseMove(w, c + QPoint(-300, -200));
+        QCOMPARE(m_view->property("inputRegion").toRectF(), full);
+        QQuickItem *keys = findItem(w->contentItem(), QStringLiteral("clockZoomInput"));
+        QVERIFY(keys);
+        QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(keys, &esc);
+        QVERIFY(esc.isAccepted());
+        QCOMPARE(m_view->property("dragging").toString(), QString());
+        QVERIFY(!m_view->property("pressing").toBool());
+        QVERIFY(!m_controller->property("held").toBool());
+        QVERIFY(m_view->property("inputRegion").toRectF() != full);
+        QTest::mouseRelease(w, Qt::LeftButton, {}, c + QPoint(-300, -200));
+        QCOMPARE(m_controller->property("placement").toString(), placement); // not moved
+        QTRY_COMPARE(m_view->property("dragShiftX").toDouble(), 0.0);
+        // Esc with nothing carried is left to the keyboard rows.
+        QKeyEvent esc2(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QCoreApplication::sendEvent(keys, &esc2);
+        QCOMPARE(m_controller->property("placement").toString(), placement);
+    }
+
     // Maintainer decision 35, way 2: the move modifier with a press-drag
     // moves The Timepiece at once; a plain press still opens the pie, and a
     // plain stroke still chooses.

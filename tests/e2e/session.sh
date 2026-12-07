@@ -577,6 +577,40 @@ a11y)
     sed 's/^/info /' "$h/atspi.out" >>"$r"
     check atspi-surface 0 "$st"
     ;;
+trayband)
+    # TP-02: a left click on the padding of a band that holds only tray apps
+    # does nothing: no carry, so the screen stays the apps' (the input region
+    # is The Timepiece's own) and the keyboard goes back. Then a real carry
+    # from the clock: Esc puts it back where it was.
+    start_app
+    "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
+    i=0
+    while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Test tray")" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    id=$(ask TrayItemId "string:Test tray")
+    icon=$(ask IconRect "string:$id")
+    info "icon=$icon glyphs=$(prop StatusGlyphs) region=$(prop InputRegion) status-band=$(prop StatusBandRect)"
+    full() { awk -F, '{ print ($3 >= 1280 && $4 >= 800) ? "full" : "not-full" }'; }
+    check region-at-rest not-full "$(prop InputRegion | full)"
+    # Right of the icon: the band's padding, away from the clock.
+    bx=$(echo "$icon" | awk -F, '{ printf "%d", $1 + $3 + 4 }'); by=$(cy "$icon")
+    "$TT_FAKE" move "$bx" "$by" sleep 150 click left sleep 1500
+    info "after a click on the tray band at $bx,$by: region=$(prop InputRegion) pie=$(prop PieOpen)"
+    check region-after-tray-band-click not-full "$(prop InputRegion | full)"
+    check no-pie-after-tray-band-click "boolean false" "$(prop PieOpen)"
+    "$TT_FAKE" move 640 300 sleep 600
+    check keyboard-given-back "boolean false" "$(prop ClockKeyboard)"
+    # Carried from the clock, then Esc (evdev 1) before the release.
+    place=$(prop Placement); clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+    "$TT_FAKE" move "$x" "$y" sleep 150 down left sleep 900 move $((x - 150)) $((y - 150)) sleep 150 move $((x - 300)) $((y - 300)) sleep 300
+    check carried full "$(prop InputRegion | full)"
+    "$TT_FAKE" key 1 sleep 400
+    check esc-ends-the-carry not-full "$(prop InputRegion | full)"
+    "$TT_FAKE" up left sleep 800
+    check esc-puts-it-back "$place" "$(prop Placement)"
+    check default-unchanged "$place" "$(prop DefaultPlacement)"
+    call Snapshot "string:$h/trayband.png"
+    ;;
 tray)
     start_app
     "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
