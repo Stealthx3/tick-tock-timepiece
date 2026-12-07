@@ -23,7 +23,9 @@
 #include <QtMath>
 #include <QWheelEvent>
 
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 
 namespace
@@ -1905,16 +1907,61 @@ private Q_SLOTS:
         qDebug() << "core" << c << "band" << b << "visible" << core->isVisible() << before->isVisible() << "clock" << clock;
         QVERIFY(core->isVisible());
         QVERIFY(before->isVisible());
-        // The core spans recall, clock and overview, the clock in its middle.
-        QCOMPARE(c.left(), recall.left());
-        QCOMPARE(c.right(), overview.right());
-        QCOMPARE(c.center().x(), clock.center().x());
+        // The core spans recall, clock and overview, the clock in its middle
+        // (to the half pixel: the pills are snapped to whole pixels at rest).
+        QVERIFY(qAbs(c.left() - recall.left()) <= 0.5);
+        QVERIFY(qAbs(c.right() - overview.right()) <= 0.5);
+        QVERIFY(qAbs(c.center().x() - clock.center().x()) <= 0.5);
         // Thicker than the band, both centred on the same line.
         QVERIFY(c.height() > b.height());
         QCOMPARE(c.center().y(), b.center().y());
         // The band ends at the clock, under the core: unbroken behind the face.
-        QCOMPARE(b.right(), clock.center().x());
+        QVERIFY(qAbs(b.right() - clock.center().x()) <= 0.5);
         QVERIFY(b.left() < recall.left());
+        // TP-01: at rest every drawn edge of both pills is on a whole pixel.
+        for (const QRectF &r : {c, b}) {
+            for (const qreal v : {r.left(), r.top(), r.right(), r.bottom()}) {
+                QCOMPARE(v, qreal(qRound(v)));
+            }
+        }
+        // The band's fill and its rim are separate paths, both on the curve
+        // renderer where the GPU has one (offscreen here: any).
+        QQuickItem *shape = findItem(w->contentItem(), QStringLiteral("bandShape-before"));
+        QVERIFY(shape);
+        QCOMPARE(shape->property("preferredRendererType").toInt(), 4);
+    }
+
+    // TP-01: the clock's ticks are a whole number of pixels apart at any
+    // zoom, so their gaps are even.
+    void ticksEvenlySpaced()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        for (const double zoom : {1.0, 1.12, 1.25}) {
+            m_view->setProperty("zoom", zoom);
+            QVERIFY(QQuickTest::qWaitForPolish(w));
+            QQuickItem *before = findItem(w->contentItem(), QStringLiteral("bandPill-before"));
+            QVERIFY(before);
+            QList<qreal> xs;
+            const std::function<void(QQuickItem *)> collect = [&](QQuickItem *item) {
+                for (QQuickItem *i : item->childItems()) {
+                    if (i->objectName() == QLatin1String("tick")) {
+                        xs << i->x();
+                    }
+                    collect(i);
+                }
+            };
+            collect(before);
+            std::sort(xs.begin(), xs.end());
+            QVERIFY2(xs.size() >= 3, qPrintable(QString::number(xs.size())));
+            for (qsizetype i = 0; i < xs.size(); ++i) {
+                QCOMPARE(xs[i], qreal(qRound(xs[i])));
+                if (i > 1) {
+                    QCOMPARE(xs[i] - xs[i - 1], xs[1] - xs[0]);
+                }
+            }
+        }
+        m_view->setProperty("zoom", 1.0);
     }
 
     // Rule 1.15 on The Timepiece: zoom changes only size. At zoom 2 the

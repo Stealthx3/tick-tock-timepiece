@@ -904,6 +904,31 @@ drag)
     check default-unchanged left-top "$(prop DefaultPlacement)"
     call Snapshot "string:$h/bead-dragged.png"
     ;;
+bandedges)
+    # TP-01: the band's outer tip as drawn on the GPU path (the curve
+    # renderer), at the live Dell's 1366x768 where the clock's scale is
+    # fractional; four placements (both tick sides, both side edges) at
+    # three zooms. timepiece-test-edges measures each Snapshot's alpha and
+    # leaves the tip over a light background at 8x beside it.
+    start_app
+    checkmatch band-curve-renderer "*rendererType 4 curve*" "$(grep -m1 'band shape rendererType' "$h/app.log")"
+    for place in bottom-center top-center left-bottom right-top; do
+        call SetDefaultPlacement "string:$place"
+        sleep 1
+        for z in 1.0 1.12 1.25; do
+            call SetZoom "double:$z"
+            sleep 0.6
+            band=$(prop StatusBandRect); clock=$(prop ClockRect)
+            if [ "$(echo "$band" | cut -d, -f4)" -gt "$(echo "$band" | cut -d, -f3)" ]; then
+                if [ "$(cy "$band")" -lt "$(cy "$clock")" ]; then side=top; else side=bottom; fi
+            elif [ "$(cx "$band")" -lt "$(cx "$clock")" ]; then side=left; else side=right; fi
+            info "$place zoom $z: band=$band clock=$clock outer=$side"
+            call Snapshot "string:$h/edges-$place-$z.png"
+            "$TT_EDGES" "$h/edges-$place-$z.png" "$band" "$side" "$place-z$z" "$h/tip-$place-$z" >>"$r" 2>>"$h/edges.log" \
+                || echo "check $place-z$z-measured FAIL timepiece-test-edges exited $?" >>"$r"
+        done
+    done
+    ;;
 *)
     echo "check case FAIL unknown case $TT_CASE" >>"$r"
     ;;

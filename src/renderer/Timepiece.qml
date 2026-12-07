@@ -810,6 +810,21 @@ Item {
     readonly property real pillThickness: 26.4 * drawScale
     /// The core pill's thickness (plates: 0.70 of the clock), raised above the bands.
     readonly property real coreThickness: 31 * drawScale
+    /// The pills as drawn: whole pixels, and the two differ by an even number
+    /// so both centre on the same whole-pixel line (TP-01).
+    readonly property int pillDrawThickness: Math.max(1, Math.round(pillThickness))
+    readonly property int coreDrawThickness: pillDrawThickness + 2 * Math.round((coreThickness - pillDrawThickness) / 2)
+    /// The band Shape's renderer in effect (Shape.rendererType: 1 geometry,
+    /// 3 software, 4 curve), logged once at start so the live journal
+    /// shows it (TP-01, TH-24).
+    property int bandRendererType: 0
+    function noteBandRenderer(type) {
+        if (type === 0 || type === bandRendererType) return
+        bandRendererType = type
+        const names = { 1: "geometry", 2: "nvpr", 3: "software", 4: "curve" }
+        console.info(rendererLog, "band shape rendererType", type, names[type] || "unknown")
+    }
+    LoggingCategory { id: rendererLog; name: "org.ticktock.timepiece.renderer"; defaultLogLevel: LoggingCategory.Info }
     /// Each core button's length along the edge (PLACEHOLDER).
     readonly property real buttonSize: 32 * drawScale
     readonly property real iconSize: 28 * drawScale
@@ -1554,10 +1569,19 @@ Item {
         readonly property bool ticksBelow: root.controller.edge === "top" || root.controller.edge === "right"
         /// Where a pill from `lo` to `hi` along the axis, `thick` across, is
         /// put: drawn horizontally, turned a quarter (local +x down) on a side edge.
+        /// At rest its edges are on whole pixels (TP-01), so a straight edge
+        /// and the 1 px rim are one crisp row; on the way to a pose it is not
+        /// rounded, which would judder. `thick` is whole (pillDrawThickness,
+        /// coreDrawThickness). Turned a quarter about its centre, the item's
+        /// own rectangle may be on half pixels; its drawn edges are not.
         function pillRect(lo, hi, thick) {
-            const w = Math.max(0, hi - lo)
-            return root.vertical ? Qt.rect(crossAt - w / 2, (lo + hi) / 2 - thick / 2, w, thick)
-                                 : Qt.rect(lo, crossAt - thick / 2, w, thick)
+            const snap = !root.morphing
+            const a = snap ? Math.round(lo) : lo
+            const b = Math.max(a, snap ? Math.round(hi) : hi)
+            const c = snap ? Math.round(crossAt - thick / 2) : crossAt - thick / 2
+            const w = b - a
+            return root.vertical ? Qt.rect(c + thick / 2 - w / 2, (a + b) / 2 - thick / 2, w, thick)
+                                 : Qt.rect(a, c, w, thick)
         }
 
         Repeater {
@@ -1572,8 +1596,8 @@ Item {
                 /// The outer end is the one away from the clock.
                 readonly property bool outerAtStart: (s + e) / 2 < body.clockAt
                 readonly property rect r: !has ? Qt.rect(0, 0, 0, 0)
-                    : body.pillRect(outerAtStart ? s : body.clockAt, outerAtStart ? body.clockAt : e, root.pillThickness)
-                readonly property real taper: root.pillThickness * 0.8 // the chamfer's length (plates)
+                    : body.pillRect(outerAtStart ? s : body.clockAt, outerAtStart ? body.clockAt : e, root.pillDrawThickness)
+                readonly property real taper: root.pillDrawThickness * 0.8 // the chamfer's length (plates)
                 objectName: "bandPill-" + modelData.key
                 x: r.x; y: r.y; width: r.width; height: r.height
                 rotation: root.vertical ? 90 : 0
@@ -1584,38 +1608,75 @@ Item {
                     anchors.fill: parent
                     // Drawn with its outer end on the right; mirrored when it is on the left.
                     transform: Scale { origin.x: bandPill.width / 2; xScale: bandPill.outerAtStart ? -1 : 1 }
+                    // The fill on the pill's own (whole-pixel) bounds, and the
+                    // 1 px rim as a separate stroke inset half a pixel inside
+                    // it, so the straight edges and the nose are one crisp
+                    // row and column and the chamfers keep their analytic
+                    // anti-aliasing (TP-01). One path for both put the fill's
+                    // edge on the rim's centre line: half a pixel, a soft row.
                     Shape {
+                        id: bandShape
+                        objectName: "bandShape-" + bandPill.modelData.key
                         anchors.fill: parent
                         preferredRendererType: Shape.CurveRenderer
+                        onRendererTypeChanged: root.noteBandRenderer(rendererType)
+                        Component.onCompleted: root.noteBandRenderer(rendererType)
                         ShapePath {
                             id: bandPath
                             readonly property real w: bandPill.width
                             readonly property real t: bandPill.height
                             readonly property real k: Math.min(bandPill.taper, w)
                             fillColor: themePalette.window
+                            strokeColor: "transparent"
+                            strokeWidth: -1
+                            startX: 0; startY: 0
+                            PathLine { x: bandPath.w - bandPath.k; y: 0 }
+                            // Chamfered to a blunt point (plates), not round.
+                            PathLine { x: bandPath.w; y: bandPath.t * 0.3 }
+                            PathLine { x: bandPath.w; y: bandPath.t * 0.7 }
+                            PathLine { x: bandPath.w - bandPath.k; y: bandPath.t }
+                            PathLine { x: 0; y: bandPath.t }
+                        }
+                        ShapePath {
+                            id: rimPath
+                            // The same outline, every side moved in by half
+                            // the stroke: the chamfer's ends where its moved
+                            // line meets the moved top edge and nose.
+                            readonly property real h: 0.5
+                            readonly property real w: bandPath.w
+                            readonly property real t: bandPath.t
+                            readonly property real k: Math.max(1, bandPath.k)
+                            readonly property real rise: 0.3 * t
+                            readonly property real len: Math.sqrt(k * k + rise * rise)
+                            readonly property real ax: w - k - h * rise / len + (h - h * k / len) / rise * k
+                            readonly property real by: h * k / len + (k - h + h * rise / len) / k * rise
+                            fillColor: "transparent"
                             strokeColor: root.withAlpha(themePalette.text, 0.14)
                             strokeWidth: 1
-                            startX: 0; startY: 0.5
-                            PathLine { x: bandPath.w - bandPath.k; y: 0.5 }
-                            // Chamfered to a blunt point (plates), not round.
-                            PathLine { x: bandPath.w - 0.5; y: bandPath.t * 0.3 }
-                            PathLine { x: bandPath.w - 0.5; y: bandPath.t * 0.7 }
-                            PathLine { x: bandPath.w - bandPath.k; y: bandPath.t - 0.5 }
-                            PathLine { x: 0; y: bandPath.t - 0.5 }
+                            startX: 0; startY: rimPath.h
+                            PathLine { x: rimPath.ax; y: rimPath.h }
+                            PathLine { x: rimPath.w - rimPath.h; y: rimPath.by }
+                            PathLine { x: rimPath.w - rimPath.h; y: rimPath.t - rimPath.by }
+                            PathLine { x: rimPath.ax; y: rimPath.t - rimPath.h }
+                            PathLine { x: 0; y: rimPath.t - rimPath.h }
                         }
                     }
                     // The clock's ticks along the whole inner edge, up to the chamfer,
                     // counted from the clock outwards, a long one every fifth
-                    // (PLACEHOLDER step).
+                    // (PLACEHOLDER step). A whole-pixel step, so the gaps are even.
                     Repeater {
-                        model: Math.max(0, Math.floor((bandPill.width - bandPill.taper) / (6 * root.drawScale)))
+                        id: ticks
+                        readonly property int step: Math.max(2, Math.round(6 * root.drawScale))
+                        readonly property int inset: Math.round(2 * root.drawScale)
+                        model: Math.max(0, Math.floor((bandPill.width - bandPill.taper) / step))
                         delegate: Rectangle {
                             required property int index
                             readonly property bool major: index % 5 === 4
+                            objectName: "tick"
                             width: 1
-                            height: (major ? 6 : 3) * root.drawScale
-                            x: (3 + index * 6) * root.drawScale
-                            y: body.ticksBelow ? bandPill.height - height - 2 * root.drawScale : 2 * root.drawScale
+                            height: Math.round((major ? 6 : 3) * root.drawScale)
+                            x: Math.round(3 * root.drawScale) + index * ticks.step
+                            y: body.ticksBelow ? bandPill.height - height - ticks.inset : ticks.inset
                             color: root.withAlpha(themePalette.text, 0.28)
                         }
                     }
@@ -1628,7 +1689,7 @@ Item {
             objectName: "corePill"
             readonly property real lo: Math.min(body.axisStart(root.drawn("recall")), body.axisStart(root.drawn("overview")), body.clockAt)
             readonly property real hi: Math.max(body.axisEnd(root.drawn("recall")), body.axisEnd(root.drawn("overview")), body.clockAt)
-            readonly property rect r: body.pillRect(lo, hi, root.coreThickness)
+            readonly property rect r: body.pillRect(lo, hi, root.coreDrawThickness)
             x: r.x; y: r.y; width: r.width; height: r.height
             rotation: root.vertical ? 90 : 0
             visible: root.drawn("recall").width > 0
