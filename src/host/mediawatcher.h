@@ -44,6 +44,9 @@ private:
     };
     void addPlayer(const QString &name, const QString &owner);
     void readPlayer(const QString &name);
+    bool ownerInUse(const QString &owner) const;
+    /// Drops the PropertiesChanged hook of an owner no player uses any more.
+    void unwatchOwner(const QString &owner);
 
     QHash<QString, Player> m_players; ///< By well-known name.
 };

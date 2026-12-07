@@ -26,9 +26,12 @@
 #include <QDBusVariant>
 #include <QDirIterator>
 #include <QLoggingCategory>
+#include <QSet>
 #include <QFileInfo>
 #include <QIcon>
 #include <QImageReader>
+
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
@@ -134,6 +137,21 @@ QImage appIcon(const QString &themePath, const QString &name)
 const QString watcherService = u"org.kde.StatusNotifierWatcher"_s;
 const QString watcherPath = u"/StatusNotifierWatcher"_s;
 const QString itemInterface = u"org.kde.StatusNotifierItem"_s;
+
+/// Hooks (or unhooks) every signal TrayHost listens to on an item: the same
+/// list for connect and disconnect, so nothing stays behind.
+void hookItemSignals(bool on, QObject *host, const QString &service, const QString &path)
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    for (const char *signal : {"NewTitle", "NewIcon", "NewAttentionIcon", "NewOverlayIcon", "NewToolTip", "NewStatus", "NewMenu"}) {
+        // Any of them (NewStatus carries the status, which is read again anyway).
+        if (on) {
+            bus.connect(service, path, itemInterface, QString::fromLatin1(signal), host, SLOT(onItemChanged()));
+        } else {
+            bus.disconnect(service, path, itemInterface, QString::fromLatin1(signal), host, SLOT(onItemChanged()));
+        }
+    }
+}
 
 // "service", "service/path" or "/path" (from `sender`) as service and path.
 std::pair<QString, QString> split(const QString &registered, const QString &sender = {})
@@ -262,35 +280,74 @@ TrayHost::TrayHost(QObject *parent)
             delete w;
         }
     }
-    if (!m_ownWatcher) {
+    m_ownerWatch = new QDBusServiceWatcher(this);
+    m_ownerWatch->setConnection(bus);
+    m_ownerWatch->setWatchMode(QDBusServiceWatcher::WatchForOwnerChange);
+    connect(m_ownerWatch, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString &service, const QString &, const QString &newOwner) {
+        for (Item &i : m_items) {
+            if (i.service == service) {
+                i.owner = newOwner;
+            }
+        }
+    });
+    // Announce this host, so items register (the specification's handshake).
+    m_hostName = u"org.kde.StatusNotifierHost-%1"_s.arg(QCoreApplication::applicationPid());
+    bus.registerService(m_hostName);
+    if (m_ownWatcher) {
+        m_ownWatcher->registerHost(m_hostName);
+    } else {
         bus.connect(watcherService, watcherPath, watcherService, u"StatusNotifierItemRegistered"_s, this, SLOT(addItem(QString)));
         bus.connect(watcherService, watcherPath, watcherService, u"StatusNotifierItemUnregistered"_s, this, SLOT(removeItem(QString)));
-        QDBusMessage get = QDBusMessage::createMethodCall(watcherService, watcherPath, u"org.freedesktop.DBus.Properties"_s, u"Get"_s);
-        get << watcherService << u"RegisteredStatusNotifierItems"_s;
-        // Without blocking: a slow watcher (kded) never holds up The
-        // Timepiece's start. An item that registers meanwhile arrives by
-        // its signal; addItem() ignores one it already has.
-        auto *w = new QDBusPendingCallWatcher(bus.asyncCall(get, 1000), this);
-        connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *pending) {
-            pending->deleteLater();
-            const QDBusMessage reply = pending->reply();
-            if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
-                for (const QString &item : reply.arguments().first().value<QDBusVariant>().variant().toStringList()) {
-                    addItem(item);
-                }
+        // kded may restart: a new owner of the watcher's name knows neither
+        // this host nor our items, so register again and read its list.
+        m_watcherWatch = new QDBusServiceWatcher(watcherService, bus, QDBusServiceWatcher::WatchForOwnerChange, this);
+        connect(m_watcherWatch, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString &, const QString &, const QString &newOwner) {
+            if (!newOwner.isEmpty()) {
+                registerWithWatcher();
             }
         });
+        registerWithWatcher();
     }
-    // Announce this host, so items register (the specification's handshake).
-    const QString hostName = u"org.kde.StatusNotifierHost-%1"_s.arg(QCoreApplication::applicationPid());
-    bus.registerService(hostName);
-    if (m_ownWatcher) {
-        m_ownWatcher->registerHost(hostName);
-    } else {
-        QDBusMessage reg = QDBusMessage::createMethodCall(watcherService, watcherPath, watcherService, u"RegisterStatusNotifierHost"_s);
-        reg << hostName;
-        bus.asyncCall(reg);
-    }
+}
+
+void TrayHost::registerWithWatcher()
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    QDBusMessage get = QDBusMessage::createMethodCall(watcherService, watcherPath, u"org.freedesktop.DBus.Properties"_s, u"Get"_s);
+    get << watcherService << u"RegisteredStatusNotifierItems"_s;
+    // Without blocking: a slow watcher (kded) never holds up The
+    // Timepiece's start. An item that registers meanwhile arrives by
+    // its signal; addItem() ignores one it already has. Replies and signals
+    // of one watcher arrive in order, so the list is never older than an item
+    // already added by a signal.
+    auto *w = new QDBusPendingCallWatcher(bus.asyncCall(get, 1000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *pending) {
+        pending->deleteLater();
+        const QDBusMessage reply = pending->reply();
+        if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+            return;
+        }
+        const QStringList listed = reply.arguments().first().value<QDBusVariant>().variant().toStringList();
+        QSet<QString> present;
+        for (const QString &item : listed) {
+            const auto [service, path] = split(item);
+            present.insert(service + path);
+            addItem(item);
+        }
+        // Items the (new) watcher no longer lists are gone.
+        QStringList gone;
+        for (const Item &i : std::as_const(m_items)) {
+            if (!present.contains(i.id)) {
+                gone << i.id;
+            }
+        }
+        for (const QString &id : gone) {
+            removeItem(id);
+        }
+    });
+    QDBusMessage reg = QDBusMessage::createMethodCall(watcherService, watcherPath, watcherService, u"RegisterStatusNotifierHost"_s);
+    reg << m_hostName;
+    bus.asyncCall(reg);
 }
 
 QVariantList TrayHost::items() const
@@ -358,34 +415,69 @@ void TrayHost::addItem(const QString &registered)
     item.id = id;
     item.service = service;
     item.path = path;
+    // Signals come from the unique name: known at once for one, looked up
+    // once (and followed) for a well-known name.
+    const bool unique = service.startsWith(u':');
+    if (unique) {
+        item.owner = service;
+    }
     m_items << item;
-    QDBusConnection bus = QDBusConnection::sessionBus();
-    for (const char *signal : {"NewTitle", "NewIcon", "NewAttentionIcon", "NewOverlayIcon", "NewToolTip", "NewStatus", "NewMenu"}) {
-        // Any of them (NewStatus carries the status, which is read again anyway).
-        bus.connect(service, path, itemInterface, QString::fromLatin1(signal), this, SLOT(onItemChanged()));
+    hookItemSignals(true, this, service, path);
+    if (!unique) {
+        m_ownerWatch->addWatchedService(service);
+        resolveOwner(id, service);
     }
     readItem(id);
+}
+
+void TrayHost::resolveOwner(const QString &id, const QString &service)
+{
+    QDBusMessage ask = QDBusMessage::createMethodCall(u"org.freedesktop.DBus"_s, u"/org/freedesktop/DBus"_s, u"org.freedesktop.DBus"_s, u"GetNameOwner"_s);
+    ask << service;
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(ask), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, id](QDBusPendingCallWatcher *call) {
+        call->deleteLater();
+        QDBusPendingReply<QString> reply = *call;
+        Item *i = find(id);
+        // Not when an owner change already told us (it is the newer news).
+        if (i && !reply.isError() && i->owner.isEmpty()) {
+            i->owner = reply.value();
+        }
+    });
 }
 
 void TrayHost::removeItem(const QString &registered)
 {
     const auto [service, path] = split(registered);
     const QString id = service + path;
-    const auto removed = m_items.removeIf([&](const Item &i) {
+    const Item *item = find(id);
+    if (!item) {
+        return;
+    }
+    // Unhook the signals (each connect() adds a match rule to the bus
+    // connection, and the daemon caps them), and stop following the name
+    // unless another item of the same service remains.
+    hookItemSignals(false, this, item->service, item->path);
+    const QString itemService = item->service;
+    m_items.removeIf([&](const Item &i) {
         return i.id == id;
     });
-    if (removed > 0) {
-        Q_EMIT itemsChanged();
+    const bool stillUsed = std::any_of(m_items.cbegin(), m_items.cend(), [&](const Item &i) {
+        return i.service == itemService;
+    });
+    if (!stillUsed) {
+        m_ownerWatch->removeWatchedService(itemService);
     }
+    Q_EMIT itemsChanged();
 }
 
 void TrayHost::onItemChanged()
 {
     const QString sender = message().service();
+    // Signals arrive from the unique name (stored when the item was added,
+    // so no bus call here); re-read every item of that owner.
     for (const Item &i : std::as_const(m_items)) {
-        // Signals arrive from the unique name; re-read every item of that owner.
-        const QString owner = QDBusConnection::sessionBus().interface()->serviceOwner(i.service).value();
-        if (i.service == sender || owner == sender) {
+        if (i.service == sender || (!i.owner.isEmpty() && i.owner == sender)) {
             readItem(i.id);
         }
     }

@@ -14,11 +14,40 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <memory>
+
 using namespace Qt::StringLiterals;
 
 namespace
 {
 const QString menuInterface = u"com.canonical.dbusmenu"_s;
+/// GetLayout's reply, and each child inside its array of variants.
+const QString layoutSignature = u"(ia{sv}av)"_s;
+/// Layouts to fill in on their own AboutToShow are bounded: an app's menu is
+/// not trusted with any number of round trips.
+constexpr int maxLazySubmenus = 16;
+
+/// A menu entry that is a submenu (children-display "submenu"), whether or not
+/// its children have been sent yet.
+bool isSubmenu(const DBusMenuNode &node)
+{
+    return node.properties.value(u"children-display"_s).toString() == u"submenu"_s;
+}
+
+/// Submenus without children yet: they fill on their own AboutToShow.
+void collectLazySubmenus(const DBusMenuNode &node, QList<int> &ids)
+{
+    for (const DBusMenuNode &child : node.children) {
+        if (ids.size() >= maxLazySubmenus) {
+            return;
+        }
+        if (child.children.isEmpty() && isSubmenu(child)) {
+            ids << child.id;
+        } else {
+            collectLazySubmenus(child, ids);
+        }
+    }
+}
 
 QString withoutMnemonic(const QString &label)
 {
@@ -56,7 +85,10 @@ QJsonArray itemsOf(const DBusMenuNode &node, const QString &itemId)
         const QJsonArray children = itemsOf(child, itemId);
         if (!children.isEmpty()) {
             item[u"items"_s] = children;
-        } else {
+        } else if (!isSubmenu(child)) {
+            // A submenu whose children never came (the app did not fill it on
+            // AboutToShow) gets no action: choosing it must not send `clicked`
+            // to a submenu. Only a real leaf is a "tray.menu" action.
             item[u"action"_s] = QJsonObject{{u"type"_s, u"tray.menu"_s},
                                             {u"args"_s, QJsonObject{{u"item"_s, itemId}, {u"id"_s, QString::number(child.id)}}}};
             const QString toggle = p.value(u"toggle-type"_s).toString();
@@ -77,6 +109,9 @@ QJsonArray itemsOf(const DBusMenuNode &node, const QString &itemId)
 DBusMenuNode readDBusMenuLayout(const QDBusArgument &argument)
 {
     DBusMenuNode node;
+    if (argument.currentSignature() != layoutSignature) {
+        return node; // not a layout: nothing to read, nothing to misread
+    }
     argument.beginStructure();
     argument >> node.id >> node.properties;
     argument.beginArray();
@@ -84,7 +119,7 @@ DBusMenuNode readDBusMenuLayout(const QDBusArgument &argument)
         QDBusVariant child;
         argument >> child;
         const QVariant v = child.variant();
-        if (v.canConvert<QDBusArgument>()) {
+        if (v.canConvert<QDBusArgument>() && v.value<QDBusArgument>().currentSignature() == layoutSignature) {
             node.children << readDBusMenuLayout(v.value<QDBusArgument>());
         }
     }
@@ -113,10 +148,10 @@ bool hasMenu(const QString &service, const QString &path)
 {
     return !service.isEmpty() && !path.isEmpty() && path != u"/"_s;
 }
-QDBusMessage aboutToShow(const QString &service, const QString &path)
+QDBusMessage aboutToShow(const QString &service, const QString &path, int id = 0)
 {
     QDBusMessage about = QDBusMessage::createMethodCall(service, path, menuInterface, u"AboutToShow"_s);
-    about << 0;
+    about << id;
     return about;
 }
 QDBusMessage getLayout(const QString &service, const QString &path)
@@ -130,7 +165,21 @@ QVariant layoutOf(const QDBusMessage &reply)
     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().size() < 2) {
         return {};
     }
-    return reply.arguments().at(1);
+    const QVariant layout = reply.arguments().at(1);
+    // GetLayout answers (u(ia{sv}av)): anything else is not read.
+    if (!layout.canConvert<QDBusArgument>() || layout.value<QDBusArgument>().currentSignature() != layoutSignature) {
+        return {};
+    }
+    return layout;
+}
+/// The ids of the layout's submenus that have no children yet, or none.
+QList<int> lazySubmenus(const QVariant &layout)
+{
+    QList<int> ids;
+    if (layout.isValid()) {
+        collectLazySubmenus(readDBusMenuLayout(layout.value<QDBusArgument>()), ids);
+    }
+    return ids;
 }
 }
 
@@ -141,7 +190,17 @@ QVariant fetchDBusMenuLayout(const QString &service, const QString &path, int ti
     }
     QDBusConnection bus = QDBusConnection::sessionBus();
     bus.call(aboutToShow(service, path), QDBus::Block, timeoutMs);
-    return layoutOf(bus.call(getLayout(service, path), QDBus::Block, timeoutMs));
+    const QVariant layout = layoutOf(bus.call(getLayout(service, path), QDBus::Block, timeoutMs));
+    // Submenus that fill on their own AboutToShow: ask, then read again.
+    const QList<int> lazy = lazySubmenus(layout);
+    if (lazy.isEmpty()) {
+        return layout;
+    }
+    for (int id : lazy) {
+        bus.call(aboutToShow(service, path, id), QDBus::Block, timeoutMs);
+    }
+    const QVariant filled = layoutOf(bus.call(getLayout(service, path), QDBus::Block, timeoutMs));
+    return filled.isValid() ? filled : layout;
 }
 
 void fetchDBusMenuLayoutAsync(const QString &service, const QString &path, QObject *context, std::function<void(const QVariant &layout)> done, int timeoutMs)
@@ -157,20 +216,34 @@ void fetchDBusMenuLayoutAsync(const QString &service, const QString &path, QObje
     QObject::connect(about, &QDBusPendingCallWatcher::finished, context, [service, path, context, done, timeoutMs](QDBusPendingCallWatcher *about) {
         about->deleteLater();
         auto *layout = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(getLayout(service, path), timeoutMs), context);
-        QObject::connect(layout, &QDBusPendingCallWatcher::finished, context, [done](QDBusPendingCallWatcher *layout) {
+        QObject::connect(layout, &QDBusPendingCallWatcher::finished, context, [service, path, context, done, timeoutMs](QDBusPendingCallWatcher *layout) {
             layout->deleteLater();
-            done(layoutOf(layout->reply()));
+            const QVariant first = layoutOf(layout->reply());
+            // Submenus that fill on their own AboutToShow: ask each, then
+            // read the layout once more (the answers may arrive in any order).
+            const QList<int> lazy = lazySubmenus(first);
+            if (lazy.isEmpty()) {
+                done(first);
+                return;
+            }
+            auto waiting = std::make_shared<int>(lazy.size());
+            for (int id : lazy) {
+                auto *sub = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(aboutToShow(service, path, id), timeoutMs), context);
+                QObject::connect(sub, &QDBusPendingCallWatcher::finished, context, [=](QDBusPendingCallWatcher *answered) {
+                    answered->deleteLater();
+                    if (--*waiting > 0) {
+                        return;
+                    }
+                    auto *again = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(getLayout(service, path), timeoutMs), context);
+                    QObject::connect(again, &QDBusPendingCallWatcher::finished, context, [first, done](QDBusPendingCallWatcher *reread) {
+                        reread->deleteLater();
+                        const QVariant filled = layoutOf(reread->reply());
+                        done(filled.isValid() ? filled : first);
+                    });
+                });
+            }
         });
     });
-}
-
-QString fetchDBusMenuDocument(const QString &service, const QString &path, const QString &itemId, const QString &title, const QString &statusLine, int timeoutMs)
-{
-    const QVariant layout = fetchDBusMenuLayout(service, path, timeoutMs);
-    if (!layout.isValid()) {
-        return {};
-    }
-    return dbusMenuDocument(readDBusMenuLayout(layout.value<QDBusArgument>()), itemId, title, statusLine);
 }
 
 void sendDBusMenuClicked(const QString &service, const QString &path, int id)
