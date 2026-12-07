@@ -52,7 +52,7 @@ Pane {
     palette.button: raised
     palette.buttonText: ink
     palette.highlight: amber
-    palette.highlightedText: "#0e1118"
+    palette.highlightedText: themePalette.highlightedText
     palette.mid: line
     palette.placeholderText: dim
 
@@ -329,7 +329,7 @@ Pane {
                             // Amber while it narrows when (plate p. 98).
                             background: Rectangle {
                                 radius: 6
-                                color: row.when !== "always" ? Qt.rgba(1, 0.698, 0.247, 0.12) : settings.raised
+                                color: row.when !== "always" ? Qt.rgba(settings.amber.r, settings.amber.g, settings.amber.b, 0.12) : settings.raised
                                 border.color: row.when !== "always" ? settings.amber : settings.line
                             }
                         }
@@ -377,7 +377,7 @@ Pane {
                                     }
                                     background: Rectangle {
                                         radius: height / 2
-                                        color: chip.chosen ? Qt.rgba(1, 0.698, 0.247, 0.12) : settings.raised
+                                        color: chip.chosen ? Qt.rgba(settings.amber.r, settings.amber.g, settings.amber.b, 0.12) : settings.raised
                                         border.color: chip.chosen ? settings.amber : settings.line
                                     }
                                     onToggled: settings.setScreenChosen(row.key, modelData, checked)
@@ -466,7 +466,7 @@ Pane {
                                                 text: settings.dayLetters[dot.index]
                                                 horizontalAlignment: Text.AlignHCenter
                                                 verticalAlignment: Text.AlignVCenter
-                                                color: dot.chosen ? "#0e1118" : settings.dim
+                                                color: dot.chosen ? themePalette.highlightedText : settings.dim
                                                 font.pixelSize: 12; font.weight: Font.Bold
                                             }
                                             background: Rectangle {

@@ -11,10 +11,12 @@
 import QtQuick
 import org.kde.plasma.clock as PlasmaClock
 import org.ticktock.timepiece
+import org.ticktock.themes
 
 Window {
     id: win
     color: "transparent"
+    ThemePalette { id: surfacePalette }
     flags: Qt.FramelessWindowHint
     visible: false
 
@@ -70,7 +72,7 @@ Window {
         objectName: "traySettings"
         title: "Tray settings"
         transientParent: null
-        color: "#171a21"
+        color: surfacePalette.window // the theme's surface, as TraySettings draws it (TP-24)
         width: 1040
         height: 640
         visible: false

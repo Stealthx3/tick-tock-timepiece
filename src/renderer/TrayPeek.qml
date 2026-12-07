@@ -15,6 +15,7 @@
 // values stay here until tick-tock-themes exposes them.
 
 import QtQuick
+import org.ticktock.themes
 
 Item {
     id: peek
@@ -22,8 +23,12 @@ Item {
     /// The Timepiece item: peekItems, tray, motionScale.
     required property var timepiece
     readonly property int fadeMs: 280 * timepiece.motionScale
-    readonly property real discRadius: 24
-    readonly property real dotRadius: 6
+    // Sized with The Timepiece's band icons, so it matches a zoomed band (TP-24).
+    readonly property real discRadius: 24 * timepiece.drawScale
+    readonly property real dotRadius: 6 * timepiece.drawScale
+    // The active theme's colours (tick-tock-themes' tokens, TP-24).
+    ThemePalette { id: themePalette }
+    readonly property var themeColors: ActiveTheme.theme.colors
 
     /// Something is showing or still fading.
     readonly property bool active: shown.count > 0
@@ -114,15 +119,15 @@ Item {
                 objectName: "disc"
                 anchors.fill: parent
                 radius: width / 2
-                color: Qt.rgba(14 / 255, 17 / 255, 24 / 255, 0.9)
-                border.color: Qt.rgba(1, 1, 1, 0.22)
+                color: Qt.rgba(themePalette.window.r, themePalette.window.g, themePalette.window.b, 0.9) // the surface, a little see-through
+                border.color: peek.themeColors.hubEdge // the rim
                 border.width: 1
             }
             Image {
                 smooth: true; mipmap: true
                 id: image
                 anchors.centerIn: parent
-                width: 24; height: 24
+                width: 24 * peek.timepiece.drawScale; height: width
                 source: entry.icon ? "image://icon/" + entry.icon : ""
                 sourceSize: Qt.size(width, height)
                 visible: status === Image.Ready
@@ -131,7 +136,7 @@ Item {
                 anchors.centerIn: parent
                 visible: !image.visible
                 text: entry.glyph
-                color: "white"
+                color: peek.themeColors.hubLabel
             }
             Rectangle { // the amber dot: it needs attention (rule 4.12)
                 antialiasing: true
@@ -140,7 +145,7 @@ Item {
                 // On the disc's rim at one o'clock-and-a-half, as drawn.
                 x: parent.width / 2 + peek.discRadius * 0.7071 - peek.dotRadius
                 y: parent.height / 2 - peek.discRadius * 0.7071 - peek.dotRadius
-                color: "#FFB23F"
+                color: themePalette.accent
             }
             MouseArea {
                 anchors.fill: parent

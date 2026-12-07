@@ -874,10 +874,12 @@ Item {
     /// tick-tock-themes#14; Ember's is the plates' #1d232e, pp. 92, 103;
     /// themes without it fall back to the button colour).
     readonly property color coreColor: themePalette.raised
-    readonly property color amber: "#f2a516" // PLACEHOLDER shade (rule 4.1: the amber aim hand)
+    // PLACEHOLDER shade (rule 4.1: the amber aim hand): a deeper amber than the
+    // accent, with no theme token yet; asked of tick-tock-themes (TP-24).
+    readonly property color amber: "#f2a516"
     /// The attention dot's amber (artbook 5.13, plate p. 103; final). The
     /// themes thread will expose it; kept here until then.
-    readonly property color attentionAmber: "#FFB23F"
+    readonly property color attentionAmber: themePalette.accent // the theme's accent (TP-24)
 
     // ---- Layout along the edge (rule 4.8) --------------------------------
     // Centered: [band][recall][clock][overview][band], the icons split evenly
@@ -1844,14 +1846,14 @@ Item {
                                 objectName: "glyph"
                                 width: root.glyphSize; height: width
                                 name: root.bandIcon(icon.modelData)
-                                color: icon.modelData.live ? "#0e1118" : themePalette.windowText
+                                color: icon.modelData.live ? themePalette.highlightedText : themePalette.windowText
                                 visible: !image.visible && name !== "" && valid
                             }
                             Text {
                                 anchors.centerIn: parent
                                 visible: !image.visible && !line.visible
                                 text: icon.modelData.glyph
-                                color: icon.modelData.live ? "#0e1118" : themePalette.windowText
+                                color: icon.modelData.live ? themePalette.highlightedText : themePalette.windowText
                                 font.pixelSize: Math.round(14 * root.drawScale)
                             }
                             // A tray app asking for attention: its icon with an amber dot (rule 4.12).
@@ -2014,7 +2016,7 @@ Item {
                         id: count
                         anchors.centerIn: parent
                         text: root.recallCount
-                        color: "#0e1118"
+                        color: themePalette.highlightedText
                         font.pixelSize: Math.round(9 * root.drawScale)
                         font.bold: true
                     }
@@ -2259,11 +2261,11 @@ Item {
             z: 0.5
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
-                strokeColor: outline.lit ? root.attentionAmber : Qt.rgba(1, 1, 1, 0.28)
+                strokeColor: outline.lit ? root.attentionAmber : root.withAlpha(themePalette.text, 0.28)
                 strokeWidth: outline.lit ? 2.5 : 1.5
                 strokeStyle: outline.lit ? ShapePath.SolidLine : ShapePath.DashLine
                 dashPattern: [4, 4]
-                fillColor: outline.lit ? Qt.rgba(1, 0.698, 0.247, 0.14) : "transparent"
+                fillColor: outline.lit ? root.withAlpha(root.attentionAmber, 0.14) : "transparent"
                 PathRectangle {
                     x: 1; y: 1
                     width: outline.width - 2; height: outline.height - 2

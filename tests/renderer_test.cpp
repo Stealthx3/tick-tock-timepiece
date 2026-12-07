@@ -1837,15 +1837,17 @@ private Q_SLOTS:
         QVERIFY(peek->property("active").toBool());
         QCOMPARE(peek->property("spots").toList().first().toRectF(), shownAt.toRectF()); // its usual spot
         // On a glass disc of radius 24 px centred there, with the amber dot
-        // of radius 6 px (plate p. 103); the disc takes the input.
+        // of radius 6 px (plate p. 103), both at The Timepiece's scale (TP-24);
+        // the disc takes the input.
+        const double scale = m_view->property("drawScale").toDouble();
         const QRectF disc = peek->property("rects").toList().first().toRectF();
-        QCOMPARE(disc.size(), QSizeF(48, 48));
+        QCOMPARE(disc.size(), QSizeF(48 * scale, 48 * scale));
         QCOMPARE(disc.center(), shownAt.toRectF().center());
         auto *pw = qobject_cast<QQuickWindow *>(win.get());
         QQuickItem *dot = findItem(findItem(pw->contentItem(), QStringLiteral("peek-:1.9/SNI")), QStringLiteral("dot"));
         QVERIFY(dot);
-        QCOMPARE(dot->width(), 12.0);
-        QCOMPARE(dot->property("color").value<QColor>(), QColor(QStringLiteral("#FFB23F")));
+        QCOMPARE(dot->width(), 12.0 * scale);
+        QCOMPARE(dot->property("color").value<QColor>(), QColor(QStringLiteral("#FFB23F"))); // Ember's accent
         QCOMPARE(peek->property("fadeMs").toInt(), 0); // 280 ms times the motion scale (0 here)
         if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
             QTest::qWait(50);
