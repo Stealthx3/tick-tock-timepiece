@@ -1815,6 +1815,7 @@ Item {
                                 visible: !image.visible && name !== "" && valid
                             }
                             Text {
+                                renderType: Text.QtRendering // no colour fringes on a translucent surface (TP-13)
                                 anchors.centerIn: parent
                                 visible: !image.visible && !line.visible
                                 text: icon.modelData.glyph
@@ -1845,6 +1846,7 @@ Item {
                             }
                             // The number of connected Bluetooth devices.
                             Text {
+                                renderType: Text.QtRendering // no colour fringes on a translucent surface (TP-13)
                                 objectName: "count"
                                 visible: icon.modelData.id === "bluetooth" && !!root.bluetooth && root.bluetooth.powered && root.bluetooth.connected.length > 0
                                 anchors.right: parent.right; anchors.bottom: parent.bottom
@@ -1900,15 +1902,6 @@ Item {
                                 onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerMoved(p.x, p.y) } }
                                 onReleased: (mouse) => { if (pie.open && mouse.button === Qt.RightButton) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerReleased(p.x, p.y) } }
                             }
-                            // PLACEHOLDER hover look: an amber outline (motion studies, traypie: guess).
-                            Rectangle {
-                                antialiasing: true
-                                anchors.fill: parent
-                                color: "transparent"
-                                radius: 4
-                                border.color: root.amber
-                                visible: icon.modelData.kind === "tray" && iconArea.containsMouse
-                            }
                         }
                     }
                 }
@@ -1963,6 +1956,7 @@ Item {
                     visible: valid
                 }
                 Text {
+                    renderType: Text.QtRendering // no colour fringes on a translucent surface (TP-13)
                     anchors.centerIn: parent
                     visible: !coreIcon.visible
                     text: coreButton.isRecall ? "R" : "O"
@@ -1978,6 +1972,7 @@ Item {
                     anchors.right: parent.right; anchors.top: parent.top
                     color: root.attentionAmber
                     Text {
+                        renderType: Text.QtRendering // no colour fringes on a translucent surface (TP-13)
                         id: count
                         anchors.centerIn: parent
                         text: root.recallCount
@@ -2084,19 +2079,26 @@ Item {
                 antialiasing: true
                 objectName: "clockTip"
                 visible: clockArea.containsMouse && !tipDelay.running && !pie.open && !root.folded && root.dragging === ""
-                readonly property bool below: root.controller.edge === "top"
-                width: tip.implicitWidth + 16; height: tip.implicitHeight + 8
+                // On the clock's screen side: above it on the bottom edge,
+                // below on the top, beside it on a side edge; kept on screen
+                // both ways, and sized with The Timepiece (TP-14).
+                readonly property string edge: root.controller.edge
+                readonly property real gap: 8 * root.drawScale
+                readonly property real wantX: edge === "left" ? clock.width + gap : edge === "right" ? -width - gap : (clock.width - width) / 2
+                readonly property real wantY: edge === "top" ? clock.height + gap : edge === "bottom" ? -height - gap : (clock.height - height) / 2
+                width: tip.implicitWidth + 16 * root.drawScale; height: tip.implicitHeight + 8 * root.drawScale
                 radius: height / 2
                 color: themePalette.window
                 border.color: themePalette.mid
-                x: Math.max(-clock.x + 4, Math.min(root.width - clock.x - width - 4, (clock.width - width) / 2))
-                y: below ? clock.height + 8 : -height - 8
+                x: Math.max(-clock.x + 4, Math.min(root.width - clock.x - width - 4, wantX))
+                y: Math.max(-clock.y + 4, Math.min(root.height - clock.y - height - 4, wantY))
                 Text {
+                    renderType: Text.QtRendering // no colour fringes on a translucent surface (TP-13)
                     id: tip
                     anchors.centerIn: parent
-                    text: "Home pie · Meta opens it at the pointer"
+                    text: "Home pie · Meta opens it at the pointer" // PLACEHOLDER (ct-states)
                     color: themePalette.text
-                    font.pixelSize: 12
+                    font.pixelSize: Math.round(12 * root.drawScale)
                 }
             }
 
@@ -2351,6 +2353,7 @@ Item {
     }
 
     Timer {
+        id: ownTick
         running: root.ownTimer
         repeat: true
         interval: 1000
@@ -2361,4 +2364,7 @@ Item {
             interval = root.face === "detailed" ? 1000 - (Date.now() % 1000) + 5 : 60000 - (Date.now() % 60000) + 20
         }
     }
+    // A new face takes its own pace at once: switching to the detailed face
+    // must not wait out a minute's interval (TP-26).
+    onFaceChanged: if (ownTimer) { ownTick.interval = 1; ownTick.restart() }
 }

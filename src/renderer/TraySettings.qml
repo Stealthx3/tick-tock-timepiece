@@ -231,6 +231,7 @@ Pane {
             spacing: 8
             model: settings.apps
             delegate: Rectangle {
+                antialiasing: true
                 id: row
                 required property var modelData
                 readonly property string key: modelData.key
@@ -260,6 +261,7 @@ Pane {
                             clip: true
                             spacing: 14
                             Rectangle {
+                                antialiasing: true
                                 width: 36; height: 36; radius: 8
                                 color: settings.raised
                                 border.color: settings.line
@@ -315,6 +317,7 @@ Pane {
                             onActivated: (index) => settings.setWhen(row.key, settings.whens[index].value)
                             // Amber while it narrows when (plate p. 98).
                             background: Rectangle {
+                                antialiasing: true
                                 radius: 6
                                 color: row.when !== "always" ? Qt.rgba(1, 0.698, 0.247, 0.12) : settings.raised
                                 border.color: row.when !== "always" ? settings.amber : settings.line
@@ -361,6 +364,7 @@ Pane {
                                         font.pixelSize: 13; font.weight: Font.DemiBold
                                     }
                                     background: Rectangle {
+                                        antialiasing: true
                                         radius: height / 2
                                         color: chip.chosen ? Qt.rgba(1, 0.698, 0.247, 0.12) : settings.raised
                                         border.color: chip.chosen ? settings.amber : settings.line
@@ -390,6 +394,7 @@ Pane {
                                 spacing: 22
                                 // The time pill: "09:00 – 17:30", each end editable.
                                 Rectangle {
+                                    antialiasing: true
                                     implicitWidth: times.implicitWidth + 24
                                     implicitHeight: 40
                                     radius: 6
@@ -444,6 +449,7 @@ Pane {
                                                 font.pixelSize: 12; font.weight: Font.Bold
                                             }
                                             background: Rectangle {
+                                                antialiasing: true
                                                 radius: width / 2
                                                 color: dot.chosen ? settings.amber : settings.raised
                                                 border.color: dot.chosen ? settings.amber : settings.line
