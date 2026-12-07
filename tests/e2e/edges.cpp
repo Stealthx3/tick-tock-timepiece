@@ -77,7 +77,11 @@ int main(int argc, char **argv)
         r = QRect(r.y(), r.x(), r.height(), r.width());
     }
     if (side == QLatin1String("left") || side == QLatin1String("top")) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
         img = img.flipped(Qt::Horizontal);
+#else
+        img = img.mirrored(true, false); // Qt 6.8 (Debian 13) has no flipped()
+#endif
         r = QRect(img.width() - r.x() - r.width(), r.y(), r.width(), r.height());
     }
     const auto alpha = [&](int x, int y) {
@@ -146,6 +150,7 @@ int main(int argc, char **argv)
     const int rise = int(std::floor(0.3 * t));
     QStringList rows, bad;
     for (const int dir : {1, -1}) {
+        const QString which = dir > 0 ? QStringLiteral("upper") : QStringLiteral("lower");
         QList<double> lengths;
         for (int i = 1; i < rise; ++i) {
             const int y = dir > 0 ? top + i : bottom - i;
@@ -170,10 +175,10 @@ int main(int argc, char **argv)
             const double step = lengths[i] - lengths[i - 1];
             steps << QString::number(step, 'f', 2);
             if (std::abs(step - mean) > 0.35) {
-                bad << QStringLiteral("%1 chamfer step %2 vs %3").arg(dir > 0 ? "upper" : "lower").arg(step, 0, 'f', 2).arg(mean, 0, 'f', 2);
+                bad << QStringLiteral("%1 chamfer step %2 vs %3").arg(which).arg(step, 0, 'f', 2).arg(mean, 0, 'f', 2);
             }
         }
-        rows << QStringLiteral("%1 %2").arg(dir > 0 ? "upper" : "lower", steps.join(QLatin1Char(' ')));
+        rows << QStringLiteral("%1 %2").arg(which, steps.join(QLatin1Char(' ')));
     }
     std::printf("info %s chamfer steps: %s\n", qPrintable(label), qPrintable(rows.join(QStringLiteral("; "))));
     check("diagonal-aa", bad.isEmpty(), bad.isEmpty() ? QStringLiteral("anti-aliased, even") : bad.mid(0, 4).join(QStringLiteral("; ")));
