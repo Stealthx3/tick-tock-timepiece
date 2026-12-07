@@ -7,6 +7,8 @@
 //
 // Usage: timepiece-test-edges <png> <x,y,w,h band rect> <left|right|top|bottom>
 //                             <label> [<crop prefix>]
+//        timepiece-test-edges --fringe <png> <x,y,w,h> <label> [<crop prefix>]
+//                             (text without colour fringes, TP-13; see fringe())
 // The side is where the band's outer end is. Writes "check <label>-<name>
 // ok|FAIL ..." and "info ..." lines (session.sh appends them to its result):
 //   diagonal-aa      each row across both chamfers has a partly covered
@@ -19,6 +21,7 @@
 // With a crop prefix it also writes the tip over a light background (the
 // sticky note's cream, #f7eac0) at 1x and at 8x, nearest and smooth.
 #include <QColor>
+#include <QHash>
 #include <QGuiApplication>
 #include <QImage>
 #include <QPainter>
@@ -28,6 +31,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <tuple>
 
 namespace
 {
@@ -53,10 +57,91 @@ void check(const char *name, bool ok, const QString &detail)
 }
 } // namespace
 
+/// --fringe <png> <x,y,w,h> <label> [<crop prefix>] (TP-13): text drawn
+/// with gray anti-aliasing blends its colour and the ground's in step on
+/// every channel; subpixel text splits the channels (red one side of a
+/// stroke, blue the other). In the rectangle, the ground is the most common
+/// colour and the ink the one farthest from it; every pixel in between must
+/// sit at one blend on all three channels (within 0.15).
+int fringe(int argc, char **argv)
+{
+    label = QString::fromLocal8Bit(argv[4]);
+    QImage img(QString::fromLocal8Bit(argv[2]));
+    const QStringList p = QString::fromLatin1(argv[3]).split(QLatin1Char(','));
+    if (img.isNull() || p.size() != 4) {
+        check("snapshot", false, QStringLiteral("no image or rect"));
+        return 0;
+    }
+    img = img.convertToFormat(QImage::Format_ARGB32);
+    const QRect r = QRect(p[0].toInt(), p[1].toInt(), p[2].toInt(), p[3].toInt()).intersected(img.rect());
+    QHash<QRgb, int> counts;
+    for (int y = r.top(); y <= r.bottom(); ++y) {
+        for (int x = r.left(); x <= r.right(); ++x) {
+            if (qAlpha(img.pixel(x, y)) == 255) {
+                ++counts[img.pixel(x, y)];
+            }
+        }
+    }
+    QRgb ground = 0;
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
+        if (it.value() > counts.value(ground)) {
+            ground = it.key();
+        }
+    }
+    const auto dist = [](QRgb a, QRgb b) { return std::abs(qRed(a) - qRed(b)) + std::abs(qGreen(a) - qGreen(b)) + std::abs(qBlue(a) - qBlue(b)); };
+    QRgb ink = ground;
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
+        if (dist(it.key(), ground) > dist(ink, ground)) {
+            ink = it.key();
+        }
+    }
+    std::printf("info %s: ground #%06x ink #%06x, %d colours\n", qPrintable(label), ground & 0xffffff, ink & 0xffffff, int(counts.size()));
+    if (dist(ink, ground) < 60) {
+        check("text-found", false, QStringLiteral("no text in the rectangle"));
+        return 0;
+    }
+    int split = 0, blended = 0;
+    double worst = 0;
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
+        const QRgb c = it.key();
+        if (c == ground || c == ink) {
+            continue;
+        }
+        QList<double> t;
+        for (const auto &[g, i, v] : {std::tuple{qRed(ground), qRed(ink), qRed(c)}, std::tuple{qGreen(ground), qGreen(ink), qGreen(c)},
+                                      std::tuple{qBlue(ground), qBlue(ink), qBlue(c)}}) {
+            if (std::abs(i - g) >= 40) { // a channel the two colours differ in
+                t << double(v - g) / (i - g);
+            }
+        }
+        if (t.size() < 2) {
+            continue;
+        }
+        ++blended;
+        const auto [lo, hi] = std::minmax_element(t.begin(), t.end());
+        worst = std::max(worst, *hi - *lo);
+        if (*hi - *lo > 0.15) {
+            split += it.value();
+        }
+    }
+    check("no-colour-fringes", split == 0,
+          QStringLiteral("%1 blended colours, worst channel spread %2, %3 split pixels").arg(blended).arg(worst, 0, 'f', 2).arg(split));
+    if (argc > 5) {
+        const QString prefix = QString::fromLocal8Bit(argv[5]);
+        const QImage crop = img.copy(r);
+        crop.save(prefix + QStringLiteral("-1x.png"));
+        crop.scaled(crop.size() * 8, Qt::IgnoreAspectRatio, Qt::FastTransformation).save(prefix + QStringLiteral("-8x-nearest.png"));
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen"); // no window: only images
     QGuiApplication app(argc, argv);
+    if (argc >= 5 && qstrcmp(argv[1], "--fringe") == 0) {
+        return fringe(argc, argv);
+    }
     if (argc < 5) {
         std::fprintf(stderr, "usage: timepiece-test-edges <png> <x,y,w,h> <left|right|top|bottom> <label> [<crop prefix>]\n");
         return 2;

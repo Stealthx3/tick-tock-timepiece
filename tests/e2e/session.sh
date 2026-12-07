@@ -929,6 +929,27 @@ bandedges)
         done
     done
     ;;
+textaa)
+    # TP-13: the recall badge's count, drawn on the translucent surface, has
+    # gray anti-aliasing: no subpixel colour fringes. Measured in a Snapshot
+    # by timepiece-test-edges --fringe, which keeps the badge at 8x.
+    window Notifications --notifications 7
+    start_app
+    waitprop RecallCount "int32 7" 20 || true
+    for z in 1.0 2.0; do
+        call SetZoom "double:$z"
+        sleep 0.6
+        rb=$(prop RecallRect); clock=$(prop ClockRect)
+        # The badge: the recall button's top-right corner, 12 px high at
+        # the clock's scale (44 px), without its rounded ends.
+        badge=$(printf '%s %s\n' "$rb" "$clock" | awk '{ split($1, b, ","); split($2, c, ","); s = c[3] / 44;
+            printf "%d,%d,%d,%d", b[1] + b[3] - 10 * s, b[2] + 1, 8 * s, 10 * s }')
+        info "zoom $z: recall=$rb badge=$badge"
+        call Snapshot "string:$h/textaa-$z.png"
+        "$TT_EDGES" --fringe "$h/textaa-$z.png" "$badge" "badge-z$z" "$h/badge-$z" >>"$r" 2>>"$h/edges.log" \
+            || echo "check badge-z$z-measured FAIL timepiece-test-edges exited $?" >>"$r"
+    done
+    ;;
 *)
     echo "check case FAIL unknown case $TT_CASE" >>"$r"
     ;;

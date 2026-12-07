@@ -145,7 +145,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
     # show, statuspie and sliver change the surface's input region or
     # keyboard mode after its first frame, which needs the host's test-only
     # state commit while the lab's nested KWin cannot composite (docs/status.md).
-    set(_cases dodge covering zoom bead behind recall bandedges)
+    set(_cases dodge covering zoom bead behind recall bandedges textaa)
     if(TICKTOCK_TIMEPIECE_HAS_KCRASH)
         list(APPEND _cases crash)
     endif()
@@ -204,6 +204,9 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
     # the clock's scale is fractional (TP-01).
     set_tests_properties(tick-tock-timepiece.e2e.bandedges PROPERTIES ENVIRONMENT
         "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=1366x768;TICKTOCK_TEST_EDGES=$<TARGET_FILE:timepiece-test-edges>")
+    # Text without colour fringes on the translucent surface (TP-13).
+    set_tests_properties(tick-tock-timepiece.e2e.textaa PROPERTIES ENVIRONMENT
+        "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_EDGES=$<TARGET_FILE:timepiece-test-edges>")
     if(home IN_LIST _cases)
         if(TICKTOCK_HOME_EXECUTABLE)
             get_filename_component(_home_bin "${TICKTOCK_HOME_EXECUTABLE}" DIRECTORY)
