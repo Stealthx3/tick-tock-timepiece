@@ -6,6 +6,7 @@
 // pie and the clock's home fan open from them; a window over it makes it
 // dodge, a maximized one makes it a bead.
 
+#include <QAccessible>
 #include <QGuiApplication>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -1858,6 +1859,17 @@ private Q_SLOTS:
             keys << v.toMap().value(QStringLiteral("key")).toString() + (v.toMap().value(QStringLiteral("running")).toBool() ? QString() : QStringLiteral("*"));
         }
         QCOMPARE(keys.join(u'|'), QStringLiteral("chat|player*"));
+        {
+            // TP-16: every control in a row says what it sets, for which app.
+            QQuickItem *chatRow = findItem(sw->contentItem(), QStringLiteral("app-chat"));
+            QVERIFY(chatRow);
+            for (const char *object : {"visibility", "when", "fullScreen"}) {
+                QQuickItem *i = findItem(chatRow, QLatin1String(object));
+                QVERIFY2(i, object);
+                QAccessibleInterface *a = QAccessible::queryAccessibleInterface(i);
+                QVERIFY2(a && a->text(QAccessible::Name).startsWith(QStringLiteral("Chat: ")), object);
+            }
+        }
 
         // Chat shows only when it needs attention by default; set to Always,
         // it shows in its band.
@@ -1885,6 +1897,26 @@ private Q_SLOTS:
         // Back to the default removes the entry.
         QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("attention")));
         QVERIFY(!m_view->property("trayVisibility").toMap().contains(QStringLiteral("chat")));
+
+        // LW-37: the app's name is shown whole, and Esc closes the window.
+        QVERIFY(QQuickTest::qWaitForPolish(sw));
+        QQuickItem *chat = row();
+        QVERIFY(chat);
+        bool whole = false;
+        const std::function<void(QQuickItem *)> look = [&](QQuickItem *i) {
+            for (QQuickItem *c : i->childItems()) {
+                if (c->property("text").toString() == QLatin1String("Chat") && c->property("truncated").isValid()) {
+                    whole = !c->property("truncated").toBool();
+                }
+                look(c);
+            }
+        };
+        look(chat);
+        QVERIFY(whole);
+        sw->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(sw));
+        QTest::keyClick(sw, Qt::Key_Escape);
+        QTRY_VERIFY(!sw->isVisible());
     }
 
     // Rules 4.6 and 4.7 (plates pp. 87, 92, 103): the core is a pill of its

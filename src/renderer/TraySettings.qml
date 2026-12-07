@@ -181,6 +181,9 @@ Pane {
         if (ranges.length === 0) setSchedule(key, false)
         else setRanges(key, ranges)
     }
+
+    /// Takes a range out (tests; a range also goes when its last day is
+    /// taken off, as the plate has no remove button).
     function removeRange(key, index) {
         const ranges = rangesOf(key)
         ranges.splice(index, 1)
@@ -193,6 +196,12 @@ Pane {
     readonly property int showsWidth: 240
     readonly property int whenWidth: 240
     readonly property int fullWidth: 112
+
+    // Esc closes the window, as in any dialog (LW-37).
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        onActivated: if (settings.Window.window) settings.Window.window.close()
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -285,6 +294,8 @@ Pane {
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                                 Layout.maximumWidth: implicitWidth
+                                // Whole unless the column is very narrow (LW-37).
+                                Layout.minimumWidth: Math.min(implicitWidth, 200)
                             }
                             Label {
                                 // Takes the slack, so the name keeps its width.
@@ -298,6 +309,7 @@ Pane {
                         }
                         ComboBox {
                             objectName: "visibility"
+                            Accessible.name: row.modelData.label + ": Shows" // TP-16
                             Layout.preferredWidth: settings.showsWidth
                             model: settings.visibilities
                             textRole: "label"
@@ -307,6 +319,7 @@ Pane {
                         }
                         ComboBox {
                             objectName: "when"
+                            Accessible.name: row.modelData.label + ": When"
                             Layout.preferredWidth: settings.whenWidth
                             model: settings.whens
                             textRole: "label"
@@ -326,6 +339,7 @@ Pane {
                             Switch {
                                 id: full
                                 objectName: "fullScreen"
+                                Accessible.name: row.modelData.label + ": In full screen"
                                 anchors.right: parent.right
                                 checked: settings.fullScreenOf(row.key)
                                 onToggled: settings.setFullScreen(row.key, checked)
@@ -352,6 +366,7 @@ Pane {
                                     required property string modelData
                                     readonly property bool chosen: settings.screenChosen(row.key, modelData)
                                     objectName: "screen-" + modelData
+                                    text: settings.screenLabel(modelData) // its name for screen readers (TP-16)
                                     checkable: true
                                     checked: chosen
                                     padding: 10; leftPadding: 20; rightPadding: 20
@@ -401,8 +416,11 @@ Pane {
                                         spacing: 2
                                         TextField {
                                             objectName: "from"
+                                            Accessible.name: "From"
                                             text: range.modelData.from
                                             inputMask: "99:99"
+                                            // A real time only: 00:00 to 23:59, or 24:00 (TP-25).
+                                            validator: RegularExpressionValidator { regularExpression: /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/ }
                                             color: settings.ink
                                             background: null
                                             horizontalAlignment: Text.AlignHCenter
@@ -412,8 +430,11 @@ Pane {
                                         Label { text: "–"; color: settings.ink }
                                         TextField {
                                             objectName: "to"
+                                            Accessible.name: "To"
                                             text: range.modelData.to
                                             inputMask: "99:99"
+                                            // A real time only: 00:00 to 23:59, or 24:00 (TP-25).
+                                            validator: RegularExpressionValidator { regularExpression: /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/ }
                                             color: settings.ink
                                             background: null
                                             horizontalAlignment: Text.AlignHCenter
@@ -432,6 +453,11 @@ Pane {
                                             required property int index
                                             readonly property bool chosen: range.modelData.days.indexOf(index + 1) >= 0
                                             objectName: "day-" + (index + 1)
+                                            // The whole weekday for screen readers:
+                                            // the letters repeat (T, S) (TP-16).
+                                            text: Qt.locale().dayName((index + 1) % 7)
+                                            Accessible.checkable: true
+                                            Accessible.checked: chosen
                                             width: 28; height: 28
                                             onClicked: settings.editRange(row.key, range.index,
                                                 { days: chosen ? range.modelData.days.filter(d => d !== index + 1)
@@ -455,6 +481,7 @@ Pane {
                         }
                         AbstractButton {
                             objectName: "addRange"
+                            text: "+ Add a time range"
                             padding: 2
                             contentItem: Label {
                                 text: "+ Add a time range"
