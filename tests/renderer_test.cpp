@@ -336,6 +336,31 @@ private Q_SLOTS:
         QVERIFY(!m_controller->property("held").toBool());
     }
 
+    // LW-12: a click on the status band opens its fan and chooses nothing,
+    // even when the press point lies on a slice (in a corner the apex is away
+    // from it).
+    void bandClickChoosesNothing()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QSignalSpy activated(m_view, SIGNAL(activated(QString, QVariant, QString, QVariant)));
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
+        QTest::mousePress(w, Qt::LeftButton, {}, band);
+        QVERIFY(pie->property("open").toBool());
+        // As if the press had been on a slice: the release there, unmoved.
+        const QPoint on = slicePoint(pie, QStringLiteral("Do not disturb"));
+        m_view->setProperty("pressAt", QPointF(on));
+        QTest::mouseRelease(w, Qt::LeftButton, {}, on);
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("status"));
+        QCOMPARE(pie->property("levels").toList().size(), 1);
+        QCOMPARE(activated.size(), 0);
+        QVERIFY(!pie->property("held").toBool()); // the press has ended
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+    }
+
     // Rule 4.2: press on the clock, drag to a slice, release: chosen in one
     // stroke; a click opens it and it stays open.
     void clockOpensTheHomeFan()
