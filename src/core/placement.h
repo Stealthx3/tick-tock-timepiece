@@ -183,6 +183,16 @@ struct FanFacing {
 /// fan".
 FanFacing fanFacing(Placement p);
 FanFacing fanFacing(Edge e);
+/// The narrowest slice a quarter fan may give (LW-11): eight slices in a
+/// half fan, as at bottom center, where the live walk found them fine.
+/// PLACEHOLDER until the artbook gives a number.
+constexpr double minSliceArc = 22.5;
+/// The usual facing for a fan of `slices` root slices. A fan from the clock
+/// keeps fanFacing(p) (rule 4.2: a quarter fan in a corner). A fan from a
+/// band in a corner placement whose quarter would give each slice less than
+/// minSliceArc opens as the half fan of its edge instead (LW-11; the open
+/// point above), placed by fittingFan like any other.
+FanFacing fanFacing(Placement p, int slices, bool fromClock);
 
 /// Whether a fan of `radius` with its apex at `apex`, facing `f`, lies whole
 /// on `screen` (its rim's ends and every quarter point between them).

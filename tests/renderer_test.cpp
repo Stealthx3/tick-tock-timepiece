@@ -282,6 +282,38 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(pie, "dismiss");
     }
 
+    // LW-11: in a corner placement, the status fan's eight slices do not fit
+    // a quarter at minSliceArc, so from the band it opens as the edge's half
+    // fan (shifted along the edge to lie whole on screen); the clock's home
+    // fan there stays a quarter fan (rule 4.2).
+    void cornerBandFanIsAHalfFan()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-right"));
+        QTRY_COMPARE(m_controller->property("placement").toString(), QStringLiteral("bottom-right"));
+        QVERIFY(QQuickTest::qWaitForPolish(w));
+        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
+        QVERIFY(pie->property("open").toBool());
+        QVariantMap level = pie->property("levels").toList().first().toMap();
+        QCOMPARE(level.value(QStringLiteral("slices")).toList().size(), 8);
+        QCOMPARE(level.value(QStringLiteral("form")).toInt(), 1); // EdgeFan
+        const double radius = level.value(QStringLiteral("radius")).toDouble();
+        const double x = level.value(QStringLiteral("x")).toDouble();
+        QVERIFY2(x + radius <= w->width() + 0.5, qPrintable(QString::number(x + radius)));
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        QTest::mouseClick(w, Qt::LeftButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
+        QVERIFY(pie->property("open").toBool());
+        level = pie->property("levels").toList().first().toMap();
+        QCOMPARE(level.value(QStringLiteral("form")).toInt(), 2); // CornerFan
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+        QTRY_COMPARE(m_controller->property("placement").toString(), QStringLiteral("bottom-center"));
+    }
+
     // Rule 4.13: clicking the status band opens the status pie, a fan of
     // eight from the band, left to right.
     void statusPieOpensFromTheBand()

@@ -278,6 +278,15 @@ FanFacing fanFacing(Placement p)
     return {};
 }
 
+FanFacing fanFacing(Placement p, int slices, bool fromClock)
+{
+    const FanFacing usual = fanFacing(p);
+    if (!usual.corner || fromClock || slices <= 0 || 90.0 / slices >= minSliceArc) {
+        return usual;
+    }
+    return fanFacing(edgeOf(p));
+}
+
 bool fanFits(const FanFacing &f, Point apex, double radius, const Rect &screen)
 {
     constexpr double pi = 3.14159265358979323846;

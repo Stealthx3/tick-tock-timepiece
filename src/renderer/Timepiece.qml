@@ -1192,7 +1192,11 @@ Item {
         }
         // At this zoom; shifted or flipped if it would be cut off (rule 4.2
         // and the maintainer's decision of 2026-11-30).
-        const f = controller.fanAt(along(r), fanRadius * fanZoom(kind))
+        // How many slices it opens with: from a band in a corner, too many
+        // for a quarter fan open it as a half fan (LW-11).
+        let rootSlices = 0
+        try { rootSlices = (JSON.parse(json).menu.items || []).length } catch (e) { rootSlices = 0 }
+        const f = controller.fanAt(along(r), fanRadius * fanZoom(kind), rootSlices, fromClock)
         // A pie opened from the clock has no hub: the clock takes its place,
         // with a dead zone that covers it, so a click on it leaves the fan
         // open (rule 4.2). No rule makes a fan from a band hubless, so it
