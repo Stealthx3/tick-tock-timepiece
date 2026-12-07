@@ -128,7 +128,7 @@ Item {
                 visible: status === Image.Ready
             }
             Text {
-                renderType: Text.QtRendering // no colour fringes on a translucent surface (TP-13)
+                renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
                 anchors.centerIn: parent
                 visible: !image.visible
                 text: entry.glyph

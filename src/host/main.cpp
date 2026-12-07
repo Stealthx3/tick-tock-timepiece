@@ -1208,6 +1208,15 @@ int main(int argc, char **argv)
             qputenv("QT_QPA_PLATFORM", "offscreen");
         }
     }
+    // Every surface here is translucent, composited over whatever is below:
+    // text must not use subpixel anti-aliasing, whose colour fringes show on
+    // the amber badge and over light windows (TP-13). Qt Quick's
+    // distance-field text (Text.QtRendering) is subpixel by default; gray
+    // here, for The Timepiece's own text and the pies' alike. A value set
+    // in the environment wins.
+    if (!qEnvironmentVariableIsSet("QSG_DISTANCEFIELD_ANTIALIASING")) {
+        qputenv("QSG_DISTANCEFIELD_ANTIALIASING", "gray");
+    }
     QGuiApplication app(argc, argv);
     app.setApplicationVersion(QStringLiteral(TICKTOCK_TIMEPIECE_VERSION));
     app.setApplicationName(u"tick-tock-timepiece"_s);

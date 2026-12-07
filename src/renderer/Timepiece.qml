@@ -1815,7 +1815,7 @@ Item {
                                 visible: !image.visible && name !== "" && valid
                             }
                             Text {
-                                renderType: Text.QtRendering // no colour fringes on a translucent surface (TP-13)
+                                renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
                                 anchors.centerIn: parent
                                 visible: !image.visible && !line.visible
                                 text: icon.modelData.glyph
@@ -1846,7 +1846,7 @@ Item {
                             }
                             // The number of connected Bluetooth devices.
                             Text {
-                                renderType: Text.QtRendering // no colour fringes on a translucent surface (TP-13)
+                                renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
                                 objectName: "count"
                                 visible: icon.modelData.id === "bluetooth" && !!root.bluetooth && root.bluetooth.powered && root.bluetooth.connected.length > 0
                                 anchors.right: parent.right; anchors.bottom: parent.bottom
@@ -1956,7 +1956,7 @@ Item {
                     visible: valid
                 }
                 Text {
-                    renderType: Text.QtRendering // no colour fringes on a translucent surface (TP-13)
+                    renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
                     anchors.centerIn: parent
                     visible: !coreIcon.visible
                     text: coreButton.isRecall ? "R" : "O"
@@ -1972,7 +1972,7 @@ Item {
                     anchors.right: parent.right; anchors.top: parent.top
                     color: root.attentionAmber
                     Text {
-                        renderType: Text.QtRendering // no colour fringes on a translucent surface (TP-13)
+                        renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
                         id: count
                         anchors.centerIn: parent
                         text: root.recallCount
@@ -2093,7 +2093,7 @@ Item {
                 x: Math.max(-clock.x + 4, Math.min(root.width - clock.x - width - 4, wantX))
                 y: Math.max(-clock.y + 4, Math.min(root.height - clock.y - height - 4, wantY))
                 Text {
-                    renderType: Text.QtRendering // no colour fringes on a translucent surface (TP-13)
+                    renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
                     id: tip
                     anchors.centerIn: parent
                     text: "Home pie · Meta opens it at the pointer" // PLACEHOLDER (ct-states)
