@@ -41,6 +41,8 @@ public:
     ManagedObjects objects;
     QMap<QString, InterfaceMap> connectionSettings; // saved connection path -> settings
     QStringList calls; // "Member path [args]"
+    QMap<QString, int> getAllCount; // path -> GetAll calls
+    int managedCount = 0; // GetManagedObjects calls
 
     QString introspect(const QString &) const override
     {
@@ -51,6 +53,7 @@ public:
         QMutexLocker l(&lock);
         if (message.member() == u"GetAll"_s) {
             const QString interface = message.arguments().value(0).toString();
+            ++getAllCount[message.path()];
             if (!properties.contains(message.path()) || !properties[message.path()].contains(interface)) {
                 connection.send(message.createErrorReply(QDBusError::UnknownObject, u"no such object"_s));
                 return true;
@@ -59,6 +62,7 @@ public:
             return true;
         }
         if (message.member() == u"GetManagedObjects"_s) {
+            ++managedCount;
             connection.send(message.createReply(QVariant::fromValue(objects)));
             return true;
         }
@@ -138,6 +142,21 @@ public Q_SLOTS:
         QDBusMessage s = QDBusMessage::createSignal(path, u"org.freedesktop.DBus.Properties"_s, u"PropertiesChanged"_s);
         s << interface << QVariantMap() << QStringList();
         QDBusConnection(m_name).send(s);
+    }
+
+    /// `count` PropertiesChanged signals back to back, each with the property
+    /// `name` (if given) in the changed map.
+    void burst(const QString &path, const QString &interface, const QString &name, int count)
+    {
+        for (int i = 0; i < count; ++i) {
+            QDBusMessage s = QDBusMessage::createSignal(path, u"org.freedesktop.DBus.Properties"_s, u"PropertiesChanged"_s);
+            QVariantMap map;
+            if (!name.isEmpty()) {
+                map.insert(name, true);
+            }
+            s << interface << map << QStringList();
+            QDBusConnection(m_name).send(s);
+        }
     }
 
 private:
@@ -291,6 +310,115 @@ private Q_SLOTS:
         thread.wait();
     }
 
+    // TP-10: one match per service; paths that came and went are not kept, and
+    // a storm of change signals is read once per 200 ms, not once per signal.
+    void networkManagerChurn()
+    {
+        Service nm(u"org.freedesktop.NetworkManager"_s, nmPath);
+        const auto activate = [&nm](int round, int count) {
+            QList<QDBusObjectPath> list;
+            QMutexLocker l(&nm.standIn.lock);
+            for (int i = 0; i < count; ++i) {
+                const QString path = nmPath + u"/ActiveConnection/%1"_s.arg(round * 1000 + i);
+                list << QDBusObjectPath(path);
+                nm.standIn.properties[path][activeInterface] = {{u"Id"_s, u"c"_s}, {u"Type"_s, u"ethernet"_s}, {u"Vpn"_s, false}};
+            }
+            nm.standIn.properties[nmPath][u"org.freedesktop.NetworkManager"_s] = {
+                {u"WirelessEnabled"_s, true}, {u"State"_s, 70u}, {u"ActiveConnections"_s, QVariant::fromValue(list)}};
+        };
+        activate(0, 1);
+        QThread thread;
+        run(&nm, &thread);
+        NetworkStatus network(nullptr, QDBusConnection::sessionBus());
+        QTRY_VERIFY(network.available());
+        QTRY_COMPARE(network.watchedCount(), 2); // NetworkManager and its one connection
+
+        // 1000 connection paths over the rounds, 25 active at a time.
+        for (int round = 1; round <= 40; ++round) {
+            activate(round, 25);
+            QMetaObject::invokeMethod(&nm, "changed", Qt::BlockingQueuedConnection, Q_ARG(QString, nmPath), Q_ARG(QString, u"org.freedesktop.NetworkManager"_s));
+            QTRY_COMPARE_WITH_TIMEOUT(network.watchedCount(), 26, 3000);
+            QVERIFY(network.watchedCount() <= 26);
+        }
+
+        // 100 signals in a burst: a few reads, not 100.
+        QTest::qWait(400);
+        int before;
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            before = nm.standIn.getAllCount.value(nmPath);
+        }
+        QMetaObject::invokeMethod(&nm, "burst", Qt::BlockingQueuedConnection, Q_ARG(QString, nmPath), Q_ARG(QString, u"org.freedesktop.NetworkManager"_s),
+                                  Q_ARG(QString, u"State"_s), Q_ARG(int, 100));
+        QTest::qWait(800);
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            const int reads = nm.standIn.getAllCount.value(nmPath) - before;
+            QVERIFY2(reads >= 1 && reads <= 4, qPrintable(u"reads: %1"_s.arg(reads)));
+        }
+        // Signals from paths that are not watched read nothing.
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            before = nm.standIn.getAllCount.value(nmPath);
+        }
+        QMetaObject::invokeMethod(&nm, "burst", Qt::BlockingQueuedConnection, Q_ARG(QString, nmPath + u"/ActiveConnection/gone"_s),
+                                  Q_ARG(QString, activeInterface), Q_ARG(QString, u"State"_s), Q_ARG(int, 50));
+        QTest::qWait(600);
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            QCOMPARE(nm.standIn.getAllCount.value(nmPath), before);
+        }
+
+        thread.quit();
+        thread.wait();
+    }
+
+    // TP-10: devices seen during discovery are not watched, and their signal
+    // strength changes read nothing.
+    void blueZDiscovery()
+    {
+        Service bluez(u"org.bluez"_s, u"/"_s);
+        const QString adapter = u"/org/bluez/hci0"_s;
+        const QString paired = u"/org/bluez/hci0/dev_paired"_s;
+        {
+            QMutexLocker l(&bluez.standIn.lock);
+            bluez.standIn.objects[QDBusObjectPath(adapter)][u"org.bluez.Adapter1"_s] = {{u"Powered"_s, true}};
+            bluez.standIn.objects[QDBusObjectPath(paired)][u"org.bluez.Device1"_s] = {{u"Alias"_s, u"Keys"_s}, {u"Paired"_s, true}, {u"Connected"_s, false}};
+            for (int i = 0; i < 200; ++i) {
+                bluez.standIn.objects[QDBusObjectPath(u"/org/bluez/hci0/dev_ble_%1"_s.arg(i))][u"org.bluez.Device1"_s] = {{u"Alias"_s, u"ble"_s}, {u"Paired"_s, false}};
+            }
+        }
+        QThread thread;
+        run(&bluez, &thread);
+        BluetoothStatus bluetooth(nullptr, QDBusConnection::sessionBus());
+        QTRY_VERIFY(bluetooth.available());
+        QCOMPARE(bluetooth.watchedCount(), 2); // the adapter and the paired device
+        QCOMPARE(bluetooth.devices().size(), 1);
+
+        const auto reads = [&bluez] {
+            QMutexLocker l(&bluez.standIn.lock);
+            return bluez.standIn.managedCount;
+        };
+        QTest::qWait(400);
+        int before = reads();
+        for (int i = 0; i < 200; ++i) {
+            QMetaObject::invokeMethod(&bluez, "burst", Qt::BlockingQueuedConnection, Q_ARG(QString, u"/org/bluez/hci0/dev_ble_%1"_s.arg(i)),
+                                      Q_ARG(QString, u"org.bluez.Device1"_s), Q_ARG(QString, u"RSSI"_s), Q_ARG(int, 1));
+        }
+        QTest::qWait(600);
+        QCOMPARE(reads(), before); // a storm of discovery noise: no read
+
+        // A paired device changing in a burst: debounced.
+        QMetaObject::invokeMethod(&bluez, "burst", Qt::BlockingQueuedConnection, Q_ARG(QString, paired), Q_ARG(QString, u"org.bluez.Device1"_s),
+                                  Q_ARG(QString, u"Connected"_s), Q_ARG(int, 100));
+        QTest::qWait(800);
+        const int after = reads() - before;
+        QVERIFY2(after >= 1 && after <= 4, qPrintable(u"reads: %1"_s.arg(after)));
+
+        thread.quit();
+        thread.wait();
+    }
+
     void blueZ()
     {
         Service bluez(u"org.bluez"_s, u"/"_s);
@@ -325,7 +453,8 @@ private Q_SLOTS:
             QMutexLocker l(&bluez.standIn.lock);
             bluez.standIn.objects[QDBusObjectPath(headset)][u"org.bluez.Device1"_s][u"Paired"_s] = true;
         }
-        QMetaObject::invokeMethod(&bluez, "changed", Q_ARG(QString, headset), Q_ARG(QString, u"org.bluez.Device1"_s));
+        QMetaObject::invokeMethod(&bluez, "burst", Qt::BlockingQueuedConnection, Q_ARG(QString, headset), Q_ARG(QString, u"org.bluez.Device1"_s),
+                                  Q_ARG(QString, u"Paired"_s), Q_ARG(int, 1));
         QTRY_COMPARE(bluetooth.devices().size(), 1);
         QCOMPARE(bluetooth.devices().first().toMap().value(u"name"_s).toString(), u"Headset"_s);
         bluetooth.setPowered(true);

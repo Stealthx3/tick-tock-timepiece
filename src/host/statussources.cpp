@@ -132,15 +132,9 @@ NetworkSnapshot readNetwork(const QDBusConnection &bus)
     return s;
 }
 
-// Re-read on any property change of `path`, once per path.
-void watch(QDBusConnection &bus, QSet<QString> &watched, const QString &service, const QString &path, QObject *receiver)
-{
-    if (watched.contains(path)) {
-        return;
-    }
-    watched.insert(path);
-    bus.connect(service, path, propertiesInterface, u"PropertiesChanged"_s, receiver, SLOT(scheduleRead()));
-}
+/// How long property changes are gathered before one re-read (a BLE scan or a
+/// signal-strength storm would otherwise read back to back).
+constexpr int readDebounceMs = 200;
 } // namespace
 
 // ---- NetworkManager ---------------------------------------------------------
@@ -157,20 +151,32 @@ NetworkStatus::NetworkStatus(QObject *parent, const QDBusConnection &bus)
     });
     // Older NetworkManager signals its state on its own interface too.
     m_bus.connect(nmService, nmPath, nmService, u"StateChanged"_s, this, SLOT(scheduleRead()));
+    // One match for the whole service, not one per object path (ActiveConnection
+    // paths come and go with every activation): filtered in onPropertiesChanged().
+    m_bus.connect(nmService, QString(), propertiesInterface, u"PropertiesChanged"_s, this, SLOT(onPropertiesChanged(QDBusMessage)));
+    m_debounce.setSingleShot(true);
+    m_debounce.setInterval(readDebounceMs);
+    connect(&m_debounce, &QTimer::timeout, this, &NetworkStatus::read);
     read(); // off the GUI thread: the first values arrive a moment later
 }
 
 void NetworkStatus::scheduleRead()
 {
-    if (!m_readPending) {
-        m_readPending = true;
-        QTimer::singleShot(0, this, &NetworkStatus::read);
+    if (!m_debounce.isActive()) {
+        m_debounce.start();
+    }
+}
+
+void NetworkStatus::onPropertiesChanged(const QDBusMessage &message)
+{
+    const QString interface = message.arguments().value(0).toString();
+    if ((interface == nmService || interface == nmActiveInterface) && m_watched.contains(message.path())) {
+        scheduleRead();
     }
 }
 
 void NetworkStatus::read()
 {
-    m_readPending = false;
     if (m_reading) {
         m_readAgain = true;
         return;
@@ -189,9 +195,8 @@ void NetworkStatus::read()
                 }
                 NetworkStatus *n = self.data();
                 n->m_reading = false;
-                for (const QString &path : s.watch) {
-                    watch(n->m_bus, n->m_watched, nmService, path, n);
-                }
+                // Only what is active now: paths that went away drop out.
+                n->m_watched = QSet<QString>(s.watch.cbegin(), s.watch.cend());
                 bool changed = false;
                 if (s.wifiDevice != n->m_wifiDevice) {
                     n->m_wifiDevice = s.wifiDevice;
@@ -444,20 +449,44 @@ BluetoothStatus::BluetoothStatus(QObject *parent, const QDBusConnection &bus)
     });
     m_bus.connect(bluezService, u"/"_s, objectManagerInterface, u"InterfacesAdded"_s, this, SLOT(scheduleRead()));
     m_bus.connect(bluezService, u"/"_s, objectManagerInterface, u"InterfacesRemoved"_s, this, SLOT(scheduleRead()));
+    // One match for the whole service (see NetworkStatus), filtered in onPropertiesChanged().
+    m_bus.connect(bluezService, QString(), propertiesInterface, u"PropertiesChanged"_s, this, SLOT(onPropertiesChanged(QDBusMessage)));
+    m_debounce.setSingleShot(true);
+    m_debounce.setInterval(readDebounceMs);
+    connect(&m_debounce, &QTimer::timeout, this, &BluetoothStatus::read);
     read();
 }
 
 void BluetoothStatus::scheduleRead()
 {
-    if (!m_readPending) {
-        m_readPending = true;
-        QTimer::singleShot(0, this, &BluetoothStatus::read);
+    if (!m_debounce.isActive()) {
+        m_debounce.start();
+    }
+}
+
+void BluetoothStatus::onPropertiesChanged(const QDBusMessage &message)
+{
+    const QString interface = message.arguments().value(0).toString();
+    if (interface == adapterInterface) {
+        if (m_watched.contains(message.path())) {
+            scheduleRead();
+        }
+        return;
+    }
+    if (interface != deviceInterface) {
+        return;
+    }
+    // Devices seen during discovery (random addresses, signal strength) are not
+    // ours: only paired or connected ones, or one that has just become paired.
+    const QVariantMap changed = qdbus_cast<QVariantMap>(message.arguments().value(1));
+    const bool relevantKey = changed.isEmpty() || changed.contains(u"Paired"_s) || changed.contains(u"Connected"_s) || changed.contains(u"Alias"_s);
+    if (relevantKey && (m_watched.contains(message.path()) || changed.value(u"Paired"_s).toBool())) {
+        scheduleRead();
     }
 }
 
 void BluetoothStatus::read()
 {
-    m_readPending = false;
     if (m_reading) {
         m_readAgain = true;
         return;
@@ -484,6 +513,7 @@ void BluetoothStatus::applyObjects(const QDBusMessage &reply)
     QStringList connected;
     QVariantList devices;
     QStringList adapters;
+    QSet<QString> watched;
     if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
         const ManagedObjects objects = qdbus_cast<ManagedObjects>(reply.arguments().first());
         for (auto it = objects.cbegin(); it != objects.cend(); ++it) {
@@ -492,11 +522,13 @@ void BluetoothStatus::applyObjects(const QDBusMessage &reply)
                 available = true;
                 adapters << path;
                 powered = powered || it.value().value(adapterInterface).value(u"Powered"_s).toBool();
-                watch(m_bus, m_watched, bluezService, path, this);
+                watched.insert(path);
             }
             if (it.value().contains(deviceInterface)) {
                 const QVariantMap d = it.value().value(deviceInterface);
-                watch(m_bus, m_watched, bluezService, path, this);
+                if (d.value(u"Paired"_s).toBool() || d.value(u"Connected"_s).toBool()) {
+                    watched.insert(path);
+                }
                 const QString alias = d.value(u"Alias"_s).toString();
                 const QString name = alias.isEmpty() ? d.value(u"Address"_s).toString() : alias;
                 if (d.value(u"Connected"_s).toBool()) {
@@ -513,6 +545,7 @@ void BluetoothStatus::applyObjects(const QDBusMessage &reply)
         return a.toMap().value(u"name"_s).toString().compare(b.toMap().value(u"name"_s).toString(), Qt::CaseInsensitive) < 0;
     });
     m_adapters = adapters;
+    m_watched = watched;
     if (available == m_available && powered == m_powered && connected == m_connected && devices == m_devices) {
         return;
     }

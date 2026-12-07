@@ -6,9 +6,11 @@
 #include <QLoggingCategory>
 #include <QTimerEvent>
 
+#include <gio/gio.h>
 #include <wp/wp.h>
 
 #include <algorithm>
+#include <memory>
 
 Q_LOGGING_CATEGORY(lcAudio, "org.ticktock.timepiece.audio", QtWarningMsg)
 
@@ -24,8 +26,17 @@ struct AudioDevices::Private {
     WpObjectManager *om = nullptr;
     WpPlugin *defaults = nullptr;
     WpPlugin *mixer = nullptr;
+    GCancellable *cancellable = nullptr; ///< Cancelled by disconnectFromPipeWire(): a load that ends later must not touch this.
     int loading = 2;
     bool installed = false;
+
+    /// What a module-load callback gets in place of `Private *`, which may be
+    /// gone by then. It owns a reference of the cancellable, and is deleted
+    /// by the callback (GTask always calls back, also when cancelled).
+    struct LoadContext {
+        Private *self;
+        GCancellable *cancellable;
+    };
 
     static void onChanged(gpointer, gpointer data)
     {
@@ -43,13 +54,24 @@ struct AudioDevices::Private {
     }
     static void onLoaded(GObject *object, GAsyncResult *result, gpointer data)
     {
+        // `Private` may be gone with a disconnect, and a cancelled or an
+        // already finished load still calls back: look at it only when the
+        // cancellable says nothing was disconnected since.
+        std::unique_ptr<LoadContext> context(static_cast<LoadContext *>(data));
+        const bool cancelled = g_cancellable_is_cancelled(context->cancellable);
+        Private *const self = context->self;
+        g_clear_object(&context->cancellable);
         GError *error = nullptr;
-        if (!wp_core_load_component_finish(WP_CORE(object), result, &error)) {
+        const bool loaded = wp_core_load_component_finish(WP_CORE(object), result, &error);
+        if (cancelled || (error && g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))) {
+            g_clear_error(&error);
+            return;
+        }
+        if (!loaded) {
             qCWarning(lcAudio) << "cannot load a WirePlumber module:" << (error ? error->message : "");
             g_clear_error(&error);
-            return; // `data` may be gone with a disconnect; not read here
+            return;
         }
-        auto *self = static_cast<Private *>(data);
         if (--self->loading > 0) {
             return;
         }
@@ -128,8 +150,11 @@ void AudioDevices::connectToPipeWire()
     g_signal_connect(d->om, "installed", G_CALLBACK(Private::onInstalled), d.get());
     g_signal_connect(d->om, "objects-changed", G_CALLBACK(Private::onChanged), d.get());
     g_signal_connect(d->core, "disconnected", G_CALLBACK(Private::onDisconnected), d.get());
-    wp_core_load_component(d->core, "libwireplumber-module-default-nodes-api", "module", nullptr, nullptr, nullptr, Private::onLoaded, d.get());
-    wp_core_load_component(d->core, "libwireplumber-module-mixer-api", "module", nullptr, nullptr, nullptr, Private::onLoaded, d.get());
+    d->cancellable = g_cancellable_new();
+    for (const char *module : {"libwireplumber-module-default-nodes-api", "libwireplumber-module-mixer-api"}) {
+        auto *context = new Private::LoadContext{d.get(), G_CANCELLABLE(g_object_ref(d->cancellable))};
+        wp_core_load_component(d->core, module, "module", nullptr, nullptr, d->cancellable, Private::onLoaded, context);
+    }
     if (!wp_core_connect(d->core)) {
         m_retry.start(retryMs, this);
     }
@@ -139,6 +164,11 @@ void AudioDevices::disconnectFromPipeWire()
 {
     if (!d) {
         return;
+    }
+    // Loads still on their way end in onLoaded() with this set; they leave `d` alone.
+    if (d->cancellable) {
+        g_cancellable_cancel(d->cancellable);
+        g_clear_object(&d->cancellable);
     }
     for (gpointer object : {gpointer(d->mixer), gpointer(d->defaults), gpointer(d->om), gpointer(d->core)}) {
         if (object) {
