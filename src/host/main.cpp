@@ -72,6 +72,7 @@
 #include <QQuickWindow>
 #include <QRegion>
 #include <QScreen>
+#include <QSocketNotifier>
 #include <QTimer>
 #include <QPainter>
 #include <QRasterWindow>
@@ -79,6 +80,9 @@
 #include <QtMath>
 
 #include <cmath>
+#include <csignal>
+#include <memory>
+#include <unistd.h>
 #include <utility>
 
 #include <KConfig>
@@ -849,8 +853,14 @@ public:
         return m_pie->property("hubLabel").toString();
     }
 
+    /// A display change moved the primary screen: the key surface follows the
+    /// window (TP-18).
+    void followScreen(QScreen *screen)
+    {
+        m_keys->setScreen(screen);
+    }
+
 public Q_SLOTS:
-    /// Move in the Tray pie, or a drag, would call this (rules 4.8, 4.15).
     /// For tests only (TICKTOCK_TIMEPIECE_TEST_CRASH set): a real fault, as a
     /// crash is; a signal sent with kill is not, and a crash handler may
     /// return from that.
@@ -861,6 +871,7 @@ public Q_SLOTS:
             *nothing = 1;
         }
     }
+    /// Move in the Tray pie, or a drag, would call this (rules 4.8, 4.15).
     bool SetDefaultPlacement(const QString &name)
     {
         m_controller->setProperty("defaultPlacement", name);
@@ -1163,7 +1174,10 @@ private Q_SLOTS:
     {
         // PLACEHOLDER: logged, not run.
         m_lastActivated = u"%1:%2:%3"_s.arg(pie, path.toStringList().join(u'/'), actionType);
-        qInfo().noquote() << "tick-tock-timepiece: chosen" << m_lastActivated << args.toMap();
+        // The action type at info; the path and args (network names, device
+        // paths) only at debug.
+        qCInfo(lcTimepiece).noquote() << "chosen" << pie << actionType;
+        qCDebug(lcTimepiece).noquote() << "chosen" << m_lastActivated << args.toMap();
     }
 
 private:
@@ -1197,6 +1211,32 @@ private:
     QVariantMap m_shown; ///< The settings as last seen in The Timepiece.
     quint64 m_recallGeneration = 0;
 };
+
+static int quitPipe[2] = {-1, -1};
+
+static void onQuitSignal(int)
+{
+    const char byte = 1;
+    [[maybe_unused]] const ssize_t written = ::write(quitPipe[1], &byte, 1);
+}
+
+/// Turns SIGTERM and SIGINT into QCoreApplication::quit() (the self-pipe way).
+static void installQuitSignals()
+{
+    if (::pipe(quitPipe) != 0) {
+        return;
+    }
+    auto *notifier = new QSocketNotifier(quitPipe[0], QSocketNotifier::Read, qApp);
+    QObject::connect(notifier, &QSocketNotifier::activated, qApp, [] {
+        qCInfo(lcTimepiece) << "quit signal received";
+        QCoreApplication::quit();
+    });
+    struct sigaction action = {};
+    action.sa_handler = onQuitSignal;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGTERM, &action, nullptr);
+    sigaction(SIGINT, &action, nullptr);
+}
 
 int main(int argc, char **argv)
 {
@@ -1265,6 +1305,9 @@ int main(int argc, char **argv)
     KCrash::setFlags(autoRestart ? KCrash::AutoRestart : KCrash::CrashFlags());
 #endif
 
+    // SIGTERM and SIGINT (the session ending) leave the event loop, so the
+    // exit order below runs (TP-17); without a handler the process would just die.
+    installQuitSignals();
     // Before the QML: the pie engine's RememberedZoom reads ticktockrc once it is created.
     migrateClockZoom();
     migrateSettings();
@@ -1473,17 +1516,50 @@ int main(int argc, char **argv)
     MicrophoneStatus microphone;
     AudioDevices audio;
     timepiece->setProperty("audio", QVariant::fromValue<QObject *>(&audio));
-    bindings << new MuteBinding(u"output-mute"_s, &audio, false, &app) << new MuteBinding(u"input-mute"_s, &audio, true, &app);
+    bindings << new MuteBinding(u"output-mute"_s, &audio, false, &audio) << new MuteBinding(u"input-mute"_s, &audio, true, &audio);
     timepiece->setProperty("microphone", QVariant::fromValue<QObject *>(&microphone));
 #endif
     // Wi-Fi and Bluetooth are flip slices (maintainer decision 31).
-    bindings << new WifiBinding(&network, &app) << new BluetoothBinding(&bluetooth, &app);
+    bindings << new WifiBinding(&network, &network) << new BluetoothBinding(&bluetooth, &bluetooth);
     timepiece->setProperty("bindings", QVariant::fromValue(bindings));
 
-    TimepieceHost host(window, &media, &watcher, &tray);
+    auto host = std::make_unique<TimepieceHost>(window, &media, &watcher, &tray);
+
+    // A display change (a monitor plugged in beside the laptop, a new primary,
+    // an unplug) moves the origin of the window rectangles, home's screen and
+    // the surfaces' output (TP-18).
+    const auto applyScreen = [window, &watcher, &home, hostPtr = host.get()](QScreen *s) {
+        if (!s) {
+            return;
+        }
+        if (window->screen() != s) {
+            window->setScreen(s);
+            if (auto *peekWindow = window->property("peekWindow").value<QQuickWindow *>()) {
+                peekWindow->setScreen(s);
+            }
+            hostPtr->followScreen(s);
+        }
+        window->setGeometry(s->geometry());
+        if (auto *peekWindow = window->property("peekWindow").value<QQuickWindow *>()) {
+            peekWindow->setGeometry(s->geometry());
+        }
+        watcher.setOrigin(s->geometry().topLeft());
+        home.setScreen(s->geometry().topLeft(), s->name());
+        qCInfo(lcTimepiece) << "screen" << s->name() << s->geometry();
+    };
+    const auto watchGeometry = [window, applyScreen](QScreen *s) {
+        QObject::connect(s, &QScreen::geometryChanged, window, [applyScreen] {
+            applyScreen(QGuiApplication::primaryScreen());
+        });
+    };
+    for (QScreen *s : QGuiApplication::screens()) {
+        watchGeometry(s);
+    }
+    QObject::connect(&app, &QGuiApplication::screenAdded, window, watchGeometry);
+    QObject::connect(&app, &QGuiApplication::primaryScreenChanged, window, applyScreen);
 
     auto bus = QDBusConnection::sessionBus();
-    bool registered = bus.registerObject(u"/Timepiece"_s, &host, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals);
+    bool registered = bus.registerObject(u"/Timepiece"_s, host.get(), QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals);
     // After a crash KCrash starts this run while the crashed one may still own
     // the name for a moment: wait for it to go, up to 10 s.
     for (int i = 0; registered && i < 50 && !bus.registerService(u"org.ticktock.Timepiece"_s); ++i) {
@@ -1497,7 +1573,16 @@ int main(int argc, char **argv)
     if (controller->property("presence").toString() != u"behind"_s) {
         window->show();
     }
-    return app.exec();
+    const int result = app.exec();
+
+    // Exit order (TP-17): the QML and everything bound to the objects above go
+    // first, while those objects still live; the engine is declared before
+    // them and would outlive them. The host watches the window: it goes first.
+    bus.unregisterObject(u"/Timepiece"_s);
+    host.reset();
+    qDeleteAll(engine.rootObjects());
+    qDeleteAll(bindings);
+    return result;
 }
 
 #include "main.moc"
