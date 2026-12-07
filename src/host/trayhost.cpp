@@ -24,7 +24,11 @@
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
+#include <QDateTime>
 #include <QDirIterator>
+#include <QFile>
+#include <QHash>
+#include <QStandardPaths>
 #include <QLoggingCategory>
 #include <QSet>
 #include <QFileInfo>
@@ -81,13 +85,51 @@ QImage largestPixmap(const QVariant &value)
     return best;
 }
 
+/// Where `name` (.svg first, then the largest .png or .xpm) is under an
+/// app's IconThemePath, laid out as an icon theme; "" when it is not.
+/// Bounded (TP-03): every entry visited counts, folders too, so an app that
+/// names /usr or $HOME cannot make the GUI thread walk the whole tree.
+QString findAppIconFile(const QString &themePath, const QString &name)
+{
+    constexpr int maxEntries = 4000;
+    static const QStringList vector{u"svg"_s, u"svgz"_s};
+    static const QStringList raster{u"png"_s, u"xpm"_s};
+    QString best;
+    QSize bestSize;
+    // No name filter: with one, QDirIterator skips what does not match inside
+    // hasNext(), which the bound would not count.
+    QDirIterator it(themePath, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    for (int n = 0; it.hasNext() && n < maxEntries; ++n) {
+        const QString file = it.next();
+        const QFileInfo info = it.fileInfo();
+        if (!info.isFile() || info.completeBaseName() != name) {
+            continue;
+        }
+        const QString suffix = info.suffix();
+        if (vector.contains(suffix)) {
+            return file;
+        }
+        if (!raster.contains(suffix)) {
+            continue;
+        }
+        const QSize size = QImageReader(file).size();
+        if (best.isEmpty() || size.width() * size.height() > bestSize.width() * bestSize.height()) {
+            best = file;
+            bestSize = size;
+        }
+    }
+    return best;
+}
+} // namespace
+
 /// An icon the app ships itself: `name` as an absolute file, or a file
-/// named `name` (.svg first, then the largest .png or .xpm) under its
-/// IconThemePath, laid out as an icon theme. A null image otherwise.
-QImage appIcon(const QString &themePath, const QString &name)
+/// named `name` under its IconThemePath (findAppIconFile). A null image
+/// otherwise. Where it was found is kept by folder and name, so a NewIcon
+/// does not search again; the file is read each time, as an app may write
+/// its new icon over the same file. A miss is kept for 30 s.
+QImage TrayHost::appIcon(const QString &themePath, const QString &name)
 {
     constexpr qint64 maxBytes = 4 * 1024 * 1024;
-    constexpr int maxEntries = 4000; // a bound on the walk through the app's folder
     const QSize svgSize(64, 64);
     const auto load = [&](const QString &file) {
         const QFileInfo info(file);
@@ -114,26 +156,63 @@ QImage appIcon(const QString &themePath, const QString &name)
     if (themePath.isEmpty() || name.contains(u'/') || name.startsWith(u'.')) {
         return {};
     }
-    QString svg;
-    QString best;
-    QSize bestSize;
-    QDirIterator it(themePath, {name + u".svg"_s, name + u".svgz"_s, name + u".png"_s, name + u".xpm"_s}, QDir::Files, QDirIterator::Subdirectories);
-    for (int n = 0; it.hasNext() && n < maxEntries; ++n) {
-        const QString file = it.next();
-        if (file.endsWith(u".svg"_s) || file.endsWith(u".svgz"_s)) {
-            svg = file;
-            break;
+    struct Found {
+        QString file;
+        qint64 at = 0;
+    };
+    static QHash<QString, Found> found;
+    const QString key = themePath + u'\n' + name;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    auto hit = found.constFind(key);
+    if (hit == found.cend() || (hit->file.isEmpty() && now - hit->at > 30000)) {
+        if (found.size() >= 256) {
+            found.clear();
         }
-        const QSize size = QImageReader(file).size();
-        if (best.isEmpty() || size.width() * size.height() > bestSize.width() * bestSize.height()) {
-            best = file;
-            bestSize = size;
-        }
+        hit = found.insert(key, Found{findAppIconFile(themePath, name), now});
     }
-    QImage image = svg.isEmpty() ? QImage() : load(svg);
-    return image.isNull() && !best.isEmpty() ? load(best) : image;
+    return hit->file.isEmpty() ? QImage() : load(hit->file);
 }
 
+/// A name from the icon theme for an app whose own icon is a picture it
+/// sends or ships (LW-36): its title or Id, as they are or in lower case, or
+/// the Icon of a desktop entry by that name. "" when the theme has none.
+QString TrayHost::themeIconFor(const QString &title, const QString &appId)
+{
+    QStringList names;
+    for (const QString &n : {title, appId, title.toLower(), appId.toLower()}) {
+        if (!n.isEmpty() && !n.contains(u'/') && !n.startsWith(u'.') && !names.contains(n)) {
+            names << n;
+        }
+    }
+    for (const QString &n : std::as_const(names)) {
+        if (QIcon::hasThemeIcon(n)) {
+            return n;
+        }
+    }
+    for (const QString &n : std::as_const(names)) {
+        QFile entry(QStandardPaths::locate(QStandardPaths::ApplicationsLocation, n + u".desktop"_s));
+        if (!entry.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            continue;
+        }
+        bool main = false;
+        for (int lines = 0; !entry.atEnd() && lines < 400; ++lines) {
+            const QString line = QString::fromUtf8(entry.readLine()).trimmed();
+            if (line.startsWith(u'[')) {
+                main = line == u"[Desktop Entry]"_s;
+            } else if (main && line.startsWith(u"Icon="_s)) {
+                const QString icon = line.mid(5).trimmed();
+                if (!icon.isEmpty() && !QFileInfo(icon).isAbsolute() && QIcon::hasThemeIcon(icon)) {
+                    return icon;
+                }
+                break;
+            }
+        }
+    }
+    return {};
+}
+
+namespace
+{
 const QString watcherService = u"org.kde.StatusNotifierWatcher"_s;
 const QString watcherPath = u"/StatusNotifierWatcher"_s;
 const QString itemInterface = u"org.kde.StatusNotifierItem"_s;
@@ -358,6 +437,7 @@ QVariantList TrayHost::items() const
                            {u"appId"_s, i.appId},
                            {u"title"_s, i.title},
                            {u"icon"_s, i.icon},
+                           {u"themeIcon"_s, i.themeIcon},
                            {u"status"_s, i.status},
                            {u"itemIsMenu"_s, i.itemIsMenu},
                            {u"category"_s, i.category}};
@@ -538,6 +618,9 @@ void TrayHost::readItem(const QString &id)
             // A new name each time, so the image is read again.
             i->icon = pixmapPrefix + QString::number(++s_pixmapSerial);
         }
+        // For pies, which draw icon theme names only: the icon's own name,
+        // else one the theme has for the app (LW-36).
+        i->themeIcon = themed(i->icon) ? i->icon : themeIconFor(i->title, i->appId);
         i->itemIsMenu = p.value(u"ItemIsMenu"_s).toBool();
         i->menuPath = p.value(u"Menu"_s).value<QDBusObjectPath>().path();
         Q_EMIT itemsChanged();

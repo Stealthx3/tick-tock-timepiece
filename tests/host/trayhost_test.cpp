@@ -14,6 +14,11 @@
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFileInfo>
+#include <QImage>
+#include <QTemporaryDir>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -134,6 +139,48 @@ class TrayHostTest : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    // TP-03: an app's IconThemePath is searched in a bounded walk, so a
+    // folder like /usr does not freeze the GUI thread; a theme laid out the
+    // usual way is still found, .svg first, else the largest picture.
+    void appIconIsBoundedAndFound()
+    {
+        QElapsedTimer t;
+        t.start();
+        QVERIFY(TrayHost::appIcon(u"/usr"_s, u"no-such-icon-tp03"_s).isNull());
+        const qint64 first = t.elapsed();
+        qDebug() << "an unknown name under /usr:" << first << "ms";
+        QVERIFY2(first < 500, qPrintable(QString::number(first)));
+        t.restart();
+        QVERIFY(TrayHost::appIcon(u"/usr"_s, u"no-such-icon-tp03"_s).isNull());
+        QVERIFY2(t.elapsed() < 20, qPrintable(QString::number(t.elapsed()))); // the miss is kept
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto png = [&](const QString &rel, int size) {
+            QVERIFY(QDir(dir.path()).mkpath(QFileInfo(rel).path()));
+            QImage image(size, size, QImage::Format_ARGB32);
+            image.fill(Qt::red);
+            QVERIFY(image.save(dir.filePath(rel)));
+        };
+        png(u"hicolor/16x16/apps/app.png"_s, 16);
+        png(u"hicolor/32x32/apps/app.png"_s, 32);
+        png(u"hicolor/22x22/apps/other.png"_s, 22);
+        QCOMPARE(TrayHost::appIcon(dir.path(), u"app"_s).size(), QSize(32, 32));
+        // The app writes its new icon over the same file: read again.
+        png(u"hicolor/32x32/apps/app.png"_s, 48);
+        QCOMPARE(TrayHost::appIcon(dir.path(), u"app"_s).size(), QSize(48, 48));
+        // Nothing outside its folder.
+        QVERIFY(TrayHost::appIcon(dir.path(), u"../app"_s).isNull());
+        QVERIFY(TrayHost::appIcon(QString(), u"app"_s).isNull());
+    }
+
+    // LW-36: no icon theme name for a made-up app.
+    void noThemeIconForAnUnknownApp()
+    {
+        QCOMPARE(TrayHost::themeIconFor(u"No Such App TP"_s, u"no-such-app-tp"_s), QString());
+        QCOMPARE(TrayHost::themeIconFor(u"../etc"_s, QString()), QString());
+    }
+
     void readsTheWatchersItemsWithoutBlocking()
     {
         Kded kded(u"kded"_s);
