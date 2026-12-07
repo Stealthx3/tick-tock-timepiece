@@ -336,7 +336,7 @@ Item {
             const charge = power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : ""
             return { id: s.id, label: s.label, description: charge || profileLabel(power.activeProfile),
                      items: power.profiles.map(p => ({ id: p, label: profileLabel(p), icon: profileIcon(p),
-                         description: p === power.activeProfile ? "Current" : "", checked: p === power.activeProfile,
+                         description: p === power.activeProfile ? "Current" : "",
                          action: { type: "timepiece.power-profile", args: { profile: p } } })) }
         }
         if (s.id === "battery" && power && power.percentage >= 0) {
@@ -533,10 +533,11 @@ Item {
                              { enabled: !!network && network.vpn }),
                     settingsItem("Network settings…", "kcm_networkmanagement")]
         if (id === "battery") {
-            // The current profile is marked: lit (checked) and "Current" (LW-38).
+            // The current profile reads "Current" (LW-38). Lighting it needs a
+            // checked slice that is not a flip, which the engine refuses
+            // ("only a flip slice can be checked"): asked of tick-tock-pie-engine.
             const profiles = !power ? [] : power.profiles.map(p => menuItem(p, profileLabel(p), profileIcon(p),
-                "timepiece.power-profile", { profile: p }, { description: p === power.activeProfile ? "Current" : "",
-                                                             checked: p === power.activeProfile }))
+                "timepiece.power-profile", { profile: p }, { description: p === power.activeProfile ? "Current" : "" }))
             return profiles.concat([dialItem("brightness", "Brightness", "tt-sun", "screen-brightness"),
                                     settingsItem("Power settings…", "kcm_powerdevilprofilesconfig")])
         }

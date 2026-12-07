@@ -1616,19 +1616,19 @@ private Q_SLOTS:
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
         QTRY_COMPARE(labels(pie), (QStringList{QStringLiteral("Power save"), QStringLiteral("Balanced"), QStringLiteral("Performance")}));
         {
-            // LW-38: a glyph of its own each, and the current one lit.
+            // LW-38: a glyph of its own each, and the current one says so.
             QStringList icons;
-            QStringList lit;
+            QStringList current;
             for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
                 const QVariantMap sl = v.toMap();
                 icons << sl.value(QStringLiteral("icon")).toString();
-                if (sl.value(QStringLiteral("checked")).toBool()) {
-                    lit << sl.value(QStringLiteral("label")).toString();
+                if (sl.value(QStringLiteral("description")).toString() == QLatin1String("Current")) {
+                    current << sl.value(QStringLiteral("label")).toString();
                 }
             }
             icons.removeDuplicates();
             QCOMPARE(icons.size(), 3);
-            QCOMPARE(lit, QStringList{QStringLiteral("Balanced")});
+            QCOMPARE(current, QStringList{QStringLiteral("Balanced")});
         }
         p = slicePoint(pie, QStringLiteral("Performance"));
         QTest::mouseMove(w, p);
