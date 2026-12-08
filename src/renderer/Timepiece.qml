@@ -2321,7 +2321,16 @@ Item {
         objectName: "sliverSwipeArea"
         z: 2.2
         enabled: root.presence === "sliver" && !root.controller.revealed
-        x: root.fp.x; y: root.fp.y; width: root.fp.width; height: root.fp.height
+        // The strip, reaching inward far enough to follow a swipe: a
+        // handler lets go of a point that leaves its item. Only a press on
+        // the strip itself counts (fromStrip), and the surface takes input
+        // on the strip alone, so a press beside it still reaches the app.
+        readonly property real reach: 48 * root.drawScale
+        readonly property string edge: root.controller.edge
+        x: root.fp.x - (edge === "right" ? reach : 0)
+        y: root.fp.y - (edge === "bottom" ? reach : 0)
+        width: root.fp.width + (edge === "left" || edge === "right" ? reach : 0)
+        height: root.fp.height + (edge === "top" || edge === "bottom" ? reach : 0)
         // A point handler sees the whole stroke from the press on (a drag
         // handler took it only at the lift); inward past the drag distance
         // is a swipe.
@@ -2334,11 +2343,11 @@ Item {
                 const d = Qt.point(point.scenePosition.x - point.scenePressPosition.x, point.scenePosition.y - point.scenePressPosition.y)
                 return e === "bottom" ? -d.y : e === "top" ? d.y : e === "left" ? d.x : -d.x
             }
-            // Started on the sliver (the handler may stop counting itself
-            // active once the point leaves its thin strip, but keeps it).
+            // Started on the sliver's strip itself.
             function fromStrip() {
-                const p = sliverSwipeArea.mapFromItem(null, point.scenePressPosition.x, point.scenePressPosition.y)
-                return p.x >= 0 && p.x <= sliverSwipeArea.width && p.y >= -1 && p.y <= sliverSwipeArea.height + 1
+                const p = root.mapFromItem(null, point.scenePressPosition.x, point.scenePressPosition.y)
+                const f = root.fp
+                return p.x >= f.x - 1 && p.x <= f.x + f.width + 1 && p.y >= f.y - 1 && p.y <= f.y + f.height + 1
             }
             onPointChanged: if (fromStrip() && inward() > Qt.styleHints.startDragDistance) root.controller.setSliverRevealed(true)
         }
