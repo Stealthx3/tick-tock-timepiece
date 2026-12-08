@@ -432,6 +432,11 @@ Item {
     property string listHoldSlice: ""
     property bool listHoldFired: false
     property point listHoldAt
+    /// The engine has seen the hold's press (held). The hold is started on
+    /// the press before the input layer hands it to the engine, and the pie
+    /// changes in between (the input layer reports the device in use), so
+    /// only `held` dropping after it was seen ends the hold early.
+    property bool listHoldPressed: false
     Timer {
         id: listHold
         interval: root.holdMs
@@ -2446,6 +2451,7 @@ Item {
                 if (aimed === "wifi" && root.network) root.network.scan()
                 root.listHoldSlice = aimed
                 root.listHoldAt = Qt.point(mouse.x, mouse.y)
+                root.listHoldPressed = false
                 listHold.restart()
             }
             mouse.accepted = false
@@ -2459,7 +2465,9 @@ Item {
                 listHold.stop()
         }
         function onChanged() {
-            if (listHold.running && !pie.held) listHold.stop()
+            if (!listHold.running) return
+            if (pie.held) root.listHoldPressed = true
+            else if (root.listHoldPressed) listHold.stop() // let go before the hold
         }
     }
 
