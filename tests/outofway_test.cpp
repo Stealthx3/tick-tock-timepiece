@@ -147,14 +147,32 @@ private Q_SLOTS:
         OutOfWay o = make();
         o.setWindows({maximized("editor")});
         QCOMPARE(o.state().presence, Presence::Bead);
-        QCOMPARE(o.state().placement, Placement::BottomCenter);
+        // LW-77 (rule 4.18 amended): over a maximized window, the nearest
+        // bottom corner, off the app's controls (from the middle: right).
+        QCOMPARE(o.state().placement, Placement::BottomRight);
         QCOMPARE(o.state().reason, std::string("no room"));
-        // The bead is the clock's spot.
+        // The bead is the clock's spot there.
         QCOMPARE(o.state().footprint.width, 33.0); // rule 4.22: 75 %
-        QCOMPARE(o.state().footprint.center(), (Point{960, 1052}));
+        QCOMPARE(o.state().footprint.center(), (Point{1892, 1052}));
         o.setWindows({});
         QCOMPARE(o.state().presence, Presence::Placed);
         QCOMPARE(o.state().placement, Placement::BottomCenter);
+    }
+
+    // LW-77: a bead the person dragged stays where it was put; one from the
+    // left half goes to the bottom-left corner.
+    void beadGoesToABottomCornerUnlessMoved()
+    {
+        OutOfWay o = make();
+        o.setDefaultPlacement(Placement::LeftTop);
+        o.setWindows({maximized("editor")});
+        QCOMPARE(o.state().presence, Presence::Bead);
+        QCOMPARE(o.state().placement, Placement::BottomLeft);
+        o.moveBead({1919, 400});
+        QCOMPARE(edgeOf(o.state().placement), Edge::Right);
+        o.setWindows({maximized("editor"), window("other", {0, 0, 400, 300}, 2)});
+        QCOMPARE(o.state().presence, Presence::Bead);
+        QCOMPARE(edgeOf(o.state().placement), Edge::Right); // still where it was put
     }
 
     void beadFromADodgePlacementStaysThere()
