@@ -2208,7 +2208,7 @@ Item {
                                 && point.position.y >= root.fp.y && point.position.y < root.fp.y + root.fp.height
             onPointChanged: if (over) root.controller.noteActivity()
             onHoveredChanged: {
-                if (!hovered && root.presence === "sliver" && root.controller.revealed && !pie.open)
+                if (!hovered && root.presence === "sliver" && root.controller.revealed && !pie.open && !touchFold.running)
                     root.controller.setSliverRevealed(false)
             }
         }
@@ -2352,7 +2352,21 @@ Item {
                 const p = root.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
                 const e = root.controller.edge
                 const inward = e === "bottom" ? start.y - p.y : e === "top" ? p.y - start.y : e === "left" ? p.x - start.x : start.x - p.x
-                if (inward > Qt.styleHints.startDragDistance) root.controller.setSliverRevealed(true)
+                if (inward > Qt.styleHints.startDragDistance) {
+                    root.controller.setSliverRevealed(true)
+                    touchFold.restart()
+                }
+            }
+        }
+        // A touch has no hover to leave: revealed by a swipe, the sliver
+        // folds again after a while with no pie open (PLACEHOLDER 6 s, the
+        // opened bead's), not when the finger's lift ends a hover.
+        Timer {
+            id: touchFold
+            interval: 6000
+            onTriggered: {
+                if (pie.open) { restart(); return }
+                if (root.presence === "sliver" && root.controller.revealed) root.controller.setSliverRevealed(false)
             }
         }
     }
