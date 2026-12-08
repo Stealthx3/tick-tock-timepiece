@@ -2338,18 +2338,22 @@ Item {
             id: sliverSwipe
             target: null
             acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
-            function inward() {
-                const e = root.controller.edge
-                const d = Qt.point(point.scenePosition.x - point.scenePressPosition.x, point.scenePosition.y - point.scenePressPosition.y)
-                return e === "bottom" ? -d.y : e === "top" ? d.y : e === "left" ? d.x : -d.x
-            }
-            // Started on the sliver's strip itself.
-            function fromStrip() {
-                const p = root.mapFromItem(null, point.scenePressPosition.x, point.scenePressPosition.y)
+            /// Where the stroke began, in The Timepiece's coordinates, while
+            /// it began on the strip itself; null otherwise.
+            property var start: null
+            onActiveChanged: {
+                if (!active) { start = null; return }
+                const p = root.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
                 const f = root.fp
-                return p.x >= f.x - 1 && p.x <= f.x + f.width + 1 && p.y >= f.y - 1 && p.y <= f.y + f.height + 1
+                start = p.x >= f.x - 1 && p.x <= f.x + f.width + 1 && p.y >= f.y - 1 && p.y <= f.y + f.height + 1 ? p : null
             }
-            onPointChanged: if (fromStrip() && inward() > Qt.styleHints.startDragDistance) root.controller.setSliverRevealed(true)
+            onPointChanged: {
+                if (!start) return
+                const p = root.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
+                const e = root.controller.edge
+                const inward = e === "bottom" ? start.y - p.y : e === "top" ? p.y - start.y : e === "left" ? p.x - start.x : start.x - p.x
+                if (inward > Qt.styleHints.startDragDistance) root.controller.setSliverRevealed(true)
+            }
         }
     }
 
