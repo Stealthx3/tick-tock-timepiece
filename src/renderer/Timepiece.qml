@@ -2255,9 +2255,15 @@ Item {
         visible: pie.open
         controller: controls
     }
-    onPieOpenChanged: {
-        if (pieOpen) input.forceActiveFocus()
-        else if (buttonsDown.active) keepRegion = true
+    onPieOpenChanged: if (pieOpen) input.forceActiveFocus()
+    // Only a pie that the press itself closed (Back out of it, a choice)
+    // keeps the screen; one dismissed (a carry starting, another program's
+    // pie, the app menu replacing the ring, which sets it itself) does not.
+    Connections {
+        target: pie
+        function onClosed(reason) {
+            if (reason !== PieController.Dismissed && buttonsDown.active && root.dragging === "") root.keepRegion = true
+        }
     }
     onActiveFocusChanged: if (activeFocus && pieOpen) input.forceActiveFocus()
 
@@ -2286,6 +2292,7 @@ Item {
                 // The ring closes first: a menu that arrives over an open pie
                 // is not opened (the person moved on). keepRegion holds the
                 // screen until this button is let go.
+                root.keepRegion = true // the right button is down: its release stays here
                 pie.dismiss()
                 root.openFan("app:" + app, false, r.width > 0 ? r : root.statusBandRect)
                 return
