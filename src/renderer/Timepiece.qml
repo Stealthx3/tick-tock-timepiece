@@ -1377,6 +1377,20 @@ Item {
         }
         return dragging !== ""
     }
+    /// The release of a press on a band or a status icon that opened a fan
+    /// held (LW-12). Moved past the drag distance, it is a stroke and chooses
+    /// where it ends. Otherwise it was a click: the fan stays open and
+    /// nothing is chosen, even when a slice lies under the press point (in a
+    /// corner the fan's apex is away from it). The engine takes a release
+    /// with no position as the press's end with nothing chosen.
+    function releaseToPie(p) {
+        const stroke = Math.hypot(p.x - pressAt.x, p.y - pressAt.y) > Qt.styleHints.startDragDistance
+        if (stroke) controls.pointerReleased(p.x, p.y)
+        // The engine's own way to end a press without choosing
+        // (tick-tock-pie-engine#77); before it, a release with no position.
+        else if (typeof pie.pointerCancelled === "function") pie.pointerCancelled()
+        else controls.pointerReleased(NaN, NaN)
+    }
     function startMove(fromPress) {
         if (!pressing || dragging !== "") return
         fanOnClick = null
@@ -1819,7 +1833,7 @@ Item {
                     onReleased: (mouse) => {
                         const p = mapToItem(root, mouse.x, mouse.y)
                         if (mouse.button === Qt.LeftButton && root.pressReleased(p)) return
-                        if (pie.open && mouse.button === Qt.LeftButton) controls.pointerReleased(p.x, p.y)
+                        if (pie.open && mouse.button === Qt.LeftButton) root.releaseToPie(p)
                     }
                     onCanceled: root.pressReleased(root.dragAt)
                 }
@@ -1929,7 +1943,7 @@ Item {
                                 onReleased: (mouse) => {
                                     const p = mapToItem(root, mouse.x, mouse.y)
                                     if (root.pressReleased(p)) return
-                                    if (pie.open) controls.pointerReleased(p.x, p.y)
+                                    if (pie.open) root.releaseToPie(p)
                                 }
                                 onCanceled: root.pressReleased(root.dragAt)
                             }
