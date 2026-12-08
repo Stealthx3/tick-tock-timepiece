@@ -349,6 +349,27 @@ private Q_SLOTS:
         QCOMPARE(o.state().presence, Presence::Placed);
     }
 
+    // TP-21 (maintainer decision): behind only while the fullscreen window
+    // is on top of every other window on the screen.
+    void behindOnlyWhileFullscreenIsOnTop()
+    {
+        OutOfWay o = make();
+        WindowInfo video = window("video", screen, 1);
+        video.fullscreen = true;
+        o.setWindows({video});
+        QCOMPARE(o.state().presence, Presence::Behind);
+        // Alt-Tab to a browser: it is on top, so The Timepiece comes back,
+        // out of the browser's way (the video still covers the screen).
+        WindowInfo browser = window("browser", {200, 100, 900, 600}, 2);
+        o.setWindows({video, browser});
+        QVERIFY(o.state().presence != Presence::Behind);
+        // Back to the video: behind again.
+        browser.stacking = 1;
+        video.stacking = 2;
+        o.setWindows({video, browser});
+        QCOMPARE(o.state().presence, Presence::Behind);
+    }
+
     void fullscreenOnAnotherScreenDoesNotHide()
     {
         OutOfWay o = make();
