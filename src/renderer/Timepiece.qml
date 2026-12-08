@@ -703,11 +703,18 @@ Item {
     /// whole screen stays The Timepiece's until it is let go, so the release
     /// does not reach the app or the Table below (LW-13).
     property bool keepRegion: false
-    PointHandler {
-        id: buttonsDown
-        target: null
-        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-        onActiveChanged: if (!active) root.keepRegion = false
+    // On an item of its own over everything: a handler is offered a press
+    // only before an item takes it, and the pie's input layer takes it.
+    // Passive, so every press goes on as before; it still sees the release.
+    Item {
+        anchors.fill: parent
+        z: 3
+        PointHandler {
+            id: buttonsDown
+            target: null
+            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            onActiveChanged: if (!active) root.keepRegion = false
+        }
     }
 
     signal activated(string pieName, var path, string actionType, var args)
