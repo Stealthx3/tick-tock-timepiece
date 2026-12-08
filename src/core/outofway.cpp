@@ -4,6 +4,7 @@
 #include "outofway.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace ticktock::timepiece
 {
@@ -258,7 +259,17 @@ void OutOfWay::evaluate()
     // Behind (rule 4.20): a fullscreen app, or a borderless fullscreen one (a
     // window that is not maximized yet covers the whole screen), has that
     // mode respected; nothing of The Timepiece shows, not even the clock.
+    // Only while it is on top of every other window on this screen
+    // (maintainer decision, TP-21): Alt-Tab to a browser over a fullscreen
+    // video brings The Timepiece back, out of the browser's way.
+    int topStacking = std::numeric_limits<int>::min();
     for (const WindowInfo *w : visible) {
+        topStacking = std::max(topStacking, w->stacking);
+    }
+    for (const WindowInfo *w : visible) {
+        if (w->stacking < topStacking) {
+            continue;
+        }
         if (w->fullscreen) {
             place(Presence::Behind, m_current, "fullscreen");
             return;
