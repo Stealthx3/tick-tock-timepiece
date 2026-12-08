@@ -30,6 +30,7 @@
 #              zooms: the band tip's chamfers are anti-aliased, its straight
 #              edges and nose whole pixels, its ticks evenly spaced
 #              (timepiece-test-edges, TICKTOCK_TEST_EDGES)
+#   textaa     the recall badge's count has no subpixel colour fringes (TP-13)
 # Windows are moved, maximized and made fullscreen through KWin scripting, and
 # the pointer is driven through KWin's fake-input protocol. The Timepiece's
 # state is read from its D-Bus object (org.ticktock.Timepiece).

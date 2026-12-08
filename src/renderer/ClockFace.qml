@@ -91,6 +91,7 @@ Item {
         }
     }
     Text {
+        renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
         visible: faceRoot.face === "detailed"
         text: faceRoot.now.getDate()
         font.pixelSize: Math.max(5, faceRoot.size * 0.11)
@@ -126,6 +127,7 @@ Item {
 
     // Digital: the time, and the minutes as an amber arc round the rim.
     Text {
+        renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
         visible: faceRoot.face === "digital" && !faceRoot.aiming
         anchors.centerIn: parent
         text: faceRoot.timeText
@@ -133,6 +135,7 @@ Item {
         color: themePalette.text
     }
     Text {
+        renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
         visible: faceRoot.face === "digital" && !faceRoot.aiming && faceRoot.size >= 40
         anchors.horizontalCenter: parent.horizontalCenter
         y: faceRoot.height * 0.64
@@ -175,6 +178,7 @@ Item {
         anchors.verticalCenterOffset: -faceRoot.height * 0.06
         spacing: 6
         Text {
+            renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
             text: faceRoot.timeText
             font.pixelSize: faceRoot.height * 0.34
             color: themePalette.text
@@ -183,6 +187,7 @@ Item {
         Column {
             anchors.verticalCenter: parent.verticalCenter
             Text {
+                renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: Qt.formatDate(faceRoot.now, "ddd").toUpperCase()
                 font.pixelSize: faceRoot.height * 0.2
@@ -190,6 +195,7 @@ Item {
                 color: faceRoot.amber
             }
             Text {
+                renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: faceRoot.now.getDate()
                 font.pixelSize: faceRoot.height * 0.22
