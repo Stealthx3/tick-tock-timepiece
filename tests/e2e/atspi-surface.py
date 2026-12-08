@@ -6,6 +6,9 @@
 # checks roles, names and values. Prints "ok ..." or "FAIL ..." and exits 1 on
 # a failure.
 #   atspi-surface.py --app NAME --expect ROLE:NAME[:DESCRIPTION-REGEX] ...
+#                    [--press ROLE:NAME]
+# --press runs the named object's press action, as a screen reader does
+# (TP-15), after the checks; it fails when the object has none.
 # Role names are AT-SPI's ("button", "panel"...). NAME is exact.
 import argparse
 import re
@@ -20,6 +23,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--app", required=True)
 parser.add_argument("--expect", action="append", default=[])
 parser.add_argument("--wait", type=float, default=10)
+parser.add_argument("--press", action="append", default=[])
 args = parser.parse_args()
 
 
@@ -38,18 +42,39 @@ def nodes(node, depth=0):
             yield from nodes(child, depth + 1)
 
 
-def tree():
+def objects():
     desktop = Atspi.get_desktop(0)
-    out = []
     for i in range(desktop.get_child_count()):
         app = desktop.get_child_at_index(i)
         if app is not None and args.app.lower() in (app.get_name() or "").lower():
-            for n in nodes(app):
-                try:
-                    out.append((n.get_role_name(), n.get_name() or "", n.get_description() or ""))
-                except GLib.Error:
-                    pass
+            yield from nodes(app)
+
+
+def tree():
+    out = []
+    for n in objects():
+        try:
+            out.append((n.get_role_name(), n.get_name() or "", n.get_description() or ""))
+        except GLib.Error:
+            pass
     return out
+
+
+def press(role, name):
+    for n in objects():
+        try:
+            if n.get_role_name() != role or (n.get_name() or "") != name:
+                continue
+            action = n.get_action_iface()
+            if action is None:
+                return False
+            for i in range(action.get_n_actions()):
+                if action.get_action_name(i) in ("press", "Press", "click"):
+                    return action.do_action(i)
+            return False
+        except GLib.Error:
+            continue
+    return False
 
 
 failures = 0
@@ -69,5 +94,10 @@ for e in args.expect:
     hit = [(r, n, d) for r, n, d in found if r == parts[0] and n == parts[1]]
     ok = bool(hit) and (len(parts) < 3 or any(re.search(parts[2], d) for r, n, d in hit))
     print(("ok   " if ok else "FAIL ") + e)
+    failures += not ok
+for e in args.press:
+    role, name = e.split(":", 1)
+    ok = press(role, name)
+    print(("ok   " if ok else "FAIL ") + "press " + e)
     failures += not ok
 sys.exit(1 if failures else 0)

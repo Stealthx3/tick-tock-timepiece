@@ -584,10 +584,14 @@ a11y)
         --expect 'button:Notifications:waiting' \
         --expect 'button:Window overview' \
         --expect 'button:Volume:.' \
-        --expect 'panel:Status' >"$h/atspi.out" 2>&1
+        --expect 'panel:Status' \
+        --press 'button:Clock, opens the home pie' >"$h/atspi.out" 2>&1
     st=$?
     sed 's/^/info /' "$h/atspi.out" >>"$r"
     check atspi-surface 0 "$st"
+    # TP-15: the screen reader's press opened the home pie, as a click does.
+    waitprop PieOpen "boolean true" 20 || true
+    check press-opens-home home "$(prop OpenPie)"
     ;;
 trayband)
     # TP-02: a left click on the padding of a band that holds only tray apps

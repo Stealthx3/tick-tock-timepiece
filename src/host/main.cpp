@@ -961,7 +961,10 @@ public Q_SLOTS:
         QMetaObject::invokeMethod(m_root, "setFanZoom", Q_ARG(QVariant, kind), Q_ARG(QVariant, zoom));
     }
     /// Opens one of The Timepiece's fans, "home", "status" or "tray", as a
-    /// click would (tests and the Dell check, where no input can be faked).
+    /// click would, with the keyboard (the key surface takes it while a pie
+    /// is open). tick-tock-input's shortcut for the status pie calls
+    /// OpenFan("status") (TP-15, maintainer decision); tests and the Dell
+    /// check use it too.
     bool OpenFan(const QString &kind)
     {
         QVariant ok;

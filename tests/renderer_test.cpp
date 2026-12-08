@@ -2189,6 +2189,34 @@ private Q_SLOTS:
         QTRY_VERIFY(!pie->property("open").toBool());
     }
 
+    // TP-15 (maintainer decision): a screen reader's press on the clock, a
+    // core button or a band icon does what a click does.
+    void pressActionsAsClicks()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const auto press = [&](const QString &name) {
+            QQuickItem *item = findItem(w->contentItem(), name);
+            QVERIFY2(item, qPrintable(name));
+            QAccessibleInterface *a = QAccessible::queryAccessibleInterface(item);
+            QVERIFY2(a && a->actionInterface(), qPrintable(name));
+            QVERIFY2(a->actionInterface()->actionNames().contains(QAccessibleActionInterface::pressAction()), qPrintable(name));
+            a->actionInterface()->doAction(QAccessibleActionInterface::pressAction());
+        };
+        press(QStringLiteral("clock"));
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        QSignalSpy recall(m_view, SIGNAL(recallClicked()));
+        press(QStringLiteral("core-recall"));
+        QCOMPARE(recall.size(), 1);
+        press(QStringLiteral("icon-volume"));
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("ind:volume"));
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+    }
+
     // Rule 1.15 on The Timepiece: zoom changes only size. At zoom 2 the
     // clock, the bands, the core pill and the core buttons are twice as big,
     // in the same order and still centered; zoom stays within 0.5 to 3.
