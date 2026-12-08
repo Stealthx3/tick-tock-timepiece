@@ -111,3 +111,7 @@ install(TARGETS tick-tock-timepiece ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 # be the installed binary's full path; a bare name never matches.
 configure_file(org.ticktock.Timepiece.desktop.in ${CMAKE_CURRENT_BINARY_DIR}/org.ticktock.Timepiece.desktop @ONLY)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/org.ticktock.Timepiece.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+
+# Meta+Alt+T opens the status pie (TP-15): a KWin script, as tick-tock-home's
+# Meta, not a compiled KWin plugin.
+install(DIRECTORY kwinscript/ DESTINATION ${KDE_INSTALL_DATADIR}/kwin/scripts/tick-tock-timepiece)

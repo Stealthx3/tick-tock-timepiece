@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [ { "Name": "Tick-Tock contributors" } ],
+        "Description": "Meta+Alt+T opens the Tick-Tock status pie at The Timepiece",
+        "EnabledByDefault": true,
+        "Id": "tick-tock-timepiece",
+        "License": "GPL-2.0-or-later",
+        "Name": "Tick-Tock Timepiece",
+        "Version": "0.1"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

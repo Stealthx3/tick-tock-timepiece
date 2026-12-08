@@ -1003,6 +1003,18 @@ textaa)
             || echo "check badge-z$z-measured FAIL timepiece-test-edges exited $?" >>"$r"
     done
     ;;
+statuskey)
+    # TP-15: Meta+Alt+T, through the KWin script this project installs,
+    # opens the status pie; with a pie open it opens nothing over it.
+    start_app
+    kwin_js "$(cat "$TT_E2E/../../src/host/kwinscript/contents/code/main.js")"
+    sleep 0.5
+    # evdev: Meta 125, Alt 56, T 20.
+    "$TT_FAKE" move 640 300 sleep 200 keydown 125 keydown 56 key 20 keyup 56 keyup 125 sleep 800
+    check meta-alt-t-opens-status status "$(prop OpenPie)"
+    "$TT_FAKE" key 1 sleep 500
+    check esc-closes "boolean false" "$(prop PieOpen)"
+    ;;
 *)
     echo "check case FAIL unknown case $TT_CASE" >>"$r"
     ;;

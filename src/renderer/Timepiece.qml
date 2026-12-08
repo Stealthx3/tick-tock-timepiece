@@ -2265,6 +2265,10 @@ Item {
                 // Esc puts a carried Timepiece back (TP-02).
                 Keys.onEscapePressed: (event) => { event.accepted = root.cancelCarry() }
                 onTimepieceZoomRequested: (delta) => { if (root.clockKeyboardIdleMs > 0) clockKeyboardIdle.restart(); root.zoomBy(delta) }
+                // Meta+Alt+T while the clock holds the keyboard (matrix format
+                // 12, summon-status; TP-15): the status pie, as the KWin
+                // script's shortcut opens it elsewhere.
+                onSummonRequested: (kind, x, y, held, mode) => { if (kind === "status") root.openFan("status", false) }
             }
             MouseArea {
                 id: clockArea
