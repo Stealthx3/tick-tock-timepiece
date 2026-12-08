@@ -2322,17 +2322,25 @@ Item {
         z: 2.2
         enabled: root.presence === "sliver" && !root.controller.revealed
         x: root.fp.x; y: root.fp.y; width: root.fp.width; height: root.fp.height
-        DragHandler {
+        // A point handler sees the whole stroke from the press on (a drag
+        // handler took it only at the lift); inward past the drag distance
+        // is a swipe.
+        PointHandler {
             id: sliverSwipe
             target: null
             acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
-            // Past its drag threshold it is active: a swipe, if it went inward.
             function inward() {
-                const e = root.controller.edge, t = activeTranslation
-                return e === "bottom" ? -t.y : e === "top" ? t.y : e === "left" ? t.x : -t.x
+                const e = root.controller.edge
+                const d = Qt.point(point.scenePosition.x - point.scenePressPosition.x, point.scenePosition.y - point.scenePressPosition.y)
+                return e === "bottom" ? -d.y : e === "top" ? d.y : e === "left" ? d.x : -d.x
             }
-            onActiveChanged: if (active && inward() > 0) root.controller.setSliverRevealed(true)
-            onActiveTranslationChanged: if (active && inward() > Qt.styleHints.startDragDistance) root.controller.setSliverRevealed(true)
+            // Started on the sliver (the handler may stop counting itself
+            // active once the point leaves its thin strip, but keeps it).
+            function fromStrip() {
+                const p = sliverSwipeArea.mapFromItem(null, point.scenePressPosition.x, point.scenePressPosition.y)
+                return p.x >= 0 && p.x <= sliverSwipeArea.width && p.y >= -1 && p.y <= sliverSwipeArea.height + 1
+            }
+            onPointChanged: if (fromStrip() && inward() > Qt.styleHints.startDragDistance) root.controller.setSliverRevealed(true)
         }
     }
 
