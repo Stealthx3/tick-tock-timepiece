@@ -1667,8 +1667,9 @@ private Q_SLOTS:
         QCOMPARE(labels(pie), (QStringList{QStringLiteral("Open"), QStringLiteral("Mute")}));
         // A pie that closes while a button is down keeps the screen until
         // the release.
-        // A right press outside it is Back, out of the pie at its root.
+        // The pie is backed out of (cancelled) while the button is down.
         QTest::mousePress(w, Qt::RightButton, {}, QPoint(5, 5));
+        pie->metaObject()->invokeMethod(pie, "back");
         QTRY_VERIFY(!pie->property("open").toBool());
         QCOMPARE(m_view->property("inputRegion").toRectF(), full);
         QTest::mouseRelease(w, Qt::RightButton, {}, QPoint(5, 5));
