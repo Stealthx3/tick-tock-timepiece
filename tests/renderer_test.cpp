@@ -860,8 +860,11 @@ private Q_SLOTS:
         const double recallAway = mid(clock).x() - mid(recall).x();
         QVERIFY(bandAway > 0 && recallAway > 0);
         m_view->setProperty("motionScale", 3.0);
+        // A window over every placement that is not maximized: the bead folds
+        // where The Timepiece is (over a maximized one it would go to a
+        // bottom corner, LW-77, and rebuild its bands on the way).
         QMetaObject::invokeMethod(m_controller, "setWindows",
-                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
+                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 799})}));
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
         // Half way: every part is part way into the clock, together.
         QTRY_VERIFY(m_view->property("morphing").toBool() && m_view->property("poseT").toDouble() > 0.3);
@@ -1038,8 +1041,10 @@ private Q_SLOTS:
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
+        // Not maximized, so the bead stays at bottom center (LW-77) with
+        // room on its right to be flicked into.
         QMetaObject::invokeMethod(m_controller, "setWindows",
-                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
+                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 799})}));
         const QPoint c = m_view->property("clockRect").toRectF().center().toPoint();
         QTest::mousePress(w, Qt::LeftButton, {}, c);
         QPoint p = c;
