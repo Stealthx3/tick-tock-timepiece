@@ -571,6 +571,34 @@ Item {
         })
         return hit && shown ? hit.id : ""
     }
+    // What a click on the clock, a core button or a band icon does, for a
+    // screen reader's press action (maintainer decision, TP-15).
+    function pressClock() {
+        controller.noteActivity()
+        if (presence === "bead") controller.openBead()
+        else openFan("home", false)
+    }
+    function pressCore(which) {
+        controller.noteActivity()
+        if (which === "overview") {
+            if (!overviewAvailable || !windows.showOverview("timepiece")) overviewUnavailable()
+        } else {
+            recallClicked()
+        }
+    }
+    function pressIcon(icon) {
+        controller.noteActivity()
+        if (icon.kind === "status") {
+            openIndicator(icon.id, false)
+        } else if (icon.itemIsMenu) {
+            openFan("app:" + icon.id, false, iconRect(icon.id))
+        } else if (tray) {
+            const r = iconRect(icon.id)
+            const g = mapToGlobal(r.x + r.width / 2, r.y + r.height / 2) // as a click gives it
+            tray.activate(icon.id, Math.round(g.x), Math.round(g.y))
+            trayActivated(icon.id)
+        }
+    }
     function openIndicator(id, held, from) {
         // The networks fill in when the scan is done.
         if (id === "network" && network && network.wifiEnabled) network.scan()
@@ -1924,6 +1952,8 @@ Item {
                             Accessible.name: modelData.label
                             Accessible.description: modelData.kind === "status" ? root.indicatorState(modelData.id)
                                                     : modelData.attention ? "Needs attention" : ""
+                            // A screen reader's press does what a click does (TP-15).
+                            Accessible.onPressAction: root.pressIcon(modelData)
                             rotation: -root.turnAngle // upright while the pills turn
                             width: root.iconSize; height: root.iconSize
                             // In use (the microphone, rule 4.12): an amber disc
@@ -2065,6 +2095,7 @@ Item {
                 Accessible.name: isRecall ? "Notifications" : "Window overview"
                 Accessible.description: isRecall ? (root.recallCount > 0 ? root.recallCount + " waiting" : "None waiting")
                                                  : (root.overviewAvailable ? "" : "Not available")
+                Accessible.onPressAction: root.pressCore(modelData) // as a click (TP-15)
                 rotation: -root.turnAngle
                 z: 0.4 // on the core pill
                 x: r.x + r.width / 2 - width / 2; y: r.y + r.height / 2 - height / 2
@@ -2152,6 +2183,7 @@ Item {
             Accessible.role: Accessible.Button
             Accessible.name: root.presence === "bead" || root.presence === "open-bead" ? "The Timepiece, folded" : "Clock, opens the home pie"
             Accessible.description: Qt.formatTime(root.now, "HH:mm")
+            Accessible.onPressAction: root.pressClock() // as a click (TP-15)
             z: 0.5 // bulging past the pills (rule 4.6)
             readonly property bool aiming: root.openPie === "home" && pie.aimedIndex >= 0
             readonly property real aimAngle: {
@@ -2261,6 +2293,10 @@ Item {
                 // Esc puts a carried Timepiece back (TP-02).
                 Keys.onEscapePressed: (event) => { event.accepted = root.cancelCarry() }
                 onTimepieceZoomRequested: (delta) => { if (root.clockKeyboardIdleMs > 0) clockKeyboardIdle.restart(); root.zoomBy(delta) }
+                // Meta+Alt+T while the clock holds the keyboard (matrix format
+                // 12, summon-status; TP-15): the status pie, as the KWin
+                // script's shortcut opens it elsewhere.
+                onSummonRequested: (kind, x, y, held, mode) => { if (kind === "status") root.openFan("status", false) }
             }
             MouseArea {
                 id: clockArea
