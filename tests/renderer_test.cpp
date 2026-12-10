@@ -14,6 +14,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQuickTest/quicktest.h>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryFile>
 #ifdef TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
@@ -465,12 +466,53 @@ private Q_SLOTS:
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
         const QRectF bead = m_view->property("inputRegion").toRectF();
         QCOMPARE(bead.width(), 36.0); // rule 4.22: 75 %
+        // LW-45: a right-click on the bead opens the Timepiece pie, as on the clock.
+        QTest::mouseClick(w, Qt::RightButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("tray"));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
         m_controller->setProperty("rebeadDelay", 200);
         QMetaObject::invokeMethod(m_controller, "setWindows",
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
         QTest::mouseClick(w, Qt::LeftButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("open-bead"));
         QTRY_COMPARE_WITH_TIMEOUT(m_controller->property("presence").toString(), QStringLiteral("bead"), 2000);
+    }
+
+    // TP-19 (rule 4.19): the sliver marks a tray app asking for attention
+    // in amber, and a swipe in from the edge with a finger brings it back.
+    void sliverAttentionAndSwipe()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QVariantMap media = window(QStringLiteral("player"), {0, 0, 1280, 800}, true);
+        media.insert(QStringLiteral("playingMedia"), true);
+        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{media}));
+        // Whatever happens below, the next test starts with no windows.
+        const auto clear = qScopeGuard([&] {
+            QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
+        });
+        QTRY_COMPARE(m_controller->property("presence").toString(), QStringLiteral("sliver"));
+        QVERIFY(!m_controller->property("revealed").toBool());
+        QQuickItem *sliver = findItem(w->contentItem(), QStringLiteral("sliver"));
+        QVERIFY(sliver && sliver->isVisible());
+        QQuickItem *mark = findItem(sliver, QStringLiteral("sliverAttention"));
+        QVERIFY(mark && mark->isVisible()); // the fixture's tray app needs attention
+        const QRectF line = sliver->mapRectToScene(QRectF(0, 0, sliver->width(), sliver->height()));
+        static QPointingDevice *touch = QTest::createTouchDevice();
+        const QPoint from = line.center().toPoint();
+        QQuickItem *swipe = sliver; // the DragHandler's parent
+        QVERIFY(swipe);
+        QTest::touchEvent(w, touch).press(0, from);
+        QTest::qWait(20);
+        for (int i = 1; i <= 8; ++i) {
+            QTest::touchEvent(w, touch).move(0, from - QPoint(0, 6 * i)); // in from the bottom edge
+            QTest::qWait(10);
+        }
+        QTest::touchEvent(w, touch).release(0, from - QPoint(0, 48));
+        QTRY_VERIFY(m_controller->property("revealed").toBool());
     }
 
     // Rule 4.2 with tick-tock-home: when it offers the anchored summon, the

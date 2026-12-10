@@ -2244,8 +2244,11 @@ Item {
                     root.controller.noteActivity()
                     const at = mapToItem(root, mouse.x, mouse.y)
                     if (root.presence === "bead") {
-                        // Click opens it, click, hold and drag moves it (rule 4.18).
+                        // Click opens it, click, hold and drag moves it (rule 4.18);
+                        // a right-click opens the Timepiece pie, as on the clock
+                        // (rule 4.15; LW-45).
                         if (mouse.button === Qt.LeftButton) root.pressOn("bead", at)
+                        else root.openFan("tray", false)
                         return
                     }
                     if (mouse.button === Qt.LeftButton) {
@@ -2290,6 +2293,25 @@ Item {
                 width: root.vertical ? parent.width : root.clockSize
                 height: root.vertical ? root.clockSize : parent.height
             }
+            // Amber where a tray app asks for attention too (rule 4.19:
+            // "amber marking the clock and anything asking for attention"),
+            // at the spot its icon has when shown (TP-19).
+            Repeater {
+                model: sliver.on ? root.trayItems.filter(t => t.status === "NeedsAttention") : []
+                delegate: Rectangle {
+                    required property var modelData
+                    readonly property rect icon: root.usualIconRect(modelData.id)
+                    readonly property real at: root.vertical ? icon.y - root.fp.y : icon.x - root.fp.x
+                    objectName: "sliverAttention"
+                    antialiasing: true
+                    visible: icon.width > 0
+                    color: root.attentionAmber
+                    x: root.vertical ? 0 : at
+                    y: root.vertical ? at : 0
+                    width: root.vertical ? sliver.width : icon.width
+                    height: root.vertical ? icon.height : sliver.height
+                }
+            }
             // A push into the edge brings it back (plate p. 96).
             HoverHandler { onHoveredChanged: if (hovered) root.controller.setSliverRevealed(true) }
         }
@@ -2304,7 +2326,7 @@ Item {
                                 && point.position.y >= root.fp.y && point.position.y < root.fp.y + root.fp.height
             onPointChanged: if (over) root.controller.noteActivity()
             onHoveredChanged: {
-                if (!hovered && root.presence === "sliver" && root.controller.revealed && !pie.open)
+                if (!hovered && root.presence === "sliver" && root.controller.revealed && !pie.open && !touchFold.running)
                     root.controller.setSliverRevealed(false)
             }
         }
@@ -2408,6 +2430,64 @@ Item {
     }
     onPieOpenChanged: if (pieOpen) input.forceActiveFocus()
     onActiveFocusChanged: if (activeFocus && pieOpen) input.forceActiveFocus()
+
+    // The sliver comes back on a swipe in from the edge, with a finger or a
+    // pen (rule 4.19), as a push into the edge does with the pointer (TP-19).
+    // An item of its own over everything, so the touch reaches it first.
+    Item {
+        id: sliverSwipeArea
+        objectName: "sliverSwipeArea"
+        z: 2.2
+        enabled: root.presence === "sliver" && !root.controller.revealed
+        // The strip, reaching inward far enough to follow a swipe: a
+        // handler lets go of a point that leaves its item. Only a press on
+        // the strip itself counts (fromStrip), and the surface takes input
+        // on the strip alone, so a press beside it still reaches the app.
+        readonly property real reach: 48 * root.drawScale
+        readonly property string edge: root.controller.edge
+        x: root.fp.x - (edge === "right" ? reach : 0)
+        y: root.fp.y - (edge === "bottom" ? reach : 0)
+        width: root.fp.width + (edge === "left" || edge === "right" ? reach : 0)
+        height: root.fp.height + (edge === "top" || edge === "bottom" ? reach : 0)
+        // A point handler sees the whole stroke from the press on (a drag
+        // handler took it only at the lift); inward past the drag distance
+        // is a swipe.
+        PointHandler {
+            id: sliverSwipe
+            target: null
+            acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
+            /// Where the stroke began, in The Timepiece's coordinates, while
+            /// it began on the strip itself; null otherwise.
+            property var start: null
+            onActiveChanged: {
+                if (!active) { start = null; return }
+                const p = root.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
+                const f = root.fp
+                start = p.x >= f.x - 1 && p.x <= f.x + f.width + 1 && p.y >= f.y - 1 && p.y <= f.y + f.height + 1 ? p : null
+            }
+            onPointChanged: {
+                if (!start) return
+                const p = root.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
+                const e = root.controller.edge
+                const inward = e === "bottom" ? start.y - p.y : e === "top" ? p.y - start.y : e === "left" ? p.x - start.x : start.x - p.x
+                if (inward > Qt.styleHints.startDragDistance) {
+                    root.controller.setSliverRevealed(true)
+                    touchFold.restart()
+                }
+            }
+        }
+        // A touch has no hover to leave: revealed by a swipe, the sliver
+        // folds again after a while with no pie open (PLACEHOLDER 6 s, the
+        // opened bead's), not when the finger's lift ends a hover.
+        Timer {
+            id: touchFold
+            interval: 6000
+            onTriggered: {
+                if (pie.open) { restart(); return }
+                if (root.presence === "sliver" && root.controller.revealed) root.controller.setSliverRevealed(false)
+            }
+        }
+    }
 
     // The Timepiece's own rules over the input layer; every other press falls
     // through to it (accepted false), and so do hover, keys and the wheel.
