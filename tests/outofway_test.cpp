@@ -213,7 +213,7 @@ private Q_SLOTS:
         QCOMPARE(o.state().presence, Presence::Placed);
         QCOMPARE(o.state().placement, Placement::BottomCenter);
         o.setWindows({maximized("editor")});
-        QCOMPARE(o.state().footprint.center(), (Point{960, 1052}));
+        QCOMPARE(o.state().footprint.center(), (Point{1892, 1052})); // a fresh bead: the bottom corner (LW-77)
         // Only the bead moves this way.
         o.setWindows({});
         o.moveBead({30, 400});
