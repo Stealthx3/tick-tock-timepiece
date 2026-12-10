@@ -1,55 +1,36 @@
 # Status
 
-## Audit fix pass (2026-12-07)
+## Audit fix pass (2026-12-07 to 2026-12-10): done
 
-The audit of 2026-12-06 (`Planning phase/Audit-2026-12-06/timepiece.md`, and the live walk's LW items), fixed one PR per coherent change:
-- **Merged:** #103 (TP-01: band tips; e2e `bandedges`).
-- **Open PRs:**
+Every finding of the audit of 2026-12-06 (`Planning phase/Audit-2026-12-06/timepiece.md`) and every live-walk item routed here is fixed and merged, #103 to #130. Each PR carries its finding IDs and its test.
 
-  | PR | Findings |
-  |---|---|
-  | #104 | the e2e session's background kill under dash |
-  | #105 | TP-02 |
-  | #106 | TP-03, LW-36 |
-  | #107 | LW-11 |
-  | #108 | LW-12 |
-  | #109 | LW-13 |
-  | #110 | TP-04, TP-05 |
-  | #111 | TP-12, TP-13, TP-14, TP-26 |
-  | #112 | TP-06, TP-07, TP-22 |
-  | #113 | TP-17, TP-18, TP-25 |
-  | #114 | TP-09, TP-10 |
-  | #115 | TP-08, TP-10, TP-11, TP-23 |
-  | #116 | LW-15, LW-38 |
-  | #117 | LW-16 |
-  | #118 | LW-45, TP-19 |
-  | #119 | LW-37, TP-16 |
-  | #120 | TP-24 |
-  | #121 | LW-14 |
-  | #122 | LW-70 |
-  | #123 | SH-C2 |
-- **CI runs only the core and host tests.** The renderer test and the nested e2e cases (`bandedges`, `trayband`, `reclick`, the SIGTERM check in `dodge`) run in the nested KWin on the Dell or in the lab.
-- **Next:** LW-47, a click on the status band lost right after a pie closes. The e2e case `reclick` reproduces the walk's steps; the fix follows once it has run nested.
+The maintainer's decisions applied:
+- **TP-21 (#128):** behind only while the fullscreen window is on top.
+- **LW-77 (#129):** a bead not dragged by the person goes to the nearest bottom corner over a maximized or fullscreen window.
+- **TP-15 (#130):** screen readers press like a click, and Meta+Alt+T opens the status pie, through a KWin script and tick-tock-input's matrix format 12.
+- **TP-01 and TP-20:** the taper, the rim and the Notifications ring stay as built.
 
-Open points (design questions for the maintainer, not settled in code):
-- **TP-15:** `Accessible.onPressAction`, and a keyboard path to the status pie.
-- **TP-20:** rule 4.15's Notifications ring.
-- **TP-21:** "Behind" for a fullscreen window that is not on top.
-- **TP-01:** the band rim's alpha and the chamfer angle.
-- **LW-35:** keep the clock at the placement point and let the bands grow, or keep centring the whole footprint as now.
-- **LW-11:** the clock's own fans stay quarter fans in a corner (rule 4.2), only the bands' fans open as half fans; whether the clock's should change too.
+**Tests and CI:** CI runs only the core and host tests. The renderer test and the nested e2e cases run on the Dell or in the lab, with `ctest --no-tests=error`. On the Dell: the renderer test and 22 e2e cases. New cases:
+- `bandedges`, `trayband`, `textaa` and `statuskey`;
+- `crash`, now checking that no core dump is left.
+
+Open points:
+- **LW-35:** keep the clock fixed and let the bands grow, or keep centring the footprint as now. A design question.
+- **LW-47:** a click lost right after a pie closes does not reproduce in the nested session (e2e `reclick`, all variants on a scratch branch). It needs the live Dell to show it again.
+- **LW-38:** the current power profile reads "Current"; lighting it needs a checked slice that is not a flip, which tick-tock-pie-engine refuses today.
 
 Interface needs:
 - **tick-tock-themes:**
-  - the glyphs `tt-balanced` and `tt-performance` (LW-38 uses `tt-battery` and `tt-power` as stand-ins);
-  - a token for the clock hand's deeper amber (`#f2a516`, still hard-coded; TP-24);
-  - the label layout that shrinks a slice's label beside a description (LW-69);
-  - the Plasma-source icon mapping (LW-45).
+  - the glyphs `tt-balanced` and `tt-performance`;
+  - a token for the clock hand's amber (`#f2a516`);
+  - the label layout beside a description (LW-69);
+  - the Plasma icon mapping (LW-45).
 - **tick-tock-pie-engine:**
-  - LW-70: child rings kept off the screen edge, and the node off the clock;
-  - LW-11: icon size that doesn't follow slice width;
-  - #80 (LW-14): the hub offers Home only where a host handles `homeRequested`. The Timepiece now handles it (#121).
-- **tick-tock-home-search:** LW-04, the Table action's restart of The Timepiece. The Timepiece already ignores windows hidden by show-desktop.
+  - a checked non-flip slice (LW-38);
+  - child rings kept off the screen edge (LW-70);
+  - icons that keep their size in narrow slices (LW-11);
+  - a file watch in `RememberedZoom` if restored files should apply live (LW-78).
+- **tick-tock-home-search:** LW-04, the Table action's restart of The Timepiece.
 
 ## The Table over The Timepiece, and `--version` (2026-12-04)
 
