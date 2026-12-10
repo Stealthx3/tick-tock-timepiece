@@ -1843,13 +1843,14 @@ private Q_SLOTS:
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
         QTRY_COMPARE(labels(pie), (QStringList{QStringLiteral("Power save"), QStringLiteral("Balanced"), QStringLiteral("Performance")}));
         {
-            // LW-38: a glyph of its own each, and the current one says so.
+            // LW-38: a glyph of its own each, and the current one checked, a
+            // radio choice (tick-tock-pie-engine#93).
             QStringList icons;
             QStringList current;
             for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
                 const QVariantMap sl = v.toMap();
                 icons << sl.value(QStringLiteral("icon")).toString();
-                if (sl.value(QStringLiteral("description")).toString() == QLatin1String("Current")) {
+                if (sl.value(QStringLiteral("checked")).toBool()) {
                     current << sl.value(QStringLiteral("label")).toString();
                 }
             }
