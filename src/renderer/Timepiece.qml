@@ -966,9 +966,9 @@ Item {
     /// tick-tock-themes#14; Ember's is the plates' #1d232e, pp. 92, 103;
     /// themes without it fall back to the button colour).
     readonly property color coreColor: themePalette.raised
-    // PLACEHOLDER shade (rule 4.1: the amber aim hand): a deeper amber than the
-    // accent, with no theme token yet; asked of tick-tock-themes (TP-24).
-    readonly property color amber: "#f2a516"
+    // The amber aim hand's shade (rule 4.1), deeper than the accent: the
+    // theme's accentFill (tick-tock-themes#102; Ember's #f2a516; TP-24).
+    readonly property color amber: themePalette.accentFill
     /// The attention dot's amber (artbook 5.13, plate p. 103; final). The
     /// themes thread will expose it; kept here until then.
     readonly property color attentionAmber: themePalette.accent // the theme's accent (TP-24)
