@@ -159,6 +159,22 @@ private Q_SLOTS:
         QCOMPARE(o.state().placement, Placement::BottomCenter);
     }
 
+    // LW-77: with no room but no maximized or fullscreen window, the bead
+    // stays where The Timepiece was (rule 4.18): bottom center here.
+    void beadStaysWithoutAFullWindow()
+    {
+        OutOfWay o = make();
+        // Covers every placement, yet is neither maximized nor the whole
+        // screen (not borderless fullscreen either).
+        o.setWindows({window("big", {0, 0, 1920, 1079})});
+        QCOMPARE(o.state().presence, Presence::Bead);
+        QCOMPARE(o.state().placement, Placement::BottomCenter);
+        QCOMPARE(o.state().footprint.center(), (Point{960, 1052}));
+        // Maximized: the nearest bottom corner.
+        o.setWindows({maximized("big")});
+        QCOMPARE(o.state().placement, Placement::BottomRight);
+    }
+
     // LW-77: a bead the person dragged stays where it was put; one from the
     // left half goes to the bottom-left corner.
     void beadGoesToABottomCornerUnlessMoved()
