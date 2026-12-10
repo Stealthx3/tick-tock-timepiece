@@ -1861,6 +1861,39 @@ private Q_SLOTS:
     // opens when the menu arrives: held while the icon is still pressed, open
     // as after a click once released; not at all when the app has no menu or
     // another pie opened meanwhile.
+    // LW-13: in Tray apps, a right press on an app's slice opens the app's
+    // own menu; and a release after its pie closed never reaches what is
+    // below: the whole screen stays The Timepiece's until it is let go.
+    void rightPressOnATrayAppSlice()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const QRectF full(0, 0, w->width(), w->height());
+        QTest::mouseClick(w, Qt::LeftButton, {}, bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
+        QVERIFY(pie->property("open").toBool());
+        QPoint p = slicePoint(pie, QStringLiteral("Tray apps"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(labels(pie), QStringList{QStringLiteral("App")});
+        p = slicePoint(pie, QStringLiteral("App"));
+        QTest::mouseMove(w, p);
+        QTest::mousePress(w, Qt::RightButton, {}, p);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("app:app/StatusNotifierItem"));
+        QTest::mouseRelease(w, Qt::RightButton, {}, p);
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(labels(pie), (QStringList{QStringLiteral("Open"), QStringLiteral("Mute")}));
+        // A pie that closes while a button is down keeps the screen until
+        // the release.
+        // The pie is backed out of (cancelled) while the button is down.
+        QTest::mousePress(w, Qt::RightButton, {}, QPoint(5, 5));
+        pie->metaObject()->invokeMethod(pie, "back");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        QCOMPARE(m_view->property("inputRegion").toRectF(), full);
+        QTest::mouseRelease(w, Qt::RightButton, {}, QPoint(5, 5));
+        QVERIFY(m_view->property("inputRegion").toRectF() != full);
+    }
+
     void trayMenuArrivesLater()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
