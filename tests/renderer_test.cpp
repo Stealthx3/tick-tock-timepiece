@@ -318,6 +318,87 @@ private Q_SLOTS:
         QTRY_COMPARE(m_controller->property("placement").toString(), QStringLiteral("bottom-center"));
     }
 
+    // LW-70: every submenu of the Timepiece pie opens as a whole pie on
+    // screen, its rim and overhang clear of The Timepiece (band and clock),
+    // at bottom center and in a corner (pie-engine#102's hostRect).
+    void timepiecePieSubmenusClearOfTheTimepiece()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        auto restore = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+        });
+        QStringList overlaps, inPlaceOverlaps;
+        for (const QString placement : {QStringLiteral("bottom-center"), QStringLiteral("bottom-right")}) {
+            m_controller->setProperty("defaultPlacement", placement);
+            QTRY_COMPARE(m_controller->property("placement").toString(), placement);
+            QVERIFY(QQuickTest::qWaitForPolish(w));
+            const QRectF host = m_view->property("hostRect").toRectF();
+            QVERIFY(host.contains(m_view->property("clockRect").toRectF()));
+            QVariant opened;
+            QVERIFY(QMetaObject::invokeMethod(m_view, "openFan", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("tray")),
+                                              Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, false),
+                                              Q_ARG(QVariant, QVariant())));
+            QVERIFY(opened.toBool());
+            QTRY_VERIFY(pie->property("open").toBool());
+            const QVariantList slices = pie->property("levels").toList().first().toMap().value(QStringLiteral("slices")).toList();
+            int submenus = 0;
+            for (int i = 0; i < slices.size(); ++i) {
+                const QVariantMap slice = slices.at(i).toMap();
+                if (!slice.value(QStringLiteral("submenu")).toBool() || !slice.value(QStringLiteral("enabled")).toBool()) {
+                    continue;
+                }
+                ++submenus;
+                const QString where = placement + QLatin1Char(' ') + slice.value(QStringLiteral("id")).toString();
+                QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, i));
+                QTRY_COMPARE(pie->property("levels").toList().size(), 2);
+                const QVariantMap child = pie->property("levels").toList().last().toMap();
+                const QPointF c(child.value(QStringLiteral("x")).toDouble(), child.value(QStringLiteral("y")).toDouble());
+                // The rim and what the look draws past it (the engine's
+                // Metrics::rimOverhang, 0.14 of the rim).
+                const double reach = 1.14 * child.value(QStringLiteral("radius")).toDouble();
+                const bool onScreen = c.x() - reach >= -0.5 && c.y() - reach >= -0.5 && c.x() + reach <= w->width() + 0.5 && c.y() + reach <= w->height() + 0.5;
+                const double dx = std::max({host.left() - c.x(), 0.0, c.x() - host.right()});
+                const double dy = std::max({host.top() - c.y(), 0.0, c.y() - host.bottom()});
+                // A reel or a control opens in the pie's place (more than
+                // eight items: Move's ten placements).
+                const int form = child.value(QStringLiteral("form")).toInt();
+                const bool inPlace = form == 4 || form == 5; // PieForm::Reel, PieForm::Control
+                if (!onScreen || std::hypot(dx, dy) < reach - 0.5) {
+                    (inPlace ? inPlaceOverlaps : overlaps) << QStringLiteral("%1: %2 from The Timepiece, reach %3, on screen %4; form %5 at %6,%7, The Timepiece %8,%9 %10x%11")
+                                    .arg(where)
+                                    .arg(std::hypot(dx, dy))
+                                    .arg(reach)
+                                    .arg(onScreen)
+                                    .arg(form)
+                                    .arg(c.x())
+                                    .arg(c.y())
+                                    .arg(host.x())
+                                    .arg(host.y())
+                                    .arg(host.width())
+                                    .arg(host.height());
+                }
+                QMetaObject::invokeMethod(pie, "back");
+                QTRY_COMPARE(pie->property("levels").toList().size(), 1);
+            }
+            QVERIFY2(submenus >= 4, qPrintable(placement)); // Move, Size, Clock face, Always show (and more)
+            QMetaObject::invokeMethod(pie, "dismiss");
+            QTRY_VERIFY(!pie->property("open").toBool());
+        }
+        QVERIFY2(overlaps.isEmpty(), qPrintable(overlaps.join(QStringLiteral("\n"))));
+        // KNOWN GAP (tick-tock-pie-engine): a level opened in the pie's place
+        // (a reel, a control) is laid out before the anchor's clearance, so
+        // hostRect does not move it; Move's reel sits over the band. Remove
+        // this line when the engine applies hostRect to it (the check then
+        // passes and QEXPECT_FAIL reports XPASS).
+        QEXPECT_FAIL("", "pie-engine: an in-place reel of an anchored pie ignores hostRect (LW-70)", Continue);
+        QVERIFY2(inPlaceOverlaps.isEmpty(), qPrintable(inPlaceOverlaps.join(QStringLiteral("\n"))));
+    }
+
     // Rule 4.13: clicking the status band opens the status pie, a fan of
     // eight from the band, left to right.
     void statusPieOpensFromTheBand()

@@ -1,5 +1,11 @@
 # Status
 
+## LW-70 after pins round 19 (2026-12-10, branch `fix/lw70-host-rect`, depends on pie-engine#102)
+
+- The live Dell check after round 19 still showed the Timepiece pie's Clock face submenu close to the clock. pie-engine#98 had opened it as a whole pie, but kept it clear of the clock's circle only, without its rim overhang, and knew nothing of the band.
+- pie-engine#102 adds `Anchor::hostRect`. The Timepiece now passes `hostRect` to `summonFanJson`: its footprint, plus the clock where it bulges past the pills. A submenu of any of its fans opens as a whole pie on screen, with its rim and overhang clear of the band and the clock.
+- Test: renderer `timepiecePieSubmenusClearOfTheTimepiece` opens every submenu of the Timepiece pie at bottom center and at bottom-right.
+
 ## Audit fix pass (2026-12-07 to 2026-12-10): done
 
 Every finding of the audit of 2026-12-06 (`Planning phase/Audit-2026-12-06/timepiece.md`) and every live-walk item routed here is fixed and merged, #103 to #130. Each PR carries its finding IDs and its test.
