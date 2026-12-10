@@ -1056,6 +1056,14 @@ Item {
         return folded ? Qt.rect(controller.clock.x - d / 2, controller.clock.y - d / 2, d, d)
                       : Qt.rect(r.x, r.y, vertical ? clockSize : clockLength, clockSize)
     }
+    /// All of The Timepiece on screen, for the pie engine (Anchor::hostRect):
+    /// the footprint, and the clock where it bulges past the pills.
+    readonly property rect hostRect: {
+        const c = clockRect
+        if (!shown) return c
+        const x = Math.min(fp.x, c.x), y = Math.min(fp.y, c.y)
+        return Qt.rect(x, y, Math.max(fp.x + fp.width, c.x + c.width) - x, Math.max(fp.y + fp.height, c.y + c.height) - y)
+    }
     readonly property rect beforeBandRect: segmentLength("before") > 0 && shown ? segmentRect("before", pillThickness) : Qt.rect(0, 0, 0, 0)
     readonly property rect afterBandRect: segmentLength("after") > 0 && shown ? segmentRect("after", pillThickness) : Qt.rect(0, 0, 0, 0)
     /// The recall button, where notifications dock (for the host and tick-tock-notifications).
@@ -1350,7 +1358,12 @@ Item {
                                    // apex, which sits off the clock's centre: all of
                                    // the clock stays dead.
                                    hubless ? Math.hypot(f.x - clockRect.x - clockRect.width / 2, f.y - clockRect.y - clockRect.height / 2)
-                                             + clockSize / 2 : -1)
+                                             + clockSize / 2 : -1,
+                                   true,
+                                   // Its submenus open as whole pies clear of all of
+                                   // The Timepiece, band and clock (LW-70,
+                                   // pie-engine#102), never over the band.
+                                   hostRect)
         } else {
             // FALLBACK for an engine without the anchored fan: an edge fan
             // with a hub, placed by the engine's edge rule.
