@@ -127,16 +127,17 @@ private Q_SLOTS:
         QCOMPARE(fanFacing(Placement::TopRight).spanStart, 180.0);
         QCOMPARE(fanFacing(Placement::LeftTop).spanStart, 90.0);
         QCOMPARE(fanFacing(Edge::Left).spanStart, 0.0);
-        // LW-11: a fan from a band in a corner with more slices than a
-        // quarter holds at minSliceArc opens as its edge's half fan; the
-        // clock's own fans stay quarter fans (rule 4.2).
-        QCOMPARE(fanFacing(Placement::BottomRight, 4, false).corner, true);
-        QCOMPARE(fanFacing(Placement::BottomRight, 8, false).corner, false);
-        QCOMPARE(fanFacing(Placement::BottomRight, 8, false).spanStart, 270.0);
-        QCOMPARE(fanFacing(Placement::RightTop, 7, false).spanStart, 180.0);
-        QCOMPARE(fanFacing(Placement::BottomRight, 8, true).corner, true);
-        QCOMPARE(fanFacing(Placement::BottomCenter, 8, false).corner, false);
-        QCOMPARE(fanFacing(Placement::BottomLeft, 0, false).corner, true);
+        // LW-11: a fan from a band in a corner whose slices a quarter does
+        // not hold (the engine's fanFormFor) opens as its edge's half fan;
+        // the clock's own fans stay quarter fans (rule 4.2), and an edge
+        // keeps its half fan.
+        QCOMPARE(fanFacing(Placement::BottomRight, true, false).corner, true);
+        QCOMPARE(fanFacing(Placement::BottomRight, false, false).corner, false);
+        QCOMPARE(fanFacing(Placement::BottomRight, false, false).spanStart, 270.0);
+        QCOMPARE(fanFacing(Placement::RightTop, false, false).spanStart, 180.0);
+        QCOMPARE(fanFacing(Placement::BottomRight, false, true).corner, true);
+        QCOMPARE(fanFacing(Placement::BottomCenter, false, false).corner, false);
+        QCOMPARE(fanFacing(Placement::BottomCenter, true, false).corner, false);
         QCOMPARE(fanFacing(Edge::Right).spanStart, 180.0);
     }
 

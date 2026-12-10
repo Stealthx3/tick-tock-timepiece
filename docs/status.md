@@ -1,5 +1,16 @@
 # Status
 
+## After the fix pass (2026-12-10)
+
+- **LW-35 (#133), fixed as a bug:** the bands follow a glyph that comes or goes at once, and the clock stays in the middle.
+- **LW-38 (#132):** the current power profile is a checked slice (pie-engine#93); the "Current" description is gone.
+- **TP-24 (#134):** the clock hand's amber is the theme's `ThemePalette.accentFill` (tick-tock-themes#102).
+- **LW-11 (branch `fix/lw11-fan-form`, depends on pie-engine#99):** a fan from a band in a corner asks the engine's `PieController.fanFormFor(count)`. It keeps the quarter only when the engine answers `CornerFan` (30 degree slices, the engine's PLACEHOLDER floor), else it opens as its edge's half fan. My own 22.5 degree rule (`minSliceArc` in `placement.h`) is gone. Unchanged, as rule 4.2 and the maintainer's decisions of 2026-11-30 and 2026-12-01 say:
+  - the clock's own fans stay quarter fans in a corner;
+  - an edge keeps its half fan whatever the count; the engine's `Full` is not used, as the live walk found eight slices fine at bottom center.
+
+Open point: whether the clock's quarter fan in a corner (the Timepiece pie, 7 slices) should also follow the engine's floor. It is a design question, beside the engine's own (DESIGN-QUESTIONS 28).
+
 ## Audit fix pass (2026-12-07 to 2026-12-10): done
 
 Every finding of the audit of 2026-12-06 (`Planning phase/Audit-2026-12-06/timepiece.md`) and every live-walk item routed here is fixed and merged, #103 to #130. Each PR carries its finding IDs and its test.
@@ -15,20 +26,15 @@ The maintainer's decisions applied:
 - `crash`, now checking that no core dump is left.
 
 Open points:
-- **LW-35:** keep the clock fixed and let the bands grow, or keep centring the footprint as now. A design question.
 - **LW-47:** a click lost right after a pie closes does not reproduce in the nested session (e2e `reclick`, all variants on a scratch branch). It needs the live Dell to show it again.
-- **LW-38:** the current power profile reads "Current"; lighting it needs a checked slice that is not a flip, which tick-tock-pie-engine refuses today.
 
 Interface needs:
 - **tick-tock-themes:**
   - the glyphs `tt-balanced` and `tt-performance`;
-  - a token for the clock hand's amber (`#f2a516`);
   - the label layout beside a description (LW-69);
   - the Plasma icon mapping (LW-45).
 - **tick-tock-pie-engine:**
-  - a checked non-flip slice (LW-38);
-  - child rings kept off the screen edge (LW-70);
-  - icons that keep their size in narrow slices (LW-11);
+  - `fanFormFor` (LW-11, pie-engine#99, open);
   - a file watch in `RememberedZoom` if restored files should apply live (LW-78).
 - **tick-tock-home-search:** LW-04, the Table action's restart of The Timepiece.
 
