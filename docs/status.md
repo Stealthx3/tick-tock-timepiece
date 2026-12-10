@@ -4,7 +4,8 @@
 
 - The live Dell check after round 19 still showed the Timepiece pie's Clock face submenu close to the clock. pie-engine#98 had opened it as a whole pie, but kept it clear of the clock's circle only, without its rim overhang, and knew nothing of the band.
 - pie-engine#102 adds `Anchor::hostRect`. The Timepiece now passes `hostRect` to `summonFanJson`: its footprint, plus the clock where it bulges past the pills. A submenu of any of its fans opens as a whole pie on screen, with its rim and overhang clear of the band and the clock.
-- Test: renderer `timepiecePieSubmenusClearOfTheTimepiece` opens every submenu of the Timepiece pie at bottom center and at bottom-right.
+- Test: renderer `timepiecePieSubmenusClearOfTheTimepiece` opens every submenu of the Timepiece pie at bottom center and at bottom-right. Without `hostRect`, it fails for Size, Notifications, Clock face and Always show.
+- **Open point, the engine's:** Move (ten placements, more than eight) opens in the pie's place as a reel. The engine lays out in-place levels before the anchor's clearance, so `hostRect` does not move it, and it sits over the band. The test marks this `QEXPECT_FAIL`; remove that line once the engine applies `hostRect` to in-place levels.
 
 ## Audit fix pass (2026-12-07 to 2026-12-10): done
 
