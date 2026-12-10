@@ -321,6 +321,16 @@ void OutOfWay::evaluate()
         }
     }
     // No room anywhere: the bead (rule 4.18), opened while it was clicked.
+    // Over a maximized or fullscreen window, a bead nobody has moved goes to
+    // the nearest bottom corner, off the app's own controls (rule 4.18 as
+    // amended by the maintainer, LW-77); one the person dragged stays put.
+    const bool overFullWindow = std::any_of(visible.begin(), visible.end(), [](const WindowInfo *w) {
+        return w->maximized || w->fullscreen;
+    });
+    if (!m_beadSpot && overFullWindow && m_current != Placement::BottomLeft && m_current != Placement::BottomRight) {
+        const Point c = clockAt(m_current);
+        m_current = c.x < m_screen.x + m_screen.width / 2 ? Placement::BottomLeft : Placement::BottomRight;
+    }
     if (m_beadOpened) {
         place(Presence::OpenBead, m_current, "bead opened");
         return;
