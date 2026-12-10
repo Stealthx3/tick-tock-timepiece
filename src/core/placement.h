@@ -183,16 +183,16 @@ struct FanFacing {
 /// fan".
 FanFacing fanFacing(Placement p);
 FanFacing fanFacing(Edge e);
-/// The narrowest slice a quarter fan may give (LW-11): eight slices in a
-/// half fan, as at bottom center, where the live walk found them fine.
-/// PLACEHOLDER until the artbook gives a number.
-constexpr double minSliceArc = 22.5;
-/// The usual facing for a fan of `slices` root slices. A fan from the clock
-/// keeps fanFacing(p) (rule 4.2: a quarter fan in a corner). A fan from a
-/// band in a corner placement whose quarter would give each slice less than
-/// minSliceArc opens as the half fan of its edge instead (LW-11; the open
-/// point above), placed by fittingFan like any other.
-FanFacing fanFacing(Placement p, int slices, bool fromClock);
+/// The usual facing for a fan. A fan from the clock keeps fanFacing(p)
+/// (rule 4.2: a quarter fan in a corner). A fan from a band in a corner
+/// placement whose slices a quarter does not hold (`quarterHolds` false)
+/// opens as the half fan of its edge instead (LW-11; the open point above),
+/// placed by fittingFan like any other. The renderer asks the pie engine,
+/// whose PieController::fanFormFor(count) holds the slice-arc floor
+/// (pie-engine#99, Metrics::minSliceArc): a quarter holds them only when it
+/// answers CornerFan. On an edge the half fan stays whatever the count
+/// (rule 4.2; the live walk found eight slices fine at bottom center).
+FanFacing fanFacing(Placement p, bool quarterHolds, bool fromClock);
 
 /// Whether a fan of `radius` with its apex at `apex`, facing `f`, lies whole
 /// on `screen` (its rim's ends and every quarter point between them).

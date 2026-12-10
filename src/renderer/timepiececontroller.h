@@ -90,7 +90,10 @@ public:
     /// `radius`: the fan's at the current zoom; when it is given and the
     /// usual fan would be cut off by the screen, the fan shifts along the
     /// edge or flips to the side with room (fittingFan in placement.h).
-    Q_INVOKABLE QVariantMap fanAt(qreal along, qreal radius = 0, int slices = 0, bool fromClock = true) const;
+    /// `quarterHolds`: whether a quarter fan gives its slices room, as the
+    /// pie engine's fanFormFor answers (LW-11); `fromClock`: the fan opens
+    /// from the clock, not a band (fanFacing in placement.h).
+    Q_INVOKABLE QVariantMap fanAt(qreal along, qreal radius = 0, bool quarterHolds = true, bool fromClock = true) const;
     /// The footprint The Timepiece would take at a placement (for tests).
     Q_INVOKABLE QRectF footprintAt(const QString &placement) const;
     /// The ten placement names.

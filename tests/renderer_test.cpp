@@ -8,6 +8,9 @@
 
 #include <QAccessible>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlListReference>
@@ -29,6 +32,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <utility>
 
 namespace
 {
@@ -287,9 +291,11 @@ private Q_SLOTS:
     }
 
     // LW-11: in a corner placement, the status fan's eight slices do not fit
-    // a quarter at minSliceArc, so from the band it opens as the edge's half
-    // fan (shifted along the edge to lie whole on screen); the clock's home
-    // fan there stays a quarter fan (rule 4.2).
+    // a quarter at the engine's minimum slice arc (pie-engine#99's
+    // fanFormFor), so from the band it opens as the edge's half fan (shifted
+    // along the edge to lie whole on screen); the clock's home fan there
+    // stays a quarter fan (rule 4.2). Three slices keep the quarter, four
+    // (22.5 degrees each, under the engine's 30) take the half fan.
     void cornerBandFanIsAHalfFan()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
@@ -314,6 +320,35 @@ private Q_SLOTS:
         QCOMPARE(level.value(QStringLiteral("form")).toInt(), 2); // CornerFan
         pie->metaObject()->invokeMethod(pie, "dismiss");
         QTRY_VERIFY(!pie->property("open").toBool());
+        // A tray app's menu from its band, with three and then four slices.
+        const auto appMenu = [](int n) {
+            QJsonArray items;
+            for (int i = 0; i < n; ++i) {
+                items.append(QJsonObject{{QStringLiteral("id"), QStringLiteral("m%1").arg(i)},
+                                         {QStringLiteral("label"), QStringLiteral("Item %1").arg(i)},
+                                         {QStringLiteral("action"), QJsonObject{{QStringLiteral("type"), QStringLiteral("tray.menu")},
+                                                                                {QStringLiteral("args"), QJsonObject{}}}}});
+            }
+            const QJsonObject menu{{QStringLiteral("id"), QStringLiteral("app")}, {QStringLiteral("label"), QStringLiteral("App")}, {QStringLiteral("items"), items}};
+            return QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("format"), QStringLiteral("org.ticktock.menu")},
+                                                               {QStringLiteral("version"), 2},
+                                                               {QStringLiteral("menu"), menu}})
+                                         .toJson(QJsonDocument::Compact));
+        };
+        for (const auto &[n, form] : {std::pair{3, 2}, std::pair{4, 1}}) {
+            QVariant opened;
+            QVERIFY(QMetaObject::invokeMethod(m_view, "openFan", Q_RETURN_ARG(QVariant, opened),
+                                              Q_ARG(QVariant, QStringLiteral("app:app/StatusNotifierItem")), Q_ARG(QVariant, false),
+                                              Q_ARG(QVariant, m_view->property("statusBandRect")), Q_ARG(QVariant, false),
+                                              Q_ARG(QVariant, appMenu(n))));
+            QVERIFY(opened.toBool());
+            QTRY_VERIFY(pie->property("open").toBool());
+            level = pie->property("levels").toList().first().toMap();
+            QCOMPARE(level.value(QStringLiteral("slices")).toList().size(), n);
+            QVERIFY2(level.value(QStringLiteral("form")).toInt() == form, qPrintable(QStringLiteral("%1 slices").arg(n)));
+            pie->metaObject()->invokeMethod(pie, "dismiss");
+            QTRY_VERIFY(!pie->property("open").toBool());
+        }
         m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
         QTRY_COMPARE(m_controller->property("placement").toString(), QStringLiteral("bottom-center"));
     }

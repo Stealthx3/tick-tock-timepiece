@@ -278,10 +278,10 @@ FanFacing fanFacing(Placement p)
     return {};
 }
 
-FanFacing fanFacing(Placement p, int slices, bool fromClock)
+FanFacing fanFacing(Placement p, bool quarterHolds, bool fromClock)
 {
     const FanFacing usual = fanFacing(p);
-    if (!usual.corner || fromClock || slices <= 0 || 90.0 / slices >= minSliceArc) {
+    if (!usual.corner || fromClock || quarterHolds) {
         return usual;
     }
     return fanFacing(edgeOf(p));
