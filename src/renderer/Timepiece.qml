@@ -1180,7 +1180,7 @@ Item {
     }
 
     // Move durations: back home is slower than a dodge (motion studies).
-    readonly property int moveMs: zoomSettling || turning ? 0 : flickMs > 0 ? flickMs : beadSettling ? beadMs : gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
+    readonly property int moveMs: zoomSettling || iconsSettling || turning ? 0 : flickMs > 0 ? flickMs : beadSettling ? beadMs : gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
     /// A flicked bead decelerates evenly (rule 4.23).
     readonly property int moveEasing: flickMs > 0 ? Easing.OutQuad : Easing.InOutCubic
     // ---- One object ------------------------------------------------------
@@ -1244,6 +1244,13 @@ Item {
     /// A zoom applies at once, not as a slide: zoom changes only size (rule
     /// 1.15), and a moving input region under the pointer loses the
     /// pointer's leave on Wayland, which would keep the clock's keyboard.
+    /// A glyph or tray icon comes or goes: the bands take their new length
+    /// at once, as the glyphs do, so no band is left wider than its icons
+    /// for a pose (LW-35). The clock stays put either way (rule 4.8).
+    property bool iconsSettling: false
+    readonly property int iconCount: icons.length
+    onIconCountChanged: { iconsSettling = true; iconsSettle.restart() }
+    Timer { id: iconsSettle; interval: 50; onTriggered: root.iconsSettling = false }
     property bool zoomSettling: false
     onZoomScaleChanged: { zoomSettling = true; zoomSettle.restart() }
     Timer { id: zoomSettle; interval: 50; onTriggered: root.zoomSettling = false }

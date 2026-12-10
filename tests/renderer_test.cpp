@@ -2334,6 +2334,43 @@ private Q_SLOTS:
         QTRY_VERIFY(!pie->property("open").toBool());
     }
 
+    // LW-35 (rule 4.8): centred, the clock stays in the middle of its edge
+    // when a glyph comes or goes, at rest and on the way; and a band that
+    // loses a glyph shrinks with it, with no gap left for a pose.
+    void clockStaysWhenAGlyphComesAndGoes()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QTRY_VERIFY(!m_view->property("morphing").toBool());
+        QQuickItem *clock = findItem(w->contentItem(), QStringLiteral("clock"));
+        QVERIFY(clock);
+        const auto mid = [&] { return clock->mapToScene(QPointF(clock->width() / 2, clock->height() / 2)); };
+        const QPointF before = mid();
+        const QStringList shown = m_view->property("alwaysShown").toStringList();
+        m_view->setProperty("motionScale", 1.0);
+        double worst = 0;
+        m_view->setProperty("alwaysShown", shown + QStringList{QStringLiteral("battery")});
+        for (int i = 0; i < 40; ++i) {
+            QTest::qWait(20);
+            worst = std::max(worst, std::abs(mid().x() - before.x()));
+        }
+        QTRY_VERIFY(!m_view->property("morphing").toBool());
+        qDebug() << "glyph in: worst clock shift" << worst << "at rest" << mid().x() - before.x();
+        QVERIFY2(worst <= 1, qPrintable(QString::number(worst)));
+        // Gone again: back the same, and the band has no gap meanwhile.
+        m_view->setProperty("alwaysShown", shown);
+        worst = 0;
+        for (int i = 0; i < 40; ++i) {
+            QTest::qWait(20);
+            worst = std::max(worst, std::abs(mid().x() - before.x()));
+            const QRectF drawn = m_view->property("drawnBefore").toRectF();
+            const QRectF band = m_view->property("beforeBandRect").toRectF();
+            QVERIFY2(qAbs(drawn.width() - band.width()) <= 1, qPrintable(QStringLiteral("%1 vs %2").arg(drawn.width()).arg(band.width())));
+        }
+        m_view->setProperty("motionScale", 0.0);
+        QVERIFY2(worst <= 1, qPrintable(QString::number(worst)));
+    }
+
     // Rule 1.15 on The Timepiece: zoom changes only size. At zoom 2 the
     // clock, the bands, the core pill and the core buttons are twice as big,
     // in the same order and still centered; zoom stays within 0.5 to 3.
