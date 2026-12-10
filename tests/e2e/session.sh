@@ -444,7 +444,8 @@ sliver)
     # A push into the edge brings it back; it leaves when the pointer goes.
     # One fake-input connection for both moves: each new connection replugs
     # the pointer device, and the old pointer never sends a leave.
-    "$TT_FAKE" move 640 799 sleep 1800 move 640 300 sleep 1000 &
+    # At the sliver's own spot: after the bead it is at a bottom corner (LW-77).
+    "$TT_FAKE" move "$(cx "$fp")" 799 sleep 1800 move 640 300 sleep 1000 &
     fake=$!
     waitprop Revealed "boolean true" 15
     check push-reveals "boolean true" "$(prop Revealed)"
