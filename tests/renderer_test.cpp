@@ -1036,6 +1036,43 @@ private Q_SLOTS:
         QTRY_COMPARE(m_view->width(), qreal(before.width()));
     }
 
+    // LW-77: a window maximizes while a pie from a band is open. The pie
+    // holds The Timepiece still (nothing moves under it); when it closes, the
+    // bead goes to its corner and the bands are built again there. Nothing
+    // keeps the old band items: the pie, its input and the hover count carry
+    // on, and the next pie from the band opens.
+    void bandPieOpenWhenAWindowMaximizes()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
+        QTest::mouseMove(w, band);
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("status"));
+        QMetaObject::invokeMethod(m_controller, "setWindows",
+                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
+        // Held still while the pie is open.
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("placed"));
+        QVERIFY(pie->property("open").toBool());
+        QTest::mouseMove(w, band + QPoint(0, -120)); // over the pie, through its input
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        QTRY_COMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+        QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("bottom-right"));
+        QTRY_VERIFY(!m_view->property("morphing").toBool());
+        // Back home: the bands are built again, found afresh, and work.
+        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
+        QTRY_COMPARE(m_controller->property("presence").toString(), QStringLiteral("placed"));
+        QTRY_VERIFY(!m_view->property("morphing").toBool());
+        QVERIFY(m_view->property("statusBandsHovered").toInt() >= 0);
+        const QPoint again = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
+        QTest::mouseClick(w, Qt::LeftButton, {}, again);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("status"));
+        pie->metaObject()->invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+    }
+
     // Rule 4.23: a flicked bead carries on and settles on an edge, on screen.
     void flickTheBead()
     {
