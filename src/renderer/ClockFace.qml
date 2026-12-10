@@ -26,8 +26,8 @@ Item {
     property real aimAngle: 0
     property bool pressed: false
     property bool hovered: false
-    // PLACEHOLDER: the hand's amber, no theme token yet (TP-24; as Timepiece.amber).
-    property color amber: "#f2a516"
+    // The hand's amber: the theme's accentFill (tick-tock-themes#102; TP-24).
+    property color amber: themePalette.accentFill
     property int handMs: 400
 
     readonly property bool analog: faceRoot.face === "minimal" || faceRoot.face === "classic" || faceRoot.face === "detailed"
