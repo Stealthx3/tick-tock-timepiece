@@ -401,6 +401,18 @@ HideDelayBinding::HideDelayBinding(QObject *parent)
     read();
 }
 
+void HideDelayBinding::reread()
+{
+    const double value = m_value;
+    const bool available = m_available, untilDismissed = m_untilDismissed;
+    QSignalBlocker blocker(this);
+    read();
+    blocker.unblock();
+    if (value != m_value || available != m_available || untilDismissed != m_untilDismissed) {
+        Q_EMIT changed();
+    }
+}
+
 void HideDelayBinding::read()
 {
     m_config->reparseConfiguration();

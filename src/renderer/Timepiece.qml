@@ -790,6 +790,10 @@ Item {
     }
 
     signal activated(string pieName, var path, string actionType, var args)
+    /// Just before a fan opens, before it reads any setting: the host reads
+    /// its settings file again here, so a change whose notification never
+    /// came is shown, and acted on, before the user picks (tick-tock-table#117).
+    signal fanOpening(string kind)
     /// A tray app was activated with a click (rule 4.14).
     signal trayActivated(string id)
 
@@ -1275,6 +1279,7 @@ Item {
     // `here` opens the home pie here even when tick-tock-home offers it.
     // `given`: a tray app's menu already read (requestMenu), for "app:<id>".
     function openFan(kind, held, from, here, given) {
+        fanOpening(kind)
         // The home pie and the Timepiece pie ("tray") radiate from the clock,
         // whatever asked for them (rule 4.15).
         const clockPie = kind === "home" || kind === "tray"

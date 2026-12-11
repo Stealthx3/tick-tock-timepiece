@@ -15,6 +15,14 @@ list(APPEND CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
 
 include(KDEInstallDirs6)
 include(KDECompilerSettings NO_POLICY_SCOPE)
+# Qt's string casts stay explicit in every target, tests included: no char
+# array where a QString is wanted (u""_s, QStringLiteral or QLatin1StringView
+# instead). KDECompilerSettings sets these too at this ECM level; they are
+# named here so they hold however the project is included. Qt from 6.9 still
+# takes a char array in QString::arg() with them (through QAnyStringView),
+# where Qt 6.8 (Debian 13, Plasma 6.6 LTS) does not (timepiece#125), so
+# tests/no-char-arg.sh checks the sources for that.
+add_compile_definitions(QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII QT_NO_URL_CAST_FROM_STRING)
 if(PROJECT_IS_TOP_LEVEL)
     # Global settings (uninstall target, output folders) belong to the top level
     # only; tick-tock-shell includes this project with FetchContent.

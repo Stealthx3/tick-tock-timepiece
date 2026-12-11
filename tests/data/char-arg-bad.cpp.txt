@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+// For tests/no-char-arg.sh's own check: each line below must be found.
+const QString a = u"%1"_s.arg("literal");
+const QString b = u"%1 %2"_s.arg(name, "literal");
+const QString c = u"%1"_s.arg(qPrintable(name));
+const QString d = u"%1"_s.arg(name.toUtf8());
