@@ -73,9 +73,20 @@ window() { # title [--player]
     sleep 1.2
 }
 start_app() {
+    set -- "$TT_APP" ${TT_MOTION_ARGS---motion 0} "$@"
+    if [ -n "${no_core:-}" ]; then
+        # A run the case crashes on purpose (and so its restarts, which
+        # inherit the environment): no core limit, and timepiece-no-core
+        # preloaded, which makes it undumpable before main. Under
+        # systemd-coredump the kernel ignores RLIMIT_CORE, and every entry
+        # there starts DrKonqi's notification in the real session. KDE_DEBUG:
+        # KCrash starts no DrKonqi itself. env execs: $! stays the app.
+        ulimit -c 0
+        set -- env LD_PRELOAD="$TT_NOCORE${LD_PRELOAD:+:$LD_PRELOAD}" TICKTOCK_NO_CORE_LOG=1 KDE_DEBUG=1 "$@"
+    fi
     QML_IMPORT_PATH="$TT_QMLPATH" QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="org.ticktock.timepiece.host.debug=true" \
         WAYLAND_DEBUG="${TT_WAYLAND_DEBUG:-0}" \
-        TICKTOCK_TIMEPIECE_COMMIT_STATE=1 "$TT_APP" ${TT_MOTION_ARGS---motion 0} "$@" >>"$h/app.log" 2>&1 &
+        TICKTOCK_TIMEPIECE_COMMIT_STATE=1 "$@" >>"$h/app.log" 2>&1 &
     app_pid=$!
     i=0
     while [ "$i" -lt 50 ]; do
@@ -506,6 +517,19 @@ crash)
     # it (the autostart unit has Restart=no) within 5 s, on the same
     # placement, still working; after 3 restarts within 60 s it stays down.
     export TICKTOCK_TIMEPIECE_TEST_CRASH=1
+    # Every run this case crashes leaves no core, no systemd-coredump entry
+    # and no DrKonqi notification in the real session (start_app).
+    no_core=1
+    check no-core-library yes "$( [ -f "$TT_NOCORE" ] && echo yes || echo no)"
+    # Before each fault: the run about to crash took the preload and is
+    # undumpable, so the kernel made the files in its /proc entry root's
+    # (when the test is not run as root, which owns them anyway).
+    crashed=""
+    before_fault() { # pid name
+        check "no-core-$2" 1 "$(grep -c "tick-tock-no-core: pid $1 core limit 0, undumpable" "$h/app.log")"
+        [ "$(id -u)" = 0 ] || check "undumpable-$2" 0 "$(stat -c %u "/proc/$1/status" 2>/dev/null)"
+        crashed="$crashed $1"
+    }
     # The process that owns the bus name: the one that is up and answering,
     # not a crashed one still unwinding or a restart still starting.
     owner() { dbus-send --session --print-reply=literal --dest=org.freedesktop.DBus / org.freedesktop.DBus.GetConnectionUnixProcessID \
@@ -526,6 +550,7 @@ crash)
     since=$(date '+%Y-%m-%d %H:%M:%S')
     old=$(owner)
     info "pid before: $old placement=$(prop Placement)"
+    before_fault "$old" first
     t0=$(date +%s.%N)
     call CrashForTests
     new=$(next_owner "$old" 100)
@@ -549,6 +574,7 @@ crash)
         # within some seconds of starting; give each run time, so the guard
         # under test is ours (the 3 restarts still come within 60 s).
         sleep 11
+        before_fault "$cur" "restart-$n"
         call CrashForTests
         nxt=$(next_owner "$cur" 150)
         info "restart $((n + 1)): ${nxt:-none}"
@@ -556,16 +582,23 @@ crash)
         cur=$nxt; n=$((n + 1))
     done
     sleep 11
+    before_fault "$cur" last
     call CrashForTests
     sleep 8
     final=$(owner)
     check stays-down-after-the-guard none "${final:-none}"
     check no-process-left none "$(pgrep -n -f "^$TT_APP( |\$)" | while read -r q; do [ "$(awk '{ print $3 }' "/proc/$q/stat" 2>/dev/null)" != Z ] && echo "$q"; done | head -1 | grep . || echo none)"
     check guard-logged 1 "$(grep -c "not restarting again" "$h/app.log")"
-    # Non-dumpable before the fault (LW-32): no core of this build reaches
-    # systemd-coredump, so nothing goes to DrKonqi in a logged-in session.
-    if command -v coredumpctl >/dev/null 2>&1; then
-        check no-core-dumps 0 "$(coredumpctl --no-pager --no-legend list --since "$since" "$TT_APP" 2>/dev/null | grep -c .)"
+    # Where systemd-coredump runs, it has no entry for any crashed run, by
+    # pid or by this build's executable: an entry, even one with no core
+    # stored, starts DrKonqi in a logged-in session (LW-32). Elsewhere (CI
+    # containers) there is nothing to ask.
+    info "crashed:$crashed"
+    if command -v coredumpctl >/dev/null 2>&1 && [ -d /run/systemd/system ] && grep -q systemd-coredump /proc/sys/kernel/core_pattern; then
+        check no-coredump-entries 0 "$( { for p in $crashed; do coredumpctl --no-pager --no-legend list --since "$since" "$p" 2>/dev/null; done
+            coredumpctl --no-pager --no-legend list --since "$since" "$TT_APP" 2>/dev/null; } | grep -c .)"
+    else
+        info "no systemd-coredump here: no entries to look for"
     fi
     # DrKonqi instances of this build's crashes are left behind: clear them.
     pkill -f "drkonqi.*--apppath $(dirname "$TT_APP")" 2>/dev/null

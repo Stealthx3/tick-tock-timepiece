@@ -1,5 +1,11 @@
 # Status
 
+## The intended test crash leaves no core and no DrKonqi (2026-12-10, branch `fix/crash-no-core`)
+
+- `e2e.crash` faults the host on purpose four times: the first crash, two restarts, and the crash the restart-loop guard keeps down. Each run used to make itself undumpable only just before the fault, in `CrashForTests`. Now every run, restarts included, starts under `ulimit -c 0`, with `KDE_DEBUG=1` and with `timepiece-no-core` preloaded. That is `tests/e2e/no-core.c`, copied from tick-tock-table#114: it sets RLIMIT_CORE to 0 and `PR_SET_DUMPABLE` to 0 before `main`. `ulimit -c 0` alone is not enough: with the pipe to systemd-coredump, the kernel ignores RLIMIT_CORE, and each entry there starts DrKonqi's notification in the maintainer's live session.
+- Before each fault the case checks that the run logged the preload's line, and that its `/proc/PID/status` is root's when the test is not run as root. Where systemd-coredump runs, it checks that `coredumpctl` has no entry for any crashed pid, or for this build's executable, since the first crash.
+- The Dell's core at 05:00 today was not this case. It was the renderer test's `foldsAsOneObject`, which crashed in `QQuickItem::height()`, most likely on a band item rebuilt under the test. Follow-up: hold those items with `QPointer` and check them.
+
 ## LW-70 after pins round 19 (2026-12-10, branch `fix/lw70-host-rect`, depends on pie-engine#102)
 
 - The live Dell check after round 19 still showed the Timepiece pie's Clock face submenu close to the clock. pie-engine#98 had opened it as a whole pie, but kept it clear of the clock's circle only, without its rim overhang, and knew nothing of the band.
