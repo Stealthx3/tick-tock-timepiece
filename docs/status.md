@@ -1,10 +1,17 @@
 # Status
 
+## The bands are built once (2026-12-10, branch `fix/folds-stale-band`)
+
+- The Dell recorded a core of the renderer test at 05:00: `foldsAsOneObject` crashed in `QQuickItem::height()` on the band it held. The bands' Repeater had a model built from the icon lists (`[{ key, icons: root.beforeIcons }, ...]`). Any change to a status, a tray app or a visibility rule (`setWindows` included) gave it a new array, and it destroyed and rebuilt both bands, with any press, hover or reference held to them.
+- Now the model is the two sides only (`["before", "after"]`), and each band reads its icons through `bandIcons`. Only the icons inside a band follow the lists.
+- Tests: the new `bandsOutliveIconChanges` holds both bands while a glyph comes and goes and windows change. `foldsAsOneObject` holds its items as `QPointer`s and checks them after each wait, so a rebuild fails the test instead of crashing it.
+- Still rebuilt on every change: the icons inside a band, whose Repeater has the icon list itself as its model. Nothing outside holds them, but a press on an icon is lost if a status changes during it. A keyed model would keep them; that is an open point, not part of this fix.
+
 ## The intended test crash leaves no core and no DrKonqi (2026-12-10, branch `fix/crash-no-core`)
 
 - `e2e.crash` faults the host on purpose four times: the first crash, two restarts, and the crash the restart-loop guard keeps down. Each run used to make itself undumpable only just before the fault, in `CrashForTests`. Now every run, restarts included, starts under `ulimit -c 0`, with `KDE_DEBUG=1` and with `timepiece-no-core` preloaded. That is `tests/e2e/no-core.c`, copied from tick-tock-table#114: it sets RLIMIT_CORE to 0 and `PR_SET_DUMPABLE` to 0 before `main`. `ulimit -c 0` alone is not enough: with the pipe to systemd-coredump, the kernel ignores RLIMIT_CORE, and each entry there starts DrKonqi's notification in the maintainer's live session.
 - Before each fault the case checks that the run logged the preload's line, and that its `/proc/PID/status` is root's when the test is not run as root. Where systemd-coredump runs, it checks that `coredumpctl` has no entry for any crashed pid, or for this build's executable, since the first crash.
-- The Dell's core at 05:00 today was not this case. It was the renderer test's `foldsAsOneObject`, which crashed in `QQuickItem::height()`, most likely on a band item rebuilt under the test. Follow-up: hold those items with `QPointer` and check them.
+- The Dell's core at 05:00 today was not this case. It was the renderer test's `foldsAsOneObject`, which crashed in `QQuickItem::height()`, on a band item rebuilt under the test: fixed in the band itself (#139, the section above).
 
 ## LW-70 after pins round 19 (2026-12-10, branch `fix/lw70-host-rect`, depends on pie-engine#102)
 

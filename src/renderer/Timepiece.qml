@@ -1894,21 +1894,26 @@ Item {
         }
 
         // Bands: status glyphs and tray icons (rule 4.7). PLACEHOLDER glyphs.
+        // The model is the two sides only, never the icon lists: a model
+        // built from them would destroy and rebuild both bands, and anything
+        // in them (a press, a hover, a reference held to them), whenever any
+        // status, tray app or visibility rule changes.
         Repeater {
-            model: [{ key: "before", icons: root.beforeIcons }, { key: "after", icons: root.afterIcons }]
+            model: ["before", "after"]
             delegate: Item {
                 id: band
-                required property var modelData
-                readonly property rect r: modelData.key === "before" ? root.drawnBefore : root.drawnAfter
+                required property string modelData
+                readonly property var bandIcons: modelData === "before" ? root.beforeIcons : root.afterIcons
+                readonly property rect r: modelData === "before" ? root.drawnBefore : root.drawnAfter
                 /// How far its icons are gathered into the clock (1: in place).
-                readonly property real gathered: Math.min(1, (root.vertical ? r.height : r.width) / Math.max(1, root.bandLength(modelData.icons.length)))
-                readonly property bool holdsStatus: root.hasStatus(modelData.icons)
-                objectName: "band-" + modelData.key
+                readonly property real gathered: Math.min(1, (root.vertical ? r.height : r.width) / Math.max(1, root.bandLength(bandIcons.length)))
+                readonly property bool holdsStatus: root.hasStatus(bandIcons)
+                objectName: "band-" + modelData
                 // For screen readers (phase 7.1): a group naming what it holds.
                 Accessible.role: Accessible.Grouping
                 Accessible.name: holdsStatus ? "Status" : "Tray apps"
                 z: 0.3 // over the pills
-                visible: modelData.icons.length > 0
+                visible: bandIcons.length > 0
                 x: r.x; y: r.y; width: r.width; height: r.height
                 opacity: root.unfold
                 // A status band takes the keyboard on hover, like the clock
@@ -1962,9 +1967,9 @@ Item {
                 Grid {
                     anchors.centerIn: parent
                     scale: band.gathered
-                    columns: root.vertical ? 1 : band.modelData.icons.length
+                    columns: root.vertical ? 1 : band.bandIcons.length
                     Repeater {
-                        model: band.modelData.icons
+                        model: band.bandIcons
                         delegate: Item {
                             id: icon
                             required property var modelData

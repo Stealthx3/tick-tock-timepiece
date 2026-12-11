@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlListReference>
@@ -1000,9 +1001,12 @@ private Q_SLOTS:
         QVERIFY(QTest::qWaitForWindowExposed(w));
         QTRY_VERIFY(!m_view->property("zoomSettling").toBool());
         QVERIFY(!m_view->property("morphing").toBool());
-        QQuickItem *clock = findItem(w->contentItem(), QStringLiteral("clock"));
-        QQuickItem *band = findItem(w->contentItem(), QStringLiteral("band-before"));
-        QQuickItem *recall = findItem(w->contentItem(), QStringLiteral("core-recall"));
+        // Held as QPointers and checked after every wait: an item rebuilt
+        // under the test fails it instead of crashing it (the Dell,
+        // 2026-12-10, before bandsOutliveIconChanges' fix).
+        const QPointer<QQuickItem> clock = findItem(w->contentItem(), QStringLiteral("clock"));
+        const QPointer<QQuickItem> band = findItem(w->contentItem(), QStringLiteral("band-before"));
+        const QPointer<QQuickItem> recall = findItem(w->contentItem(), QStringLiteral("core-recall"));
         QVERIFY(clock && band && recall);
         const auto mid = [](QQuickItem *i) { return i->mapToScene(QPointF(i->width() / 2, i->height() / 2)); };
         const double full = clock->width();
@@ -1018,6 +1022,7 @@ private Q_SLOTS:
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
         // Half way: every part is part way into the clock, together.
         QTRY_VERIFY(m_view->property("morphing").toBool() && m_view->property("poseT").toDouble() > 0.3);
+        QVERIFY2(clock && band && recall, "an item was rebuilt while folding");
         const double k = (mid(clock).x() - mid(band).x()) / bandAway;
         QVERIFY2(k > 0 && k < 1, qPrintable(QString::number(k)));
         QVERIFY(qAbs((mid(clock).x() - mid(recall).x()) / recallAway - k) < 0.02);
@@ -1026,13 +1031,48 @@ private Q_SLOTS:
         QCOMPARE(band->opacity(), recall->opacity());
         QVERIFY(clock->width() < full && clock->width() > 0.75 * full);
         QTRY_VERIFY(!m_view->property("morphing").toBool());
+        QVERIFY2(clock && band && recall, "an item was rebuilt while folding");
         QCOMPARE(clock->width(), 0.75 * full);
         QCOMPARE(band->opacity(), 0.0);
         QCOMPARE(m_view->property("inputRegion").toRectF().width(), 0.75 * full);
         // And back to the full size as it unfolds.
         QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
-        QTRY_COMPARE(clock->width(), full);
-        QTRY_COMPARE(band->opacity(), 1.0);
+        QTRY_VERIFY(!clock || clock->width() == full);
+        QTRY_VERIFY(!band || band->opacity() == 1.0);
+        QVERIFY2(clock && band && recall, "an item was rebuilt while unfolding");
+    }
+
+    // A band is built once: a glyph that comes or goes, or windows that
+    // change, change its icons, never the band itself (a press, a hover or a
+    // reference held to it would go with it). The model of the bands'
+    // Repeater used to be built from the icon lists.
+    void bandsOutliveIconChanges()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        const QPointer<QQuickItem> before = findItem(w->contentItem(), QStringLiteral("band-before"));
+        const QPointer<QQuickItem> after = findItem(w->contentItem(), QStringLiteral("band-after"));
+        QVERIFY(before && after);
+        const QStringList shown = m_view->property("alwaysShown").toStringList();
+        auto restore = qScopeGuard([&] {
+            m_view->setProperty("alwaysShown", shown);
+            QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
+        });
+        const int icons = m_view->property("icons").toList().size();
+        m_view->setProperty("alwaysShown", shown + QStringList{QStringLiteral("battery"), QStringLiteral("network")});
+        QTRY_VERIFY(m_view->property("icons").toList().size() > icons);
+        // A Repeater drops replaced delegates with deleteLater: let it run.
+        QTest::qWait(50);
+        QVERIFY2(before && after, "a glyph that came rebuilt the bands");
+        QVERIFY(findItem(before, QStringLiteral("icon-battery")) || findItem(after, QStringLiteral("icon-battery")));
+        QMetaObject::invokeMethod(m_controller, "setWindows",
+                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 799})}));
+        QTest::qWait(50);
+        QVERIFY2(before && after, "windows that changed rebuilt the bands");
+        m_view->setProperty("alwaysShown", shown);
+        QTRY_COMPARE(m_view->property("icons").toList().size(), icons);
+        QTest::qWait(50);
+        QVERIFY2(before && after, "a glyph that went rebuilt the bands");
     }
 
     // Going behind a fullscreen app fades; gone (the host unmaps) only then.
