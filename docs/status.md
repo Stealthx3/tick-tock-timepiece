@@ -1,11 +1,20 @@
 # Status
 
+## The icons in a band are kept by key (2026-12-10, branch `fix/band-icons-keyed`, after #139)
+
+- The icons' Repeater had the icon list itself as its model. Every status tick, tray change or rule rebuilt every icon in the band, which dropped their hover and animation state and cost frames.
+- Now each band's icons come from `BandIconModel` (`src/renderer/bandiconmodel.h`, Qt Core only). Timepiece.qml gives it the band's list, and it inserts, removes and moves only the icons whose keys came, went or moved. The rest it updates in place (`dataChanged`). The delegate reads `entry`, not `modelData`.
+- An icon that comes into a band that is already built fades in. **PLACEHOLDER:** no motion study covers an icon arriving, so it uses 240 ms (the hover outline's 120 ms, shown doubled) times the motion scale. **Open point for the motion studies:** how an icon arrives in, and leaves, a band.
+- Tests:
+  - `tick-tock-timepiece.renderer.bandiconmodel` (no QML, runs in CI) checks with `QAbstractItemModelTester` that the same list again changes nothing, one icon's state is one `dataChanged`, one that comes is one insert, one that goes is one remove, and a reorder is moves only.
+  - Renderer `iconsKeptByKey`, at an aligned placement: the microphone goes live in place, battery fades in while volume, microphone and network keep their delegates and stay fully shown, and battery then goes with the rest kept.
+
 ## The bands are built once (2026-12-10, branch `fix/folds-stale-band`)
 
 - The Dell recorded a core of the renderer test at 05:00: `foldsAsOneObject` crashed in `QQuickItem::height()` on the band it held. The bands' Repeater had a model built from the icon lists (`[{ key, icons: root.beforeIcons }, ...]`). Any change to a status, a tray app or a visibility rule (`setWindows` included) gave it a new array, and it destroyed and rebuilt both bands, with any press, hover or reference held to them.
 - Now the model is the two sides only (`["before", "after"]`), and each band reads its icons through `bandIcons`. Only the icons inside a band follow the lists.
 - Tests: the new `bandsOutliveIconChanges` holds both bands while a glyph comes and goes and windows change. `foldsAsOneObject` holds its items as `QPointer`s and checks them after each wait, so a rebuild fails the test instead of crashing it.
-- Still rebuilt on every change: the icons inside a band, whose Repeater has the icon list itself as its model. Nothing outside holds them, but a press on an icon is lost if a status changes during it. A keyed model would keep them; that is an open point, not part of this fix.
+- The icons inside a band were still rebuilt on every change; see the next section (integration, 2026-12-10).
 
 ## The intended test crash leaves no core and no DrKonqi (2026-12-10, branch `fix/crash-no-core`)
 

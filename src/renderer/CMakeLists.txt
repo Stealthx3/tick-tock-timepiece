@@ -5,6 +5,7 @@
 ecm_add_qml_module(TickTockTimepieceQml URI "org.ticktock.timepiece" VERSION 0.1 GENERATE_PLUGIN_SOURCE
     DEPENDENCIES "org.ticktock.themes")
 target_sources(TickTockTimepieceQml PRIVATE
+    bandiconmodel.cpp bandiconmodel.h
     moduleinfo.cpp moduleinfo.h
     timepiececontroller.cpp timepiececontroller.h
 )
