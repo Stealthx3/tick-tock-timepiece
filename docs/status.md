@@ -1,5 +1,12 @@
 # Status
 
+## The bands are built once (2026-12-10, branch `fix/folds-stale-band`)
+
+- The Dell recorded a core of the renderer test at 05:00: `foldsAsOneObject` crashed in `QQuickItem::height()` on the band it held. The bands' Repeater had a model built from the icon lists (`[{ key, icons: root.beforeIcons }, ...]`). Any change to a status, a tray app or a visibility rule (`setWindows` included) gave it a new array, and it destroyed and rebuilt both bands, with any press, hover or reference held to them.
+- Now the model is the two sides only (`["before", "after"]`), and each band reads its icons through `bandIcons`. Only the icons inside a band follow the lists.
+- Tests: the new `bandsOutliveIconChanges` holds both bands while a glyph comes and goes and windows change. `foldsAsOneObject` holds its items as `QPointer`s and checks them after each wait, so a rebuild fails the test instead of crashing it.
+- Still rebuilt on every change: the icons inside a band, whose Repeater has the icon list itself as its model. Nothing outside holds them, but a press on an icon is lost if a status changes during it. A keyed model would keep them; that is an open point, not part of this fix.
+
 ## LW-70 after pins round 19 (2026-12-10, branch `fix/lw70-host-rect`, depends on pie-engine#102)
 
 - The live Dell check after round 19 still showed the Timepiece pie's Clock face submenu close to the clock. pie-engine#98 had opened it as a whole pie, but kept it clear of the clock's circle only, without its rim overhang, and knew nothing of the band.
