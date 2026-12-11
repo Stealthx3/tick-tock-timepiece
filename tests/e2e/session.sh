@@ -145,6 +145,29 @@ show)
     "$TT_FAKE" key 1 sleep 500
     setting Layouts timepiece-status --delete
     sleep 0.5
+    # A change whose notification never came: kwriteconfig6 --notify can exit
+    # before its signal leaves (tick-tock-table#117). Written here with no
+    # notification at all, it shows nowhere until a fan is about to open,
+    # which reads the file again: what the pie shows and writes back starts
+    # from the file. Exactly one reread finds something: a second fan, and
+    # the earlier ones, find nothing new.
+    kwriteconfig6 --file ticktockrc --group Timepiece --key Face detailed
+    kwriteconfig6 --file ticktockrc --group Timepiece --key AlwaysShow "battery,volume"
+    sleep 1
+    check unnotified-not-yet-shown "classic volume" "$(prop Face) $(prop AlwaysShown)"
+    call OpenFan string:tray
+    sleep 0.5
+    check unnotified-read-at-open "detailed battery,volume" "$(prop Face) $(prop AlwaysShown)"
+    "$TT_FAKE" key 1 sleep 500
+    call OpenFan string:status
+    sleep 0.5
+    "$TT_FAKE" key 1 sleep 500
+    check unnotified-reread-once 1 "$(grep -c 'ticktockrc changed with no notification heard: face alwaysShown$' "$h/app.log")"
+    check reread-finds-nothing-else 1 "$(grep -c 'ticktockrc changed with no notification heard' "$h/app.log")"
+    setting Timepiece Face --delete
+    setting Timepiece AlwaysShow --delete
+    sleep 1
+    check notified-back "classic volume" "$(prop Face) $(prop AlwaysShown)"
     # Decision 19: the output it is on, for tick-tock-notifications, and its change signal.
     checkmatch screen-named "?*" "$(prop Screen)"
     info "screen=$(prop Screen)"

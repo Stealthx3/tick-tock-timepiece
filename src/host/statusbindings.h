@@ -342,6 +342,11 @@ public:
     }
     Q_INVOKABLE void request(double seconds);
 
+    /// Reads the file again; `changed` only if what it holds moved. For the
+    /// moment the dial is shown: a write whose notification was lost still
+    /// counts (tick-tock-table#117).
+    void reread();
+
 Q_SIGNALS:
     void changed();
 

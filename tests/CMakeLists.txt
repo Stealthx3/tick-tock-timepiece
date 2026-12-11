@@ -1,6 +1,14 @@
 # SPDX-FileCopyrightText: Tick-Tock contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+# No char data in QString::arg(): Qt 6.8 does not build it (see the top-level
+# CMakeLists.txt). The second test checks that the check finds each kind.
+add_test(NAME tick-tock-timepiece.source.no-char-arg COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/no-char-arg.sh ${PROJECT_SOURCE_DIR})
+add_test(NAME tick-tock-timepiece.source.no-char-arg-finds
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/no-char-arg.sh -f ${CMAKE_CURRENT_SOURCE_DIR}/data/char-arg-bad.cpp.txt)
+set_tests_properties(tick-tock-timepiece.source.no-char-arg-finds PROPERTIES
+    PASS_REGULAR_EXPRESSION "txt:4:.*txt:5:.*txt:6:.*txt:7:")
+
 # Milestone M0 placeholder test: the core reports the project version.
 add_executable(timepiece_core_version_test core_version_test.cpp)
 target_link_libraries(timepiece_core_version_test PRIVATE TickTock::TimepieceCore)

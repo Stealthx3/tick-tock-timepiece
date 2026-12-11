@@ -66,6 +66,7 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJSValue>
+#include <QJsonObject>
 #include <QQuickImageProvider>
 #include <QLoggingCategory>
 #include <QQmlApplicationEngine>
@@ -89,6 +90,7 @@
 #ifdef Q_OS_LINUX
 #include <sys/prctl.h>
 #endif
+#include <functional>
 #include <utility>
 
 #include <KConfig>
@@ -345,6 +347,30 @@ QVariantMap mapProperty(const QObject *o, const char *name)
     return v.canConvert<QJSValue>() && !v.canConvert<QVariantMap>() ? v.value<QJSValue>().toVariant().toMap() : v.toMap();
 }
 } // namespace
+
+/// Runs a function on a QML signal: a connection by signature takes no
+/// lambda. The relay lives as long as the sender.
+class SignalRelay : public QObject
+{
+    Q_OBJECT
+
+public:
+    SignalRelay(QObject *sender, const char *signal, std::function<void()> run)
+        : QObject(sender)
+        , m_run(std::move(run))
+    {
+        connect(sender, signal, this, SLOT(relay()));
+    }
+
+private Q_SLOTS:
+    void relay()
+    {
+        m_run();
+    }
+
+private:
+    std::function<void()> m_run;
+};
 
 /// The keyboard for The Timepiece (rule 1.11 for its pies; maintainer
 /// decision 2026-12-01 for the clock's zoom keys): a 1 x 1 transparent layer
@@ -1399,63 +1425,62 @@ int main(int argc, char **argv)
     }
     // The Timepiece's speed: [Timepiece] TimepieceSpeed, else [Animation]
     // AllEffects, in ticktockrc, followed live; --motion overrides it.
-    if (parser.isSet(motion)) {
+    const bool motionGiven = parser.isSet(motion);
+    if (motionGiven) {
         timepiece->setProperty("motionScale", parser.value(motion).toDouble());
         timepiece->setProperty("motionOverride", parser.value(motion).toDouble()); // the pies and controls too (tests)
-    } else {
-        const auto apply = [timepiece] {
-            const TimepieceSettings &s = timepieceSettings();
-            const QString speed = s.timepieceSpeed().isEmpty() ? s.allEffects() : s.timepieceSpeed();
-            timepiece->setProperty("motionScale", speedScale(speed));
-            qCInfo(lcTimepiece) << "animation speed" << speed;
-        };
-        apply();
-        static KConfigWatcher::Ptr watcher = KConfigWatcher::create(timepieceSettings().sharedConfig());
-        QObject::connect(watcher.data(), &KConfigWatcher::configChanged, timepiece, [apply](const KConfigGroup &group) {
-            if (group.name() == u"Timepiece"_s || group.name() == u"Animation"_s) {
-                timepieceSettings().load();
-                apply();
-            }
-        });
     }
     // Decision 35, way 2: Meta, unless KWin's own Meta-drag takes the press
     // (docs/status.md records which one works); then Alt.
     const QString givenModifier = parser.isSet(moveModifier) ? parser.value(moveModifier) : QString();
-    const auto applyModifier = [timepiece, givenModifier] {
-        const QString key = givenModifier.isEmpty() ? timepieceSettings().moveModifier() : givenModifier;
-        timepiece->setProperty("moveModifier", int(key == u"alt"_s ? Qt::AltModifier : Qt::MetaModifier));
+    // Settings written elsewhere (System Settings, a script) apply live: read
+    // the file again, apply what differs from what is shown, and save nothing
+    // back meanwhile. Returns the properties that moved.
+    const bool placementGiven = parser.isSet(placement);
+    const auto applySettings = [timepiece, controller, placementGiven, motionGiven, givenModifier] {
+        TimepieceSettings &s = timepieceSettings();
+        s.load(); // reads the file again
+        QStringList moved;
+        const auto set = [&moved](QObject *o, const char *name, const QVariant &value, bool same) {
+            if (!same) {
+                o->setProperty(name, value);
+                moved << QString::fromLatin1(name);
+            }
+        };
+        timepiece->setProperty("applyingSettings", true);
+        if (!placementGiven) {
+            set(controller, "defaultPlacement", s.placement(), controller->property("defaultPlacement").toString() == s.placement());
+        }
+        set(timepiece, "face", s.face(), timepiece->property("face").toString() == s.face());
+        set(timepiece, "alwaysShown", s.alwaysShow(), timepiece->property("alwaysShown").toStringList() == s.alwaysShow());
+        set(timepiece, "size", s.size(), timepiece->property("size").toString() == s.size());
+        set(timepiece, "iconOrder", s.iconOrder(), timepiece->property("iconOrder").toStringList() == s.iconOrder());
+        const QVariantMap layouts = pieLayouts();
+        set(timepiece, "layouts", layouts, QJsonObject::fromVariantMap(mapProperty(timepiece, "layouts")) == QJsonObject::fromVariantMap(layouts));
+        timepiece->setProperty("applyingSettings", false);
+        const QString key = givenModifier.isEmpty() ? s.moveModifier() : givenModifier;
+        const int modifier = int(key == u"alt"_s ? Qt::AltModifier : Qt::MetaModifier);
+        set(timepiece, "moveModifier", modifier, timepiece->property("moveModifier").toInt() == modifier);
+        if (!motionGiven) {
+            const QString speed = s.timepieceSpeed().isEmpty() ? s.allEffects() : s.timepieceSpeed();
+            const double scale = speedScale(speed);
+            if (timepiece->property("motionScale").toDouble() != scale) {
+                timepiece->setProperty("motionScale", scale);
+                moved << u"motionScale"_s;
+                qCInfo(lcTimepiece) << "animation speed" << speed;
+            }
+        }
+        return moved;
     };
-    applyModifier();
-    // Settings written elsewhere (System Settings) apply live: read them all,
-    // apply them, and save nothing back meanwhile.
+    applySettings();
     {
         static KConfigWatcher::Ptr watcher = KConfigWatcher::create(timepieceSettings().sharedConfig());
-        const bool placementGiven = parser.isSet(placement);
-        QObject::connect(watcher.data(), &KConfigWatcher::configChanged, timepiece,
-                         [timepiece, controller, placementGiven, applyModifier](const KConfigGroup &group) {
-                             if (group.name() == u"Layouts"_s) {
-                                 timepieceSettings().load(); // reads the file again
-                                 timepiece->setProperty("layouts", pieLayouts());
-                                 return;
-                             }
-                             if (group.name() != u"Timepiece"_s || group.parent().name() != u"<default>"_s) {
-                                 return;
-                             }
-                             TimepieceSettings &s = timepieceSettings();
-                             s.load();
-                             const QString place = s.placement(), face = s.face(), size = s.size();
-                             const QStringList always = s.alwaysShow(), order = s.iconOrder();
-                             timepiece->setProperty("applyingSettings", true);
-                             if (!placementGiven) {
-                                 controller->setProperty("defaultPlacement", place);
-                             }
-                             timepiece->setProperty("face", face);
-                             timepiece->setProperty("alwaysShown", always);
-                             timepiece->setProperty("size", size);
-                             timepiece->setProperty("iconOrder", order);
-                             timepiece->setProperty("applyingSettings", false);
-                             applyModifier();
-                         });
+        QObject::connect(watcher.data(), &KConfigWatcher::configChanged, timepiece, [applySettings](const KConfigGroup &group) {
+            const QString name = group.name();
+            if ((name == u"Timepiece"_s && group.parent().name() == u"<default>"_s) || name == u"Layouts"_s || name == u"Animation"_s) {
+                applySettings();
+            }
+        });
     }
     QScreen *screen = QGuiApplication::primaryScreen();
     window->setScreen(screen);
@@ -1544,7 +1569,19 @@ int main(int argc, char **argv)
                                    << component.errorString().trimmed();
         }
     }
-    bindings << new DoNotDisturbBinding(&app) << new NightLightSwitch(&app) << new HideDelayBinding(&app);
+    auto *hideDelay = new HideDelayBinding(&app);
+    bindings << new DoNotDisturbBinding(&app) << new NightLightSwitch(&app) << hideDelay;
+    // KConfig sends its notification asynchronously, and a writer that exits
+    // at once (kwriteconfig6 --notify, a script) can lose it
+    // (tick-tock-table#117). So each fan reads the file again just before it
+    // opens: what it shows, and what a pick in it writes back (Always show,
+    // Order), starts from the file, not from a value left stale.
+    new SignalRelay(timepiece, SIGNAL(fanOpening(QString)), [applySettings, hideDelay] {
+        if (const QStringList moved = applySettings(); !moved.isEmpty()) {
+            qCInfo(lcTimepiece).noquote() << "ticktockrc changed with no notification heard:" << moved.join(u' ');
+        }
+        hideDelay->reread();
+    });
     PowerStatus power;
     timepiece->setProperty("power", QVariant::fromValue<QObject *>(&power));
     NetworkStatus network;

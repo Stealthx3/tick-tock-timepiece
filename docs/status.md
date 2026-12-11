@@ -1,5 +1,7 @@
 # Status
 
+Per-PR entries are in docs/status/, newest first by file name.
+
 ## The icons in a band are kept by key (2026-12-10, branch `fix/band-icons-keyed`, after #139)
 
 - The icons' Repeater had the icon list itself as its model. Every status tick, tray change or rule rebuilt every icon in the band, which dropped their hover and animation state and cost frames.
