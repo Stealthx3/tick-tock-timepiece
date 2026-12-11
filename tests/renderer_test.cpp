@@ -1075,6 +1075,68 @@ private Q_SLOTS:
         QVERIFY2(before && after, "a glyph that went rebuilt the bands");
     }
 
+    // The icons in a band are kept by key (BandIconModel): one icon's state
+    // changes that icon in place, and one that comes fades in while the
+    // others keep their delegates and stay as they are.
+    void iconsKeptByKey()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *microphone = m_root->property("microphone").value<QObject *>();
+        QVERIFY(microphone);
+        m_view->setProperty("microphone", QVariant::fromValue(microphone));
+        // Aligned: every icon in one band, so none moves across the clock.
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-right"));
+        QTRY_COMPARE(m_controller->property("placement").toString(), QStringLiteral("bottom-right"));
+        QTRY_VERIFY(!m_view->property("centered").toBool());
+        m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume"), QStringLiteral("microphone"), QStringLiteral("network")});
+        QTRY_VERIFY(!m_view->property("morphing").toBool());
+        QTest::qWait(100);
+        const QStringList ids{QStringLiteral("volume"), QStringLiteral("microphone"), QStringLiteral("network")};
+        QList<QPointer<QQuickItem>> held;
+        for (const QString &id : ids) {
+            held << QPointer<QQuickItem>(findItem(w->contentItem(), QStringLiteral("icon-") + id));
+            QVERIFY2(held.last(), qPrintable(id));
+            QCOMPARE(held.last()->opacity(), 1.0);
+        }
+        const auto allHeld = [&] { return std::all_of(held.cbegin(), held.cend(), [](const QPointer<QQuickItem> &i) { return !i.isNull(); }); };
+
+        // One icon's state: the microphone goes live in place.
+        const QPointer<QQuickItem> liveDisc = findItem(held.at(1), QStringLiteral("live"));
+        QVERIFY(liveDisc && !liveDisc->isVisible());
+        microphone->setProperty("inUse", true);
+        QTRY_VERIFY(!liveDisc || liveDisc->isVisible());
+        QTest::qWait(50); // a replaced delegate would go with deleteLater
+        QVERIFY2(allHeld() && liveDisc, "an icon's state rebuilt the icons");
+        QVERIFY(liveDisc->isVisible());
+
+        // One comes: it fades in; the others keep their delegates and stay.
+        m_view->setProperty("motionScale", 3.0);
+        m_view->setProperty("alwaysShown", ids + QStringList{QStringLiteral("battery")});
+        QPointer<QQuickItem> battery;
+        QTRY_VERIFY((battery = findItem(w->contentItem(), QStringLiteral("icon-battery"))));
+        double lowest = battery->opacity();
+        for (int i = 0; i < 60 && battery && battery->opacity() < 1.0; ++i) {
+            for (const QPointer<QQuickItem> &icon : held) {
+                QVERIFY2(icon && icon->opacity() == 1.0, "another icon restarted while one came");
+            }
+            QTest::qWait(20);
+            lowest = std::min(lowest, battery ? battery->opacity() : 1.0);
+        }
+        QVERIFY(battery);
+        QVERIFY2(lowest < 0.5, qPrintable(QString::number(lowest)));
+        QTRY_COMPARE(battery->opacity(), 1.0);
+        QVERIFY2(allHeld(), "an icon that came rebuilt the others");
+
+        // And one goes: the rest stay.
+        m_view->setProperty("alwaysShown", ids);
+        QTRY_VERIFY(!battery);
+        QVERIFY2(allHeld(), "an icon that went rebuilt the others");
+        for (const QPointer<QQuickItem> &icon : held) {
+            QCOMPARE(icon->opacity(), 1.0);
+        }
+    }
+
     // Going behind a fullscreen app fades; gone (the host unmaps) only then.
     void fadesBehind()
     {

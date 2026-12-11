@@ -28,6 +28,15 @@ foreach(_test placement outofway tray)
         LINK_LIBRARIES TickTock::TimepieceCore Qt6::Test)
 endforeach()
 
+# The bands' icon model on its own: keyed, updated in place (no QML needed).
+if(TICKTOCK_BUILD_RENDERER)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Qml)
+    ecm_add_test(bandiconmodel_test.cpp ${PROJECT_SOURCE_DIR}/src/renderer/bandiconmodel.cpp
+        TEST_NAME tick-tock-timepiece.renderer.bandiconmodel
+        LINK_LIBRARIES Qt6::Core Qt6::Qml Qt6::Test)
+    target_include_directories(tick-tock-timepiece.renderer.bandiconmodel PRIVATE ${PROJECT_SOURCE_DIR}/src/renderer)
+endif()
+
 # The renderer and end-to-end tests need tick-tock-pie-engine's and
 # tick-tock-controls' QML modules: in the same build (the tick-tock-shell
 # integration build) or at TICKTOCK_PIEENGINE_QML_DIR and
