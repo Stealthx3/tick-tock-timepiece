@@ -7,6 +7,8 @@
 // dodge, a maximized one makes it a bead.
 
 #include <QAccessible>
+#include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -20,6 +22,7 @@
 #include <QtQuickTest/quicktest.h>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTemporaryFile>
 #ifdef TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
 #include "formlayouts.h"
@@ -34,6 +37,8 @@
 #include <functional>
 #include <memory>
 #include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace
 {
@@ -3009,6 +3014,70 @@ private Q_SLOTS:
                                 QPointF(hand->parentItem()->width() / 2, hand->parentItem()->height() / 2)).length() < 0.01,
                          qPrintable(name));
         }
+    }
+
+    // LW-40 (pie-engine#111): what a pie draws dimmed is recorded for the Pies
+    // settings preview under the id System Settings knows it by, not its
+    // menu's root id: the status menu (root "status") as timepiece-status,
+    // the Timepiece pie (root "tray") as timepiece. The placeholder home menu
+    // is never recorded, so it cannot replace the home pie's record. Every
+    // id has a descriptor here, so a record under a wrong id would show.
+    void dimsRecordedUnderThePieId()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        if (pie->metaObject()->indexOfProperty("pieId") < 0) {
+            QSKIP("the pie engine predates pieId (pie-engine#111)");
+        }
+        // The test's own data and state folders (tests/CMakeLists.txt).
+        const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+        const QString stateFile = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + u"/ticktockstaterc"_s;
+        QVERIFY2(data.contains(u"renderer-data"_s) && stateFile.contains(u"renderer-state"_s), qPrintable(data + u' ' + stateFile));
+        QVERIFY(QDir().mkpath(data + u"/tick-tock/pies"_s));
+        for (const QString &id : {u"timepiece"_s, u"timepiece-status"_s, u"status"_s, u"tray"_s, u"home"_s}) {
+            QFile descriptor(data + u"/tick-tock/pies/"_s + id + u".json"_s);
+            QVERIFY(descriptor.open(QIODevice::WriteOnly));
+            descriptor.write("{}");
+        }
+        QFile::remove(stateFile);
+        const auto recorded = [&] {
+            QFile file(stateFile);
+            QStringList keys;
+            if (file.open(QIODevice::ReadOnly)) {
+                bool inGroup = false;
+                for (const QByteArray &line : file.readAll().split('\n')) {
+                    if (line.startsWith('[')) {
+                        inGroup = line.trimmed() == "[DimmedSlices]";
+                    } else if (inGroup && line.contains('=')) {
+                        keys << QString::fromUtf8(line.left(line.indexOf('=')));
+                    }
+                }
+            }
+            keys.sort();
+            return keys.join(u' ');
+        };
+        // The placeholder home menu first: a pie after it records again.
+        QVERIFY(!m_view->property("home").value<QObject *>());
+        for (const QString kind : {u"home"_s, u"status"_s, u"tray"_s}) {
+            QVariant opened;
+            QVERIFY(QMetaObject::invokeMethod(m_view, "openFan", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, kind), Q_ARG(QVariant, false),
+                                              Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant())));
+            QVERIFY2(opened.toBool(), qPrintable(kind));
+            QTRY_VERIFY(pie->property("open").toBool());
+            QCOMPARE(pie->property("recordDims").toBool(), kind != u"home"_s);
+            QMetaObject::invokeMethod(pie, "dismiss");
+            QTRY_VERIFY(!pie->property("open").toBool());
+        }
+        QTRY_COMPARE(recorded(), u"timepiece timepiece-status"_s);
+        QTest::qWait(50);
+        QCOMPARE(recorded(), u"timepiece timepiece-status"_s);
+        // What the preview reads: the hide delay has no binding here, so the
+        // Notifications ring dims it.
+        QVariantMap dimmed;
+        QVERIFY(QMetaObject::invokeMethod(pie, "dimmedSlices", Q_RETURN_ARG(QVariantMap, dimmed), Q_ARG(QString, u"timepiece"_s),
+                                          Q_ARG(QStringList, QStringList{u"notifications"_s})));
+        QVERIFY2(dimmed.contains(u"delay"_s), qPrintable(QStringList(dimmed.keys()).join(u' ')));
     }
 
     void cleanup()
