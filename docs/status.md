@@ -7,12 +7,18 @@
 - Tests: the new `bandsOutliveIconChanges` holds both bands while a glyph comes and goes and windows change. `foldsAsOneObject` holds its items as `QPointer`s and checks them after each wait, so a rebuild fails the test instead of crashing it.
 - Still rebuilt on every change: the icons inside a band, whose Repeater has the icon list itself as its model. Nothing outside holds them, but a press on an icon is lost if a status changes during it. A keyed model would keep them; that is an open point, not part of this fix.
 
+## The intended test crash leaves no core and no DrKonqi (2026-12-10, branch `fix/crash-no-core`)
+
+- `e2e.crash` faults the host on purpose four times: the first crash, two restarts, and the crash the restart-loop guard keeps down. Each run used to make itself undumpable only just before the fault, in `CrashForTests`. Now every run, restarts included, starts under `ulimit -c 0`, with `KDE_DEBUG=1` and with `timepiece-no-core` preloaded. That is `tests/e2e/no-core.c`, copied from tick-tock-table#114: it sets RLIMIT_CORE to 0 and `PR_SET_DUMPABLE` to 0 before `main`. `ulimit -c 0` alone is not enough: with the pipe to systemd-coredump, the kernel ignores RLIMIT_CORE, and each entry there starts DrKonqi's notification in the maintainer's live session.
+- Before each fault the case checks that the run logged the preload's line, and that its `/proc/PID/status` is root's when the test is not run as root. Where systemd-coredump runs, it checks that `coredumpctl` has no entry for any crashed pid, or for this build's executable, since the first crash.
+- The Dell's core at 05:00 today was not this case. It was the renderer test's `foldsAsOneObject`, which crashed in `QQuickItem::height()`, on a band item rebuilt under the test: fixed in the band itself (#139, the section above).
+
 ## LW-70 after pins round 19 (2026-12-10, branch `fix/lw70-host-rect`, depends on pie-engine#102)
 
 - The live Dell check after round 19 still showed the Timepiece pie's Clock face submenu close to the clock. pie-engine#98 had opened it as a whole pie, but kept it clear of the clock's circle only, without its rim overhang, and knew nothing of the band.
 - pie-engine#102 adds `Anchor::hostRect`. The Timepiece now passes `hostRect` to `summonFanJson`: its footprint, plus the clock where it bulges past the pills. A submenu of any of its fans opens as a whole pie on screen, with its rim and overhang clear of the band and the clock.
 - Test: renderer `timepiecePieSubmenusClearOfTheTimepiece` opens every submenu of the Timepiece pie at bottom center and at bottom-right. Without `hostRect`, it fails for Size, Notifications, Clock face and Always show.
-- **Open point, the engine's:** Move (ten placements, more than eight) opens in the pie's place as a reel. The engine lays out in-place levels before the anchor's clearance, so `hostRect` does not move it, and it sits over the band. The test marks this `QEXPECT_FAIL`; remove that line once the engine applies `hostRect` to in-place levels (pie-engine#105).
+- Move (ten placements, more than eight) opens in the pie's place as a reel. Since pie-engine#105 (pins round 20) the engine holds in-place levels to `hostRect` too, so the reel clears the band. The test's `QEXPECT_FAIL` for it is gone: the reel is checked like every other submenu.
 
 ## After the fix pass (2026-12-10)
 
@@ -48,7 +54,6 @@ Interface needs:
   - the label layout beside a description (LW-69);
   - the Plasma icon mapping (LW-45).
 - **tick-tock-pie-engine:**
-  - `hostRect` for in-place reels and controls of an anchored pie (LW-70, pie-engine#105);
   - a file watch in `RememberedZoom` if restored files should apply live (LW-78).
 - **tick-tock-home-search:** LW-04, the Table action's restart of The Timepiece.
 

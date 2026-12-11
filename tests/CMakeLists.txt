@@ -154,6 +154,12 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
     set(_cases dodge covering zoom bead behind recall bandedges textaa)
     if(TICKTOCK_TIMEPIECE_HAS_KCRASH)
         list(APPEND _cases crash)
+        # Preloaded into the process the case crash crashes on purpose, and
+        # its restarts: no core, no systemd-coredump entry, no DrKonqi
+        # (as tick-tock-table#114).
+        enable_language(C)
+        add_library(timepiece-no-core MODULE e2e/no-core.c)
+        set_target_properties(timepiece-no-core PROPERTIES AUTOMOC OFF LINKER_LANGUAGE C PREFIX "")
     endif()
     find_program(_python3 python3)
     if(_python3)
@@ -213,6 +219,10 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
     # Text without colour fringes on the translucent surface (TP-13).
     set_tests_properties(tick-tock-timepiece.e2e.textaa PROPERTIES ENVIRONMENT
         "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_EDGES=$<TARGET_FILE:timepiece-test-edges>")
+    if(crash IN_LIST _cases)
+        set_tests_properties(tick-tock-timepiece.e2e.crash PROPERTIES ENVIRONMENT
+            "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_NOCORE=$<TARGET_FILE:timepiece-no-core>")
+    endif()
     if(home IN_LIST _cases)
         if(TICKTOCK_HOME_EXECUTABLE)
             get_filename_component(_home_bin "${TICKTOCK_HOME_EXECUTABLE}" DIRECTORY)
