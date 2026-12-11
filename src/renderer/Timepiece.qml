@@ -1352,6 +1352,17 @@ Item {
         pieAbove = !clockPie
         pieOnTop = pieAbove
         controller.held = true
+        // What it draws dimmed is recorded for the Pies settings preview
+        // (LW-40, pie-engine#111) under the id System Settings knows it by:
+        // the status menu (root "status") as timepiece-status, the Timepiece
+        // pie (root "tray") as timepiece; other menus under their root id,
+        // which the engine records only where a descriptor has it. The
+        // placeholder home menu never replaces the home pie's record.
+        // (An engine before #111 has neither property.)
+        if ("pieId" in pie) {
+            pie.pieId = editable
+            pie.recordDims = !(kind === "home" && !homeJson)
+        }
         let ok
         if (typeof pie.summonFanJson === "function") {
             ok = pie.summonFanJson(json, f.x, f.y, f.corner ? PieController.CornerFan : PieController.EdgeFan,

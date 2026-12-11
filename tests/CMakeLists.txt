@@ -87,7 +87,7 @@ if(TICKTOCK_BUILD_RENDERER AND _have_engine_qml)
         target_compile_definitions(${_t} PRIVATE TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS=1)
     endif()
     set_tests_properties(tick-tock-timepiece.renderer.timepiece PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-config")
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-data;XDG_STATE_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-state")
 elseif(TICKTOCK_BUILD_RENDERER)
     message(STATUS "tick-tock-timepiece: the renderer test needs the org.ticktock.pieengine, org.ticktock.controls and org.ticktock.input QML modules and the input matrix; skipped")
 endif()
