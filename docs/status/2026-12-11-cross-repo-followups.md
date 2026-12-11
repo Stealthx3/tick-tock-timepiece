@@ -19,6 +19,7 @@ Integration's three follow-ups for every component, in one PR.
 ## 3. Status entries per PR
 
 - From this PR on, each PR adds its own `docs/status/<YYYY-MM-DD>-<short-branch>.md`. `docs/status.md` keeps its header, a line pointing here, and its older sections, unmoved.
+- `CLAUDE.md`'s status lines now describe this convention (maintainer, 2026-12-11, `Decisions-answered-2026-12-01.md`); no other line of it changed.
 
 ## Open points
 
