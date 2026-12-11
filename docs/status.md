@@ -5,7 +5,7 @@
 - The live Dell check after round 19 still showed the Timepiece pie's Clock face submenu close to the clock. pie-engine#98 had opened it as a whole pie, but kept it clear of the clock's circle only, without its rim overhang, and knew nothing of the band.
 - pie-engine#102 adds `Anchor::hostRect`. The Timepiece now passes `hostRect` to `summonFanJson`: its footprint, plus the clock where it bulges past the pills. A submenu of any of its fans opens as a whole pie on screen, with its rim and overhang clear of the band and the clock.
 - Test: renderer `timepiecePieSubmenusClearOfTheTimepiece` opens every submenu of the Timepiece pie at bottom center and at bottom-right. Without `hostRect`, it fails for Size, Notifications, Clock face and Always show.
-- **Open point, the engine's:** Move (ten placements, more than eight) opens in the pie's place as a reel. The engine lays out in-place levels before the anchor's clearance, so `hostRect` does not move it, and it sits over the band. The test marks this `QEXPECT_FAIL`; remove that line once the engine applies `hostRect` to in-place levels (pie-engine#105).
+- Move (ten placements, more than eight) opens in the pie's place as a reel. Since pie-engine#105 (pins round 20) the engine holds in-place levels to `hostRect` too, so the reel clears the band. The test's `QEXPECT_FAIL` for it is gone: the reel is checked like every other submenu.
 
 ## After the fix pass (2026-12-10)
 
@@ -41,7 +41,6 @@ Interface needs:
   - the label layout beside a description (LW-69);
   - the Plasma icon mapping (LW-45).
 - **tick-tock-pie-engine:**
-  - `hostRect` for in-place reels and controls of an anchored pie (LW-70, pie-engine#105);
   - a file watch in `RememberedZoom` if restored files should apply live (LW-78).
 - **tick-tock-home-search:** LW-04, the Table action's restart of The Timepiece.
 
