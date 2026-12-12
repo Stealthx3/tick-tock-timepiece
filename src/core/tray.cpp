@@ -3,6 +3,8 @@
 
 #include "tray.h"
 
+#include <algorithm>
+
 namespace ticktock::timepiece
 {
 
@@ -31,6 +33,9 @@ std::optional<TrayVisibility> trayVisibilityNamed(std::string_view name)
     if (name == "never") {
         return TrayVisibility::Never;
     }
+    if (name == "active") {
+        return TrayVisibility::WhenActive;
+    }
     return std::nullopt;
 }
 
@@ -43,6 +48,8 @@ std::string_view nameOf(TrayVisibility v)
         return "attention";
     case TrayVisibility::Never:
         return "never";
+    case TrayVisibility::WhenActive:
+        return "active";
     }
     return {};
 }
@@ -55,7 +62,24 @@ bool trayItemShows(TrayStatus status, TrayVisibility visibility, bool alwaysShow
     if (alwaysShown || visibility == TrayVisibility::Always) {
         return true;
     }
+    if (visibility == TrayVisibility::WhenActive) {
+        return status != TrayStatus::Passive;
+    }
     return status == TrayStatus::NeedsAttention;
+}
+
+TrayVisibility trayVisibilityFromPlasma(const PlasmaTraySettings &plasma, std::string_view id)
+{
+    const auto listed = [id](const std::vector<std::string> &list) {
+        return std::find(list.begin(), list.end(), id) != list.end();
+    };
+    if (plasma.showAll || listed(plasma.shown)) {
+        return TrayVisibility::Always;
+    }
+    if (listed(plasma.hidden)) {
+        return TrayVisibility::WhenNeedsAttention;
+    }
+    return TrayVisibility::WhenActive;
 }
 
 namespace

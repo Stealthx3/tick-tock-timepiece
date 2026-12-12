@@ -36,6 +36,7 @@
 #include "audiodevices.h"
 #include "microphonestatus.h"
 #endif
+#include "plasmatray.h"
 #include "trayhost.h"
 #include "windowwatcher.h"
 
@@ -492,6 +493,8 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString TraySettings READ traySettingsText)
     /// The status glyphs showing, by id, "|"-separated (rule 4.12).
     Q_PROPERTY(QString StatusGlyphs READ statusGlyphs)
+    /// The tray apps in the bands now, by key ("|"-joined; tests).
+    Q_PROPERTY(QString BandTray READ bandTray)
     /// The name at an open reel's marker, or "".
     Q_PROPERTY(QString ReelMarker READ reelMarker)
 
@@ -722,6 +725,14 @@ public:
             out << line;
         }
         return out.join(u"; "_s);
+    }
+    QString bandTray() const
+    {
+        QStringList out;
+        for (const QVariant &v : m_root->property("visibleTray").toList()) {
+            out << v.toMap().value(u"key"_s).toString();
+        }
+        return out.join(u'|');
     }
     QString statusGlyphs() const
     {
@@ -1419,6 +1430,22 @@ int main(int argc, char **argv)
         timepiece->setProperty("trayFullScreen", fullScreen);
         timepiece->setProperty("trayScreens", screens);
         timepiece->setProperty("traySchedule", schedule);
+    }
+    // A tray app with no setting of its own shows as Plasma's system tray
+    // has it (the maintainer, 2026-12-12), read live from Plasma's file.
+    {
+        auto *plasmaTray = new PlasmaTray(PlasmaTray::defaultPath(), &app);
+        const auto give = [timepiece, plasmaTray] {
+            const QVariantMap p = plasmaTray->settings();
+            qCInfo(lcTimepiece).noquote() << "Plasma's system tray:"
+                                << (p.isEmpty() ? u"none"_s
+                                                : u"%1 shown, %2 hidden%3"_s.arg(p.value(u"shown"_s).toStringList().size())
+                                                      .arg(p.value(u"hidden"_s).toStringList().size())
+                                                      .arg(p.value(u"showAll"_s).toBool() ? u", all shown"_s : QString()));
+            timepiece->setProperty("plasmaTray", p);
+        };
+        give();
+        QObject::connect(plasmaTray, &PlasmaTray::changed, timepiece, give);
     }
     if (parser.isSet(rebead)) {
         controller->setProperty("rebeadDelay", parser.value(rebead).toInt());

@@ -21,6 +21,8 @@
 #   tray       a tray app asking for attention shows in a band; a click
 #              activates it; a right-click opens its own menu as a fan with a
 #              hub naming it; choosing Open reaches the app (DBusMenu)
+#   plasmatray a passive tray app with no setting shows as Plasma's system tray has
+#              it (appletsrc, read live): hidden, shown, show all, no file
 #   trayband   a left click on a band of tray apps only starts no carry (the
 #              input region stays The Timepiece's); Esc ends a carry
 #   statuskey  Meta+Alt+T (the KWin script) opens the status pie (TP-15)

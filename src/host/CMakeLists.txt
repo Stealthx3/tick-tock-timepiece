@@ -30,6 +30,7 @@ add_executable(tick-tock-timepiece
     statussources.cpp statussources.h
     homelink.cpp homelink.h
     windowslink.cpp windowslink.h dbusintrospection.h
+    plasmatray.cpp plasmatray.h
 )
 # Its settings: a KConfigXT class over [Timepiece] in ticktockrc (decision 18).
 kconfig_target_kcfg_file(tick-tock-timepiece FILE timepiecesettings.kcfg CLASS_NAME TimepieceSettings

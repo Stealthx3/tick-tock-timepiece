@@ -168,6 +168,22 @@ bool TimepieceController::trayItemShows(const QString &status, const QString &vi
     return ticktock::timepiece::trayItemShows(st, vis, alwaysShown);
 }
 
+QString TimepieceController::plasmaTrayVisibility(const QVariantMap &plasma, const QString &id) const
+{
+    if (plasma.isEmpty()) {
+        return {};
+    }
+    PlasmaTraySettings settings;
+    settings.showAll = plasma.value(QStringLiteral("showAll")).toBool();
+    for (const QString &i : plasma.value(QStringLiteral("shown")).toStringList()) {
+        settings.shown.push_back(i.toStdString());
+    }
+    for (const QString &i : plasma.value(QStringLiteral("hidden")).toStringList()) {
+        settings.hidden.push_back(i.toStdString());
+    }
+    return q(nameOf(trayVisibilityFromPlasma(settings, id.toStdString())));
+}
+
 QString TimepieceController::effectiveTrayVisibility(const QString &visibility, const QString &schedule, const QDateTime &when) const
 {
     const auto vis = trayVisibilityNamed(visibility.toStdString()).value_or(defaultTrayVisibility);

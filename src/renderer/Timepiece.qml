@@ -88,8 +88,21 @@ Item {
     /// same when it restarts; its "service/path" only when it has none.
     function trayKey(t) { return t.appId || t.id }
     /// Per tray app key: "always", "attention" or "never" (Configure… in the
-    /// Timepiece pie, rule 4.15); the shell settings list's default is "attention".
+    /// Timepiece pie, rule 4.15). An app with no key takes its visibility
+    /// from Plasma's system tray (trayDefaultVisibility).
     property var trayVisibility: ({})
+    /// Plasma's system tray settings, as the host reads them live from
+    /// plasma-org.kde.plasma.desktop-appletsrc: { showAll, shown: [Ids],
+    /// hidden: [Ids] }, or empty when Plasma has none (no system tray).
+    property var plasmaTray: ({})
+    /// The visibility of a tray app with no Tick-Tock setting (the
+    /// maintainer, 2026-12-12): what Plasma's system tray gives it, by its
+    /// Id (shown: "always"; hidden: "attention"; neither: "active", Plasma's
+    /// own rule); without Plasma's settings the shell settings list's
+    /// default, "attention".
+    function trayDefaultVisibility(key) {
+        return controller.plasmaTrayVisibility(plasmaTray, key) || "attention"
+    }
     /// Per tray app key: true when it peeks over full-screen apps (rule 4.15,
     /// "in full screen"; the exception to rule 4.20). Kept, not acted on yet
     /// (open point).
@@ -109,7 +122,7 @@ Item {
     property string screenName: Screen.name
     /// The visibility in effect for a tray app now (its schedule applied).
     function trayVisibilityNow(key) {
-        const v = trayVisibility[key] || "attention"
+        const v = trayVisibility[key] || trayDefaultVisibility(key)
         const s = traySchedule[key]
         return s ? controller.effectiveTrayVisibility(v, s, now) : v
     }

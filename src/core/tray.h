@@ -31,6 +31,11 @@ enum class TrayVisibility {
     Always,
     WhenNeedsAttention, ///< The shell settings list's default.
     Never,
+    /// Plasma's own rule for a tray item it has no setting for: shown while
+    /// its status is Active or NeedsAttention, not while Passive. Taken from
+    /// Plasma's system tray only (trayVisibilityFromPlasma); not offered in
+    /// Configure….
+    WhenActive,
 };
 inline constexpr TrayVisibility defaultTrayVisibility = TrayVisibility::WhenNeedsAttention;
 std::optional<TrayVisibility> trayVisibilityNamed(std::string_view name);
@@ -41,6 +46,24 @@ std::string_view nameOf(TrayVisibility v);
 /// PLACEHOLDER (open point): how Always show and the Configure… setting
 /// combine is not written down; here Always show is the same as Always.
 bool trayItemShows(TrayStatus status, TrayVisibility visibility, bool alwaysShown);
+
+/// Plasma's system tray settings: the [General] group of the containment
+/// whose plugin is org.kde.plasma.private.systemtray, in
+/// plasma-org.kde.plasma.desktop-appletsrc. Items are named by their
+/// StatusNotifierItem Id, as Plasma matches them.
+struct PlasmaTraySettings {
+    bool showAll = false; ///< showAllItems
+    std::vector<std::string> shown; ///< shownItems
+    std::vector<std::string> hidden; ///< hiddenItems
+};
+
+/// The visibility a tray app with no Tick-Tock setting takes from Plasma's
+/// system tray (the maintainer, 2026-12-12), by its Id: Always when Plasma
+/// shows every item or lists it as shown, When it needs attention when it
+/// lists it as hidden, else Plasma's own rule (WhenActive). Shown wins over
+/// hidden, as in Plasma. Without Plasma's settings the caller keeps
+/// defaultTrayVisibility.
+TrayVisibility trayVisibilityFromPlasma(const PlasmaTraySettings &plasma, std::string_view id);
 
 // ---- When and where (maintainer decision 40, 2026-11-30) -------------------
 //

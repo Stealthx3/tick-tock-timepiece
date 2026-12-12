@@ -32,6 +32,45 @@ private Q_SLOTS:
         QVERIFY(!trayItemShows(TrayStatus::Passive, TrayVisibility::Never, true));
     }
 
+    // The maintainer, 2026-12-12: an app with no Tick-Tock setting takes its
+    // visibility from Plasma's system tray, matched on its Id.
+    // The lists are an example of a desktop's tray.
+    void defaultsFromPlasmasTray()
+    {
+        const PlasmaTraySettings plasma{false,
+                                        {"discord_status_icon_1", "KeePassXC", "KTailctl", "Nextcloud"},
+                                        {"AppRun.wrapped", "Claude_status_icon_1", "CoolerControl", "spotify-client"}};
+        // shownItems: Always.
+        QCOMPARE(trayVisibilityFromPlasma(plasma, "KeePassXC"), TrayVisibility::Always);
+        QCOMPARE(trayVisibilityFromPlasma(plasma, "Nextcloud"), TrayVisibility::Always);
+        QVERIFY(trayItemShows(TrayStatus::Passive, trayVisibilityFromPlasma(plasma, "KTailctl"), false));
+        // hiddenItems: When it needs attention.
+        QCOMPARE(trayVisibilityFromPlasma(plasma, "spotify-client"), TrayVisibility::WhenNeedsAttention);
+        QVERIFY(!trayItemShows(TrayStatus::Active, trayVisibilityFromPlasma(plasma, "CoolerControl"), false));
+        QVERIFY(trayItemShows(TrayStatus::NeedsAttention, trayVisibilityFromPlasma(plasma, "CoolerControl"), false));
+        // In neither list: Plasma's own rule, shown while Active or
+        // NeedsAttention, not while Passive.
+        const TrayVisibility other = trayVisibilityFromPlasma(plasma, "org.kde.kdeconnect");
+        QCOMPARE(other, TrayVisibility::WhenActive);
+        QVERIFY(!trayItemShows(TrayStatus::Passive, other, false));
+        QVERIFY(trayItemShows(TrayStatus::Active, other, false));
+        QVERIFY(trayItemShows(TrayStatus::NeedsAttention, other, false));
+        // Matched on the exact Id, as Plasma does.
+        QCOMPARE(trayVisibilityFromPlasma(plasma, "keepassxc"), TrayVisibility::WhenActive);
+        QCOMPARE(trayVisibilityFromPlasma(plasma, "KeePass"), TrayVisibility::WhenActive);
+        // Shown wins over hidden, as in Plasma.
+        const PlasmaTraySettings both{false, {"App"}, {"App"}};
+        QCOMPARE(trayVisibilityFromPlasma(both, "App"), TrayVisibility::Always);
+        // showAllItems: Always for every app, hidden ones too.
+        PlasmaTraySettings all = plasma;
+        all.showAll = true;
+        QCOMPARE(trayVisibilityFromPlasma(all, "spotify-client"), TrayVisibility::Always);
+        QCOMPARE(trayVisibilityFromPlasma(all, "org.kde.kdeconnect"), TrayVisibility::Always);
+        // Always show and Never still act on it.
+        QVERIFY(trayItemShows(TrayStatus::Passive, TrayVisibility::WhenActive, true));
+        QVERIFY(!trayItemShows(TrayStatus::NeedsAttention, TrayVisibility::Never, false));
+    }
+
     // Maintainer decision 40: "On a schedule".
     void scheduleParsesAndWrites()
     {
@@ -92,7 +131,7 @@ private Q_SLOTS:
     {
         QCOMPARE(trayStatusNamed("NeedsAttention").value(), TrayStatus::NeedsAttention);
         QVERIFY(!trayStatusNamed("Bogus"));
-        for (TrayVisibility v : {TrayVisibility::Always, TrayVisibility::WhenNeedsAttention, TrayVisibility::Never}) {
+        for (TrayVisibility v : {TrayVisibility::Always, TrayVisibility::WhenNeedsAttention, TrayVisibility::Never, TrayVisibility::WhenActive}) {
             QCOMPARE(trayVisibilityNamed(nameOf(v)).value(), v);
         }
         int n = 0;

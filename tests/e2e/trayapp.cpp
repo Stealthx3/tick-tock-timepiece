@@ -126,7 +126,12 @@ int main(int argc, char **argv)
         item.setIconByName(QStringLiteral("dialog-information"));
     }
     item.setCategory(KStatusNotifierItem::ApplicationStatus);
-    item.setStatus(KStatusNotifierItem::NeedsAttention);
+    // TICKTOCK_TEST_TRAY_STATUS=Passive or Active: another status than the
+    // default NeedsAttention (the plasmatray case).
+    const QByteArray status = qgetenv("TICKTOCK_TEST_TRAY_STATUS");
+    item.setStatus(status == "Passive" ? KStatusNotifierItem::Passive
+                       : status == "Active" ? KStatusNotifierItem::Active
+                                            : KStatusNotifierItem::NeedsAttention);
     auto *menu = new QMenu;
     QObject::connect(menu->addAction(QStringLiteral("Open")), &QAction::triggered, [&] {
         log("open");
