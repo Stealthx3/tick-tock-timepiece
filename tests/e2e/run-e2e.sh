@@ -24,7 +24,9 @@
 #   trayband   a left click on a band of tray apps only starts no carry (the
 #              input region stays The Timepiece's); Esc ends a carry
 #   statuskey  Meta+Alt+T (the KWin script) opens the status pie (TP-15)
-#   a11y       the clock, core buttons and band icons on the accessibility bus (phase 7.1)
+#   a11y       the clock, core buttons and band icons on the accessibility bus, an
+#              icon Always show adds or removes, the status pie and the
+#              Notifications ring (phase 7.1)
 #   traypie    a right-click on the clock opens the Timepiece pie (seven slices);
 #              Clock face, Digital changes the face; Move, Top center moves it
 #   bandedges  at 1366x768 (TICKTOCK_TEST_SIZE), four placements and three
