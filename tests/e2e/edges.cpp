@@ -11,12 +11,17 @@
 //                             (text without colour fringes, TP-13; see fringe())
 // The side is where the band's outer end is. Writes "check <label>-<name>
 // ok|FAIL ..." and "info ..." lines (session.sh appends them to its result):
-//   diagonal-aa      each row across both chamfers has a partly covered
-//                    pixel (anti-aliased), and its covered length changes by
-//                    the same amount from row to row (the edge is straight)
+//   round-end        the outer end is a semicircle, half the band's
+//                    thickness in radius (the maintainer, 2026-12-12): each
+//                    row's covered length is the circle's, within 0.6 px (an
+//                    angled end, or a blunt nose, is not)
+//   round-aa         the curve is anti-aliased: every row where it is steep
+//                    (more than 0.7 of the radius from the middle, its edge
+//                    crossing a pixel or more) has a partly covered pixel,
+//                    and so do most rows (an aliased curve has none); a row
+//                    where it is nearly upright may land on a pixel edge
 //   straight-edges   the long edges, along a stretch of the band, are each
 //                    one whole row: nothing partly covered
-//   nose             the blunt nose is one whole column
 //   ticks-even       the clock's ticks along the inner edge are evenly spaced
 // With a crop prefix it also writes the tip over a light background (the
 // sticky note's cream, #f7eac0) at 1x and at 8x, nearest and smooth.
@@ -189,7 +194,7 @@ int main(int argc, char **argv)
         check("snapshot", false, QStringLiteral("no band at %1,%2").arg(r.left()).arg(yc));
         return 0;
     }
-    // Its long edges, on a column clear of the chamfer.
+    // Its long edges, on a column clear of the round end.
     const int clear = nose - qRound(1.4 * r.height());
     int top = -1, bottom = -1;
     for (int y = r.top() - 6; y <= r.bottom() + 6; ++y) {
@@ -218,61 +223,55 @@ int main(int argc, char **argv)
     }
     check("straight-edges", soft.isEmpty(), soft.isEmpty() ? QStringLiteral("whole rows") : soft.mid(0, 6).join(QLatin1Char(' ')));
 
-    // (b) The nose: its middle stretch is one whole column.
-    soft.clear();
-    for (int y = top + int(std::ceil(0.3 * t)) + 1; y <= top + int(std::floor(0.7 * t)) - 1; ++y) {
-        for (int x = nose - 3; x <= nose + 3; ++x) {
-            if (partial(alpha(x, y))) {
-                soft << QStringLiteral("%1,%2=%3").arg(x).arg(y).arg(alpha(x, y), 0, 'f', 2);
-            }
+    // (a) The round end: a semicircle of radius t / 2 centred on the band's
+    // middle line. Each row's covered length from the straight column is
+    // the straight part plus the circle's half-chord there; the straight
+    // part is measured on the middle row. The two rows at each long edge,
+    // where the circle meets them almost flat, are left out.
+    const double R = t / 2.0;
+    const double mid = top + R;
+    const auto covered = [&](int y) {
+        double sum = 0;
+        for (int x = clear; x <= nose + 3; ++x) {
+            sum += alpha(x, y);
+        }
+        return sum;
+    };
+    const int ym = int(std::floor(mid - 0.5)); // a middle row
+    const double dm = std::abs(ym + 0.5 - mid);
+    const double straight = covered(ym) - std::sqrt(std::max(0.0, R * R - dm * dm));
+    QStringList off, flat, shown;
+    int rows = 0, softRows = 0;
+    for (int y = top + 2; y <= bottom - 2; ++y) {
+        const double d = std::abs(y + 0.5 - mid);
+        const double want = straight + std::sqrt(std::max(0.0, R * R - d * d));
+        const double got = covered(y);
+        shown << QString::number(got - straight, 'f', 1);
+        if (std::abs(got - want) > 0.6) {
+            off << QStringLiteral("row %1 %2 vs %3").arg(y).arg(got - straight, 0, 'f', 2).arg(want - straight, 0, 'f', 2);
+        }
+        bool hasPartial = false;
+        for (int x = clear; x <= nose + 3; ++x) {
+            hasPartial = hasPartial || partial(alpha(x, y));
+        }
+        ++rows;
+        softRows += hasPartial ? 1 : 0;
+        if (!hasPartial && d >= 0.7 * R && d <= R - 1) {
+            flat << QStringLiteral("row %1 has no partly covered pixel").arg(y);
         }
     }
-    check("nose", soft.isEmpty(), soft.isEmpty() ? QStringLiteral("whole column") : soft.mid(0, 6).join(QLatin1Char(' ')));
-
-    // (a) The chamfers: each row has a partly covered pixel, and its covered
-    // length steps evenly row to row (the slope; an aliased edge steps by
-    // whole pixels). The first and last row, at the corners, are left out.
-    const int rise = int(std::floor(0.3 * t));
-    QStringList rows, bad;
-    for (const int dir : {1, -1}) {
-        const QString which = dir > 0 ? QStringLiteral("upper") : QStringLiteral("lower");
-        QList<double> lengths;
-        for (int i = 1; i < rise; ++i) {
-            const int y = dir > 0 ? top + i : bottom - i;
-            double sum = 0;
-            bool hasPartial = false;
-            for (int x = clear; x <= nose + 3; ++x) {
-                sum += alpha(x, y);
-                hasPartial = hasPartial || (alpha(x, y) > 0.1 && alpha(x, y) < 0.9);
-            }
-            lengths << sum;
-            if (!hasPartial) {
-                bad << QStringLiteral("row %1 has no partly covered pixel").arg(y);
-            }
-        }
-        if (lengths.size() < 3) {
-            bad << QStringLiteral("only %1 chamfer rows").arg(lengths.size());
-            continue;
-        }
-        const double mean = (lengths.last() - lengths.first()) / (lengths.size() - 1);
-        QStringList steps;
-        for (qsizetype i = 1; i < lengths.size(); ++i) {
-            const double step = lengths[i] - lengths[i - 1];
-            steps << QString::number(step, 'f', 2);
-            if (std::abs(step - mean) > 0.35) {
-                bad << QStringLiteral("%1 chamfer step %2 vs %3").arg(which).arg(step, 0, 'f', 2).arg(mean, 0, 'f', 2);
-            }
-        }
-        rows << QStringLiteral("%1 %2").arg(which, steps.join(QLatin1Char(' ')));
+    if (softRows < 0.8 * rows) {
+        flat << QStringLiteral("only %1 of %2 rows anti-aliased").arg(softRows).arg(rows);
     }
-    std::printf("info %s chamfer steps: %s\n", qPrintable(label), qPrintable(rows.join(QStringLiteral("; "))));
-    check("diagonal-aa", bad.isEmpty(), bad.isEmpty() ? QStringLiteral("anti-aliased, even") : bad.mid(0, 4).join(QStringLiteral("; ")));
+    std::printf("info %s round end, half-chords by row (radius %.1f): %s\n", qPrintable(label), R, qPrintable(shown.join(QLatin1Char(' '))));
+    check("round-end", off.isEmpty(), off.isEmpty() ? QStringLiteral("a semicircle") : off.mid(0, 4).join(QStringLiteral("; ")));
+    check("round-aa", flat.isEmpty(), flat.isEmpty() ? QStringLiteral("anti-aliased, %1 of %2 rows").arg(softRows).arg(rows) : flat.mid(0, 4).join(QStringLiteral("; ")));
 
     // (c) The ticks: a row just inside the inner edge, on the side with ticks.
     QString tickInfo;
     bool ticksOk = false;
     for (const int y : {top + 3, bottom - 3}) {
-        const int from = std::max(0, r.left() + 2), to = nose - qRound(0.8 * t) - 2;
+        const int from = std::max(0, r.left() + 2), to = nose - qRound(0.5 * t) - 4;
         if (to - from < 12) {
             continue;
         }
@@ -312,7 +311,7 @@ int main(int argc, char **argv)
     // The tip over the sticky note's cream, for a person to look at.
     if (argc > 5) {
         const QString prefix = QString::fromLocal8Bit(argv[5]);
-        const QRect crop(nose - qRound(0.8 * t) - 8, top - 4, qRound(0.8 * t) + 14, t + 8);
+        const QRect crop(nose - t - 8, top - 4, t + 14, t + 8);
         QImage over(crop.size(), QImage::Format_ARGB32);
         over.fill(QColor(0xf7, 0xea, 0xc0));
         QPainter(&over).drawImage(0, 0, img.copy(crop));

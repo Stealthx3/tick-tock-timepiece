@@ -29,9 +29,9 @@
 #              Notifications ring (phase 7.1)
 #   traypie    a right-click on the clock opens the Timepiece pie (seven slices);
 #              Clock face, Digital changes the face; Move, Top center moves it
-#   bandedges  at 1366x768 (TICKTOCK_TEST_SIZE), four placements and three
-#              zooms: the band tip's chamfers are anti-aliased, its straight
-#              edges and nose whole pixels, its ticks evenly spaced
+#   bandedges  at 1366x768 (TICKTOCK_TEST_SIZE), five placements and three
+#              zooms: the band's outer end is round (a semicircle) and
+#              anti-aliased, its straight edges whole pixels, its ticks evenly spaced
 #              (timepiece-test-edges, TICKTOCK_TEST_EDGES)
 #   textaa     the recall badge's count has no subpixel colour fringes (TP-13)
 #   crash      a real fault: KCrash restarts it, the restart-loop guard stops it;

@@ -8,8 +8,9 @@
 //
 // The shapes follow the artbook's plates (rules 4.6, 4.7; pp. 87, 92, 103):
 // the clock bulging past the pills; a raised core pill with round ends
-// holding the recall and overview buttons; dark outer bands with a tapered
-// end and the clock's ticks, running on under the core to the clock. Colours
+// holding the recall and overview buttons; dark outer bands with a round
+// outer end (the maintainer, 2026-12-12, over the plates' angled end) and the
+// clock's ticks, running on under the core to the clock. Colours
 // are the active theme's (tick-tock-themes' ThemePalette), and its look draws
 // the pies (ActiveTheme.look). Sizes, curves and glyphs are still
 // PLACEHOLDERS (docs/status.md, open point 13): the look belongs to
@@ -938,7 +939,7 @@ Item {
     /// nearer their edges. Whole pixels, for sharpness.
     readonly property int glyphSize: Math.round(pillThickness * 0.56)
     readonly property int pictureSize: Math.round(pillThickness * 0.46)
-    readonly property real bandPadding: 10 * drawScale // clear of the taper
+    readonly property real bandPadding: 10 * drawScale // clear of the round end
 
     readonly property int slideMs: 600 * motionScale
     readonly property int returnMs: 1280 * motionScale
@@ -1753,7 +1754,8 @@ Item {
         Behavior on opacity { NumberAnimation { duration: root.foldMs; easing.type: Easing.InOutCubic } }
 
         // The pills (rules 4.6, 4.7; plates pp. 87, 92, 103): two outer bands,
-        // dark, as long as what they hold, with a tapered outer end and the
+        // dark, as long as what they hold, with a round outer end (the
+        // maintainer, 2026-12-12, over the plates' angled end) and the
         // clock's ticks along the edge that faces into the screen; they run
         // on under the core to the clock, so the pills are unbroken behind
         // the face. Over them, the core pill: raised and lighter, with
@@ -1799,7 +1801,8 @@ Item {
                 readonly property bool outerAtStart: (s + e) / 2 < body.clockAt
                 readonly property rect r: !has ? Qt.rect(0, 0, 0, 0)
                     : body.pillRect(outerAtStart ? s : body.clockAt, outerAtStart ? body.clockAt : e, root.pillDrawThickness)
-                readonly property real taper: root.pillDrawThickness * 0.8 // the chamfer's length (plates)
+                /// The round outer end's length: half the thickness, a semicircle.
+                readonly property real cap: Math.min(height / 2, width)
                 objectName: "bandPill-" + modelData.key
                 x: r.x; y: r.y; width: r.width; height: r.height
                 rotation: root.vertical ? 90 : 0
@@ -1812,10 +1815,10 @@ Item {
                     transform: Scale { origin.x: bandPill.width / 2; xScale: bandPill.outerAtStart ? -1 : 1 }
                     // The fill on the pill's own (whole-pixel) bounds, and the
                     // 1 px rim as a separate stroke inset half a pixel inside
-                    // it, so the straight edges and the nose are one crisp
-                    // row and column and the chamfers keep their analytic
-                    // anti-aliasing (TP-01). One path for both put the fill's
-                    // edge on the rim's centre line: half a pixel, a soft row.
+                    // it, so the straight edges are one crisp row and the
+                    // round end keeps its analytic anti-aliasing (TP-01). One
+                    // path for both put the fill's edge on the rim's centre
+                    // line: half a pixel, a soft row.
                     Shape {
                         id: bandShape
                         objectName: "bandShape-" + bandPill.modelData.key
@@ -1827,50 +1830,50 @@ Item {
                             id: bandPath
                             readonly property real w: bandPill.width
                             readonly property real t: bandPill.height
-                            readonly property real k: Math.min(bandPill.taper, w)
+                            readonly property real k: bandPill.cap
                             fillColor: themePalette.window
                             strokeColor: "transparent"
                             strokeWidth: -1
                             startX: 0; startY: 0
                             PathLine { x: bandPath.w - bandPath.k; y: 0 }
-                            // Chamfered to a blunt point (plates), not round.
-                            PathLine { x: bandPath.w; y: bandPath.t * 0.3 }
-                            PathLine { x: bandPath.w; y: bandPath.t * 0.7 }
-                            PathLine { x: bandPath.w - bandPath.k; y: bandPath.t }
+                            // A round end, like the core pill's (the
+                            // maintainer, 2026-12-12): not angled.
+                            PathArc {
+                                x: bandPath.w - bandPath.k; y: bandPath.t
+                                radiusX: bandPath.k; radiusY: bandPath.t / 2
+                                direction: PathArc.Clockwise
+                            }
                             PathLine { x: 0; y: bandPath.t }
                         }
                         ShapePath {
                             id: rimPath
                             // The same outline, every side moved in by half
-                            // the stroke: the chamfer's ends where its moved
-                            // line meets the moved top edge and nose.
+                            // the stroke: the round end's radii shrink by it.
                             readonly property real h: 0.5
                             readonly property real w: bandPath.w
                             readonly property real t: bandPath.t
                             readonly property real k: Math.max(1, bandPath.k)
-                            readonly property real rise: 0.3 * t
-                            readonly property real len: Math.sqrt(k * k + rise * rise)
-                            readonly property real ax: w - k - h * rise / len + (h - h * k / len) / rise * k
-                            readonly property real by: h * k / len + (k - h + h * rise / len) / k * rise
                             fillColor: "transparent"
                             strokeColor: root.withAlpha(themePalette.text, 0.14)
                             strokeWidth: 1
                             startX: 0; startY: rimPath.h
-                            PathLine { x: rimPath.ax; y: rimPath.h }
-                            PathLine { x: rimPath.w - rimPath.h; y: rimPath.by }
-                            PathLine { x: rimPath.w - rimPath.h; y: rimPath.t - rimPath.by }
-                            PathLine { x: rimPath.ax; y: rimPath.t - rimPath.h }
+                            PathLine { x: rimPath.w - rimPath.k; y: rimPath.h }
+                            PathArc {
+                                x: rimPath.w - rimPath.k; y: rimPath.t - rimPath.h
+                                radiusX: rimPath.k - rimPath.h; radiusY: rimPath.t / 2 - rimPath.h
+                                direction: PathArc.Clockwise
+                            }
                             PathLine { x: 0; y: rimPath.t - rimPath.h }
                         }
                     }
-                    // The clock's ticks along the whole inner edge, up to the chamfer,
+                    // The clock's ticks along the whole inner edge, up to the round end,
                     // counted from the clock outwards, a long one every fifth
                     // (PLACEHOLDER step). A whole-pixel step, so the gaps are even.
                     Repeater {
                         id: ticks
                         readonly property int step: Math.max(2, Math.round(6 * root.drawScale))
                         readonly property int inset: Math.round(2 * root.drawScale)
-                        model: Math.max(0, Math.floor((bandPill.width - bandPill.taper) / step))
+                        model: Math.max(0, Math.floor((bandPill.width - bandPill.cap - ticks.inset) / step))
                         delegate: Rectangle {
                             required property int index
                             readonly property bool major: index % 5 === 4
