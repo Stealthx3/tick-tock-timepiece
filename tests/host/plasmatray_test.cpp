@@ -69,9 +69,12 @@ private Q_SLOTS:
         const QString path = dir.filePath(u"appletsrc"_s);
         replace(path,
                 "[Containments][4]\nplugin=org.kde.plasma.private.systemtray\n\n[Containments][4][General]\nshownItems=A\nhiddenItems=B\n\n"
-                "[Containments][7]\nplugin=org.kde.plasma.private.systemtray\n\n[Containments][7][General]\nshownItems=C,A\nshowAllItems=true\n");
+                "[Containments][7]\nplugin=org.kde.plasma.private.systemtray\n\n[Containments][7][General]\nshownItems=C,A\nshowAllItems=true\n\n"
+                "[Containments][12]\nplugin=org.kde.plasma.private.systemtray\n\n[Containments][12][General]\nshownItems=D,C\n");
         const QVariantMap p = PlasmaTray::read(path);
-        QCOMPARE(p.value(u"shown"_s).toStringList(), (QStringList{u"A"_s, u"C"_s}));
+        // Taken by containment number (4, 7, 12), whatever order KConfig
+        // lists the groups in: 12 sorts after 7, not before 4.
+        QCOMPARE(p.value(u"shown"_s).toStringList(), (QStringList{u"A"_s, u"C"_s, u"D"_s}));
         QCOMPARE(p.value(u"hidden"_s).toStringList(), QStringList{u"B"_s});
         QVERIFY(p.value(u"showAll"_s).toBool());
     }

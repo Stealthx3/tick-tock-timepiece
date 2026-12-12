@@ -10,6 +10,8 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 
+#include <algorithm>
+
 using namespace Qt::StringLiterals;
 
 QString PlasmaTray::defaultPath()
@@ -27,7 +29,18 @@ QVariantMap PlasmaTray::read(const QString &path)
     bool any = false;
     bool showAll = false;
     QStringList shown, hidden;
-    for (const QString &id : containments.groupList()) {
+    // groupList() has no set order (it differs between KConfig builds): take
+    // the containments by number, so the combined lists come out the same.
+    QStringList ids = containments.groupList();
+    std::sort(ids.begin(), ids.end(), [](const QString &a, const QString &b) {
+        bool okA = false, okB = false;
+        const qlonglong na = a.toLongLong(&okA), nb = b.toLongLong(&okB);
+        if (okA != okB) {
+            return okA; // numbered containments first
+        }
+        return okA ? na < nb : a < b;
+    });
+    for (const QString &id : std::as_const(ids)) {
         const KConfigGroup c = containments.group(id);
         if (c.readEntry("plugin", QString()) != "org.kde.plasma.private.systemtray"_L1) {
             continue;
