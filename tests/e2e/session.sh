@@ -1052,14 +1052,14 @@ drag)
     call Snapshot "string:$h/bead-dragged.png"
     ;;
 bandedges)
-    # TP-01: the band's outer tip as drawn on the GPU path (the curve
+    # TP-01: the band's outer end as drawn on the GPU path (the curve
     # renderer), at the live Dell's 1366x768 where the clock's scale is
-    # fractional; four placements (both tick sides, both side edges) at
-    # three zooms. timepiece-test-edges measures each Snapshot's alpha and
+    # fractional; five placements (both tick sides, both side edges, a
+    # corner) at three zooms. The end is round (the maintainer, 2026-12-12). timepiece-test-edges measures each Snapshot's alpha and
     # leaves the tip over a light background at 8x beside it.
     start_app
     checkmatch band-curve-renderer "*rendererType 4 curve*" "$(grep -m1 'band shape rendererType' "$h/app.log")"
-    for place in bottom-center top-center left-bottom right-top; do
+    for place in bottom-center top-center left-bottom right-top bottom-right; do
         call SetDefaultPlacement "string:$place"
         sleep 1
         for z in 1.0 1.12 1.25; do
