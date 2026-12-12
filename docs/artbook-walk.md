@@ -1,4 +1,4 @@
-# Artbook walk: The Timepiece (2026-12-04)
+# Artbook walk: The Timepiece (2026-12-04, second close-out 2026-12-11)
 
 Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer snapshots in Ember on the Dell, with the icons of tick-tock-themes#60. Motion against the studies (shown timings are double the authored ones).
 
@@ -6,7 +6,7 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 
 | Plate | Verdict | Notes |
 |---|---|---|
-| ct-states | still differs | Idle, hover rim, press face, hidden hour hand, amber hub dot and tooltip match. The clock's drop shadow is still not drawn (needs a shadow effect; small, not done: say if it is wanted). |
+| ct-states | fixed (PR 101, PR 111) | Idle, hover rim, press face, hidden hour hand, amber hub dot and tooltip match. The clock's drop shadow is drawn (PR 101). The tip stays on screen at side placements (TP-14). Its text is still the placeholder. |
 | ct-faces | fixed | Amber hub dot; detailed date moved clear of the 6; digital gained "SAT 28" and a thicker minute arc; wide digital: amber day over the date and the minute bar. Tick weights and numeral sizes stay placeholders. |
 | ct-anatomy | matches (decided) | Band and core draw the artbook's icons; the recall count is a badge. The core is a round-ended pill, not the plate's flatter shape: decided by the maintainer, 30 Nov and again 5 Dec (kept round). Band ends are chamfered and ticks run the whole inner edge (PR 95). |
 | ct-desk | matches | Centered split, clock in the middle. |
@@ -55,3 +55,23 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 ## Close-out (phase 7.5, 2026-12-06)
 
 Re-checked on main of 2026-12-06 with nested snapshots on the Dell. Two rows fixed (ct-status, ct-trayapps), two decided (ct-anatomy, ct-bead), two still differ (ct-states shadow, ct-open fixture).
+
+## Close-out, second pass (phase 7.5, 2026-12-11)
+
+The rows the audit of 2026-12-06 touched, rechecked on today's main. Snapshots were taken in a nested KWin on the Dell at 1366x768 (Ember, software GL), at bottom-right, left-top and bottom-center, with a test tray app asking for attention.
+
+| Row | Audit | Verdict | Seen |
+|---|---|---|---|
+| ct-anatomy, band tips | TP-01, LW-06 | matches (PR 103; taper and rim kept as built, the maintainer's decision) | Fill on whole pixels, rim inset, chamfer anti-aliased; e2e `bandedges` measures it at four placements and three zooms |
+| ct-states, shadow and tip | TP-14 | fixed (PR 101, PR 111) | Shadow under the clock; at left-top the tip sits right of the clock, on screen |
+| ct-status in a corner | LW-11, LW-12 | fixed (PR 107, PR 135, PR 108) | The status fan from the band at bottom-right is the edge's half fan, whole on screen, its hub "Status" readable |
+| ct-config in a corner (the Timepiece pie) | LW-11 | decided (design question 28, 2026-12-10: the quarter fan wins) | Seven slices in a quarter at bottom-right; the icons are small (about 8 px) beside the submenu chevrons. That is the engine's slice content at 13° (pie-engine, follow-up) |
+| ct-open in a corner (home) | LW-11 | decided (question 28) | Eight slices in a quarter; the placeholder home menu (no tick-tock-home in the test) has no icons, so long labels clip as before |
+| Timepiece pie submenus | LW-70 | fixed (PR 122, PR 136, PR 137) | The Notifications ring opens as a whole pie clear of the band and clock. Its parent node's label is cut by the screen edge (LW-08, pie engine) |
+| Notifications ring (rule 4.15) | TP-20 | decided (the maintainer, 2026-12-04; artbook ed. 5.17 says the same) | Do not disturb (a flip), Hide delay (a dial), Notification settings… The shell's `artbook-rules.md` copy is the old text (TP-20 draft, integration) |
+| ct-trayapps in a corner | LW-13 | fixed (PR 109): a right-click on an app's slice opens its own menu | Three slices keep the quarter. The hub is titled but its text clips to "Test…", and its disc runs past the bottom edge (pie engine's hub in a corner fan, follow-up) |
+| ct-sliver | TP-19 | fixed (PR 118) | An amber mark for the app asking for attention as well as the clock's; a swipe in with a finger brings it back (renderer test; hand on a touch screen) |
+| ct-bead | LW-45, LW-77 | decided (question 26, PR 129) | Over a maximized window the bead sits in the nearest bottom corner; a right-click opens the Timepiece pie |
+| ct-behind | TP-21 | decided (PR 128) | Behind only while the fullscreen window is on top (core `outofway`, e2e `behind`) |
+
+Still differs, none blocking: the placeholder tip text (ct-states), the small icons in the Timepiece pie's corner quarter, and the tray app hub's clipped title in a corner. The last two are the pie engine's to fit.

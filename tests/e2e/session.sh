@@ -649,6 +649,46 @@ a11y)
     # TP-15: the screen reader's press opened the home pie, as a click does.
     waitprop PieOpen "boolean true" 20 || true
     check press-opens-home home "$(prop OpenPie)"
+    "$TT_FAKE" key 1 sleep 600
+    # Phase 7.1, second pass: what changed after 12-06.
+    # The band icons are kept by key (#140): an icon a setting adds is on
+    # the bus with its name, and one it takes out is gone from the tree.
+    setting Timepiece AlwaysShow "battery,volume"
+    python3 "$TT_E2E/atspi-surface.py" --app tick-tock-timepiece \
+        --expect 'button:Battery' --expect 'button:Volume' >"$h/atspi-keyed.out" 2>&1
+    st=$?
+    sed 's/^/info keyed: /' "$h/atspi-keyed.out" >>"$r"
+    check atspi-icon-added 0 "$st"
+    setting Timepiece AlwaysShow "battery"
+    python3 "$TT_E2E/atspi-surface.py" --app tick-tock-timepiece \
+        --expect 'button:Battery' --absent 'button:Volume' >"$h/atspi-removed.out" 2>&1
+    st=$?
+    sed 's/^/info removed: /' "$h/atspi-removed.out" >>"$r"
+    check atspi-icon-removed 0 "$st"
+    setting Timepiece AlwaysShow --delete
+    # The status pie (opened as input's shortcut does, TP-15): the engine's
+    # convention, a named popup menu of named menu items.
+    call OpenFan string:status
+    waitprop PieOpen "boolean true" 20 || true
+    python3 "$TT_E2E/atspi-surface.py" --app tick-tock-timepiece \
+        --expect 'popup menu:Status' --expect 'menu item:Volume' >"$h/atspi-status.out" 2>&1
+    st=$?
+    sed 's/^/info status: /' "$h/atspi-status.out" >>"$r"
+    check atspi-status-pie 0 "$st"
+    "$TT_FAKE" key 1 sleep 600
+    # The Timepiece pie's Notifications ring (rule 4.15, TP-20): Do not
+    # disturb and the hide delay, each a named menu item.
+    call OpenFan string:tray
+    waitprop PieOpen "boolean true" 20 || true
+    p=$(ask SlicePoint "string:Notifications")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
+    python3 "$TT_E2E/atspi-surface.py" --app tick-tock-timepiece \
+        --expect 'popup menu:Notifications' --expect 'menu item:Do not disturb' --expect 'menu item:Hide delay' \
+        >"$h/atspi-ring.out" 2>&1
+    st=$?
+    sed 's/^/info ring: /' "$h/atspi-ring.out" >>"$r"
+    check atspi-notifications-ring 0 "$st"
+    "$TT_FAKE" key 1 sleep 300 key 1 sleep 600
     ;;
 trayband)
     # TP-02: a left click on the padding of a band that holds only tray apps
