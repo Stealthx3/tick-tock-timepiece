@@ -881,6 +881,43 @@ home)
     check home-ran-it yes "$( [ -n "$lastaction" ] && echo yes || echo no)"
     call Snapshot "string:$h/home.png"
     ;;
+plasmatray)
+    # The maintainer, 2026-12-12: a tray app with no Tick-Tock setting shows
+    # as Plasma's system tray has it, read live from Plasma's appletsrc. The
+    # test app is passive: hidden in Plasma, it stays out of the bands; once
+    # Plasma lists it as shown (the file rewritten as Plasma writes it), it
+    # comes in; with "show all" too. Without Plasma's file it stays out.
+    key=timepiece-test-trayapp_ticktock-test-tray
+    rc="$XDG_CONFIG_HOME/plasma-org.kde.plasma.desktop-appletsrc"
+    tray_rc() { # shownItems hiddenItems [showAllItems]
+        printf '[Containments][2]\nplugin=org.kde.panel\n\n[Containments][8]\nplugin=org.kde.plasma.private.systemtray\n\n[Containments][8][General]\nhiddenItems=%s\nshownItems=%s\n%b' \
+            "$2" "$1" "${3:+showAllItems=$3\n}" >"$rc.new"
+        mv "$rc.new" "$rc"
+    }
+    mkdir -p "$XDG_CONFIG_HOME"
+    tray_rc "KeePassXC" "spotify-client,$key"
+    start_app
+    TICKTOCK_TEST_TRAY_STATUS=Passive "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
+    i=0
+    while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Test tray")" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    info "tray: $(prop TrayItems)"
+    checkmatch read-at-start "*Plasma's system tray: 1 shown, 2 hidden*" "$(grep "Plasma's system tray" "$h/app.log" | head -1)"
+    check hidden-in-plasma "" "$(prop BandTray)"
+    tray_rc "KeePassXC,$key" "spotify-client"
+    i=0; while [ "$i" -lt 30 ] && [ "$(prop BandTray)" != "$key" ]; do sleep 0.1; i=$((i + 1)); done
+    check shown-in-plasma "$key" "$(prop BandTray)"
+    tray_rc "" "" ""
+    i=0; while [ "$i" -lt 30 ] && [ -n "$(prop BandTray)" ]; do sleep 0.1; i=$((i + 1)); done
+    check neither-and-passive "" "$(prop BandTray)"
+    tray_rc "" "$key" true
+    i=0; while [ "$i" -lt 30 ] && [ "$(prop BandTray)" != "$key" ]; do sleep 0.1; i=$((i + 1)); done
+    check show-all "$key" "$(prop BandTray)"
+    rm -f "$rc"
+    i=0; while [ "$i" -lt 30 ] && [ -n "$(prop BandTray)" ]; do sleep 0.1; i=$((i + 1)); done
+    check no-plasma-file "" "$(prop BandTray)"
+    check nothing-saved-as-a-setting "" "$(grep -c "$key" "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | grep -v '^0$')"
+    ;;
 peek)
     # Decision 39: the test tray app is set to show in full screen. Behind a
     # full-screen window only its icon peeks, at its usual spot, on the

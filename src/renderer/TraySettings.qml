@@ -3,7 +3,8 @@
 //
 // The tray settings (Configure… in the Timepiece pie, rule 4.15): every tray app,
 // "(not running)" beside a closed one, and app by app:
-//   Shows: Always, When it needs attention, Never;
+//   Shows: Always, When it needs attention, Never (an app with none set
+//          shows what Plasma's system tray gives it);
 //   When: Always, Per screen, On a schedule (one choice; maintainer decision
 //         40), the row opening its screens or its time ranges in place;
 //   In full screen: a switch of its own (rule 4.20).
@@ -87,10 +88,15 @@ Pane {
         return out
     }
 
-    function visibilityOf(key) { return timepiece.trayVisibility[key] || "attention" }
+    /// An app with no setting shows what Plasma's system tray gives it
+    /// (Timepiece.trayDefaultVisibility); "active", Plasma's own rule, is
+    /// not one of the choices, so the box names it instead (visibility).
+    function visibilityOf(key) { return timepiece.trayVisibility[key] || timepiece.trayDefaultVisibility(key) }
     function setVisibility(key, value) {
         const m = Object.assign({}, timepiece.trayVisibility)
-        if (value === "attention") delete m[key] // the default (shell settings list)
+        // A choice is kept, so it no longer follows Plasma's tray. With no
+        // Plasma tray settings, "attention" is the default and kept as none.
+        if (value === "attention" && Object.keys(timepiece.plasmaTray).length === 0) delete m[key]
         else m[key] = value
         timepiece.trayVisibility = m
     }
@@ -317,6 +323,9 @@ Pane {
                             textRole: "label"
                             valueRole: "value"
                             currentIndex: settings.visibilities.findIndex(v => v.value === settings.visibilityOf(row.key))
+                            // PLACEHOLDER wording (shell settings list): an
+                            // app Plasma's tray shows only while it is active.
+                            displayText: currentIndex < 0 ? "While active (Plasma's tray)" : currentText
                             onActivated: (index) => settings.setVisibility(row.key, settings.visibilities[index].value)
                         }
                         ComboBox {

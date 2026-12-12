@@ -16,6 +16,7 @@
 #include <QRectF>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 #include <memory>
 #include <qqmlregistration.h>
 
@@ -102,6 +103,13 @@ public:
     /// ("Passive", "Active", "NeedsAttention"), its visibility setting
     /// ("always", "attention", "never") and whether it is in Always show.
     Q_INVOKABLE bool trayItemShows(const QString &status, const QString &visibility, bool alwaysShown) const;
+    /// The visibility a tray app with no Tick-Tock setting takes from
+    /// Plasma's system tray, by its StatusNotifierItem Id (the maintainer,
+    /// 2026-12-12; tray.h, trayVisibilityFromPlasma). `plasma` is what the
+    /// host read: { showAll: bool, shown: [Ids], hidden: [Ids] }, or empty
+    /// when Plasma has no system tray settings; then "" (the caller keeps
+    /// its default).
+    Q_INVOKABLE QString plasmaTrayVisibility(const QVariantMap &plasma, const QString &id) const;
     /// Maintainer decision 40, "On a schedule": the visibility in effect at
     /// `when` for an app set to `visibility` with `schedule` in its stored
     /// form (tray.h, parseTraySchedule). No schedule, or one that does not

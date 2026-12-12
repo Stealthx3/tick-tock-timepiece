@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: Tick-Tock contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# A Plasma desktop's applet layout, as plasmashell writes it: a desktop, a
+# panel holding a system tray applet, and the system tray's own containment
+# with the maintainer's tray settings (StatusNotifierItem Ids).
+[ActionPlugins][0]
+RightButton;NoModifier=org.kde.contextmenu
+
+[Containments][1]
+activityId=00000000-0000-0000-0000-000000000000
+formfactor=0
+immutability=1
+lastScreen=0
+location=0
+plugin=org.kde.plasma.folder
+wallpaperplugin=org.kde.image
+
+[Containments][2]
+formfactor=2
+immutability=1
+lastScreen=0
+location=4
+plugin=org.kde.panel
+
+[Containments][2][Applets][3]
+immutability=1
+plugin=org.kde.plasma.systemtray
+
+[Containments][2][Applets][3][Configuration]
+SystrayContainmentId=8
+
+[Containments][8]
+formfactor=2
+immutability=1
+lastScreen=0
+location=4
+plugin=org.kde.plasma.private.systemtray
+
+[Containments][8][Applets][9]
+immutability=1
+plugin=org.kde.plasma.battery
+
+[Containments][8][General]
+extraItems=org.kde.plasma.battery,org.kde.plasma.volume
+hiddenItems=AppRun.wrapped,Claude_status_icon_1,CoolerControl,spotify-client
+knownItems=org.kde.plasma.battery,org.kde.plasma.volume
+shownItems=discord_status_icon_1,KeePassXC,KTailctl,Nextcloud
