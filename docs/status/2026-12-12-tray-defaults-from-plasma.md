@@ -11,7 +11,7 @@ Release 1 blocker from the maintainer's workstation test of the pins round 25 .d
 - An explicit Tick-Tock setting (Configure…, Always show, Never) still wins. With no Plasma file, or no system tray in it, the default stays "When it needs attention".
 - Configure… shows each app's inherited value. Plasma's own rule is not one of the choices, so the box reads "While active (Plasma's tray)" (**PLACEHOLDER wording**, for the shell settings list). A choice made there is kept, so that app stops following Plasma. With no Plasma settings, choosing "When it needs attention" still stores nothing, as before.
 - Tests:
-  - core `tray`: the mapping, with the maintainer's own lists;
+  - core `tray`: the mapping, on example lists;
   - host `plasma-tray`: a fixture appletsrc (`tests/data/plasma-appletsrc`), no file, no tray, several trays, and live changes written as Plasma writes them (a rename);
   - renderer `trayDefaultsFromPlasma` and `traySettingsWindow`;
   - new e2e `plasmatray`: a passive test app, hidden in Plasma, then shown, neither, show all and no file, each with Plasma's file rewritten while The Timepiece runs.

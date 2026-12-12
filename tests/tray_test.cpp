@@ -33,8 +33,8 @@ private Q_SLOTS:
     }
 
     // The maintainer, 2026-12-12: an app with no Tick-Tock setting takes its
-    // visibility from Plasma's system tray, matched on its Id. The
-    // maintainer's own tray is the example.
+    // visibility from Plasma's system tray, matched on its Id.
+    // The lists are an example of a desktop's tray.
     void defaultsFromPlasmasTray()
     {
         const PlasmaTraySettings plasma{false,
