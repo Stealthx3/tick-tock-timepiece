@@ -243,6 +243,83 @@ Item {
         { id: "battery", label: "Battery" },
         { id: "trayapps", label: "Tray apps" }
     ]
+    /// Scrolling over the volume glyph (the maintainer, 2026-12-13, as
+    /// Plasma's volume applet does): one step per wheel notch, of
+    /// `volumeStep` percent (Plasma's VolumeStep, from the host; default 5)
+    /// in whole steps of the binding's grid,
+    /// up to 100 %, or 150 % with Plasma's "raise maximum volume"
+    /// (`volumeRaiseMaximum`). A touchpad's small deltas add up to a notch
+    /// (120) before a step, so it does not jump.
+    property int volumeStep: 5
+    property bool volumeRaiseMaximum: false
+    property real volumeWheel: 0
+    function scrollVolume(angleDeltaX, angleDeltaY, inverted) {
+        const b = bindingFor("output-volume")
+        if (!b || !b.available) return false
+        volumeWheel += (inverted ? -1 : 1) * (angleDeltaY !== 0 ? angleDeltaY : -angleDeltaX)
+        const notches = volumeWheel > 0 ? Math.floor(volumeWheel / 120) : Math.ceil(volumeWheel / 120)
+        if (notches === 0) return true
+        volumeWheel -= notches * 120
+        // The binding keeps values on its own grid (2 % for the volume, rule
+        // 2.10), so Plasma's step is taken in whole grid steps, the nearest
+        // (5 % is 6 %): an even walk, not 50, 56, 60, 66.
+        const grid = b.step > 0 ? b.step : 0.01
+        const step = Math.max(grid, Math.round(volumeStep / 100 / grid) * grid)
+        const top = volumeRaiseMaximum ? 1.5 : 1
+        const v = b.value
+        // Up stops at the top (or where a volume raised elsewhere already is);
+        // down at zero.
+        const target = notches > 0 ? Math.min(v + notches * step, Math.max(top, v)) : Math.max(v + notches * step, 0)
+        if (target !== v) {
+            b.request(target)
+            volumeFeedback.play("detent")
+        }
+        volumePeekAt = Date.now()
+        volumePeekShown = true
+        volumePeekTimer.restart()
+        return true
+    }
+    /// A middle click on the volume glyph mutes or unmutes, as Plasma's does.
+    function toggleMute() {
+        const b = bindingFor("output-volume")
+        if (b && b.available && b.hasToggle) b.requestSwitch(!b.toggled)
+    }
+    /// The volume's value, shown over its glyph a moment after a scroll.
+    property bool volumePeekShown: false
+    property real volumePeekAt: 0
+    Timer { id: volumePeekTimer; interval: 1200; onTriggered: root.volumePeekShown = false } // PLACEHOLDER duration
+    FeedbackSounds { id: volumeFeedback; theme: ActiveTheme.theme }
+    /// The value peek: a small plate with the volume over its glyph, on the
+    /// side away from the edge. PLACEHOLDER look (the status pie's hub plate
+    /// colours).
+    Rectangle {
+        id: volumePeek
+        objectName: "volumePeek"
+        readonly property rect at: root.iconRect("volume")
+        readonly property var b: root.bindingFor("output-volume")
+        visible: root.volumePeekShown && at.width > 0 && !!b
+        z: 10
+        antialiasing: true
+        radius: height / 2
+        color: themePalette.window
+        border.color: root.withAlpha(themePalette.text, 0.14)
+        border.width: root.devicePixel
+        width: peekText.implicitWidth + 16 * root.drawScale
+        height: peekText.implicitHeight + 8 * root.drawScale
+        x: root.vertical ? (root.controller.edge === "left" ? at.x + at.width + 6 * root.drawScale : at.x - width - 6 * root.drawScale)
+                         : at.x + at.width / 2 - width / 2
+        y: root.vertical ? at.y + at.height / 2 - height / 2
+                         : (root.controller.edge === "top" ? at.y + at.height + 6 * root.drawScale : at.y - height - 6 * root.drawScale)
+        Text {
+            id: peekText
+            objectName: "volumePeekText"
+            renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
+            anchors.centerIn: parent
+            text: volumePeek.b ? (volumePeek.b.hasToggle && volumePeek.b.toggled ? (volumePeek.b.toggleLabel || "Muted") : root.percentOf(volumePeek.b)) : ""
+            color: themePalette.text
+            font.pixelSize: Math.round(12 * root.drawScale)
+        }
+    }
     function percentOf(b) {
         const span = b.maximum - b.minimum
         return Math.round(span > 0 ? (b.value - b.minimum) / span * 100 : 0) + "%"
@@ -2160,9 +2237,17 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 enabled: icon.entry.kind === "status" && root.shown
-                                acceptedButtons: Qt.LeftButton
+                                acceptedButtons: icon.entry.id === "volume" ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
+                                onWheel: (wheel) => {
+                                    wheel.accepted = icon.entry.id === "volume"
+                                                     && root.scrollVolume(wheel.angleDelta.x, wheel.angleDelta.y, wheel.inverted)
+                                }
                                 onPressed: (mouse) => {
                                     root.controller.noteActivity()
+                                    if (mouse.button === Qt.MiddleButton) {
+                                        root.toggleMute()
+                                        return
+                                    }
                                     const r = mapToItem(root, 0, 0, width, height)
                                     const id = icon.entry.id
                                     root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y))
@@ -2174,6 +2259,7 @@ Item {
                                     if (!root.pressMoved(p, mouse.modifiers) && pie.open) controls.pointerMoved(p.x, p.y)
                                 }
                                 onReleased: (mouse) => {
+                                    if (mouse.button === Qt.MiddleButton) return
                                     const p = mapToItem(root, mouse.x, mouse.y)
                                     if (root.pressReleased(p)) return
                                     if (pie.open) root.releaseToPie(p)

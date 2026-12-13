@@ -1830,6 +1830,23 @@ int main(int argc, char **argv)
     // Wi-Fi and Bluetooth are flip slices (maintainer decision 31).
     bindings << new WifiBinding(&network, &network) << new BluetoothBinding(&bluetooth, &bluetooth);
     timepiece->setProperty("bindings", QVariant::fromValue(bindings));
+    // Scrolling over the volume glyph steps as Plasma's volume applet does
+    // (the maintainer, 2026-12-13): the step and the raised maximum from
+    // Plasma's audio settings (plasmaparc, [General] VolumeStep and
+    // RaiseMaximumVolume), followed live.
+    {
+        static KSharedConfig::Ptr parc = KSharedConfig::openConfig(u"plasmaparc"_s);
+        const auto applyParc = [timepiece] {
+            parc->reparseConfiguration();
+            const KConfigGroup general = parc->group(u"General"_s);
+            const int step = general.readEntry("VolumeStep", 5);
+            timepiece->setProperty("volumeStep", step > 0 && step <= 100 ? step : 5);
+            timepiece->setProperty("volumeRaiseMaximum", general.readEntry("RaiseMaximumVolume", false));
+        };
+        applyParc();
+        static KConfigWatcher::Ptr parcWatcher = KConfigWatcher::create(parc);
+        QObject::connect(parcWatcher.data(), &KConfigWatcher::configChanged, timepiece, applyParc);
+    }
 
     auto host = std::make_unique<TimepieceHost>(window, &media, &watcher, &tray);
 
