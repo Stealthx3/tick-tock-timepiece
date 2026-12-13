@@ -2455,23 +2455,26 @@ private Q_SLOTS:
             QGuiApplication::sendEvent(w, &e);
         };
         const auto value = [&] { return volume->property("current").toDouble(); };
-        // A notch up: one step, Plasma's VolumeStep (5 % by default) in whole
-        // steps of the binding's 2 % grid: 6 %.
+        // A notch up: one step, Plasma's VolumeStep (5 % by default): exactly
+        // where the binding takes requests off its grid (requestExact,
+        // controls#81), else in whole steps of its 2 % grid (6 %).
+        const bool exact = volume->metaObject()->indexOfMethod("requestExact(double)") >= 0;
         wheel(120);
-        QCOMPARE(value(), 0.56);
+        QCOMPARE(value(), exact ? 0.55 : 0.56);
         // Two notches down.
         wheel(-240);
-        QCOMPARE(value(), 0.44);
+        QCOMPARE(value(), exact ? 0.45 : 0.44);
         // The value shows over the glyph.
         QQuickItem *peek = m_view->findChild<QQuickItem *>(QStringLiteral("volumePeek"));
         QVERIFY(peek);
         QTRY_VERIFY(peek->isVisible());
-        QCOMPARE(m_view->findChild<QQuickItem *>(QStringLiteral("volumePeekText"))->property("text").toString(), QStringLiteral("44%"));
+        QCOMPARE(m_view->findChild<QQuickItem *>(QStringLiteral("volumePeekText"))->property("text").toString(),
+                 exact ? QStringLiteral("45%") : QStringLiteral("44%"));
         // A touchpad's small deltas add up to a notch before a step.
         for (int i = 0; i < 3; ++i) {
             wheel(30, true);
         }
-        QCOMPARE(value(), 0.44);
+        QCOMPARE(value(), exact ? 0.45 : 0.44);
         wheel(30, true);
         QCOMPARE(value(), 0.5);
         // Plasma's step, read by the host.
@@ -2495,7 +2498,7 @@ private Q_SLOTS:
         m_view->setProperty("volumeRaiseMaximum", true);
         volume->setProperty("current", 1.0);
         wheel(120);
-        QCOMPARE(value(), 1.06);
+        QCOMPARE(value(), exact ? 1.05 : 1.06);
         volume->setProperty("current", 1.48);
         wheel(120);
         QCOMPARE(value(), 1.5);
@@ -2505,6 +2508,92 @@ private Q_SLOTS:
         QTest::mouseClick(w, Qt::MiddleButton, {}, at.toPoint());
         QTRY_VERIFY(!volume->property("on").toBool());
         QVERIFY(!m_view->property("pie").value<QObject *>()->property("open").toBool()); // and opens no pie
+    }
+
+    // controls#81: a binding that takes requests off its grid
+    // (requestExact) steps in Plasma's exact 5 %; the microphone glyph turns
+    // the input volume (InputVolume) and mutes with a middle click; with
+    // bindings that lack these, the older ways hold.
+    void levelScrollExact()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQml
+            QtObject {
+                // tick-tock-controls' interface (docs/bindings.md there), as
+                // controls#81 has it; `exact` false drops requestExact.
+                component Level: QtObject {
+                    property string bindingId
+                    property real value: 0.5
+                    property real minimum: 0
+                    property real maximum: 1
+                    property real step: 0.02
+                    property bool available: true
+                    property bool hasToggle: true
+                    property bool toggled: false
+                    property int requests: 0
+                    function request(v) { requests++; value = Math.round(Math.min(maximum, Math.max(minimum, v)) / step) * step }
+                    function requestSwitch(on) { toggled = on }
+                }
+                component ExactLevel: Level {
+                    function requestExact(v) { requests++; value = Math.min(maximum, Math.max(minimum, v)) }
+                }
+                property Level output: ExactLevel { bindingId: "output-volume" }
+                property Level input: ExactLevel { bindingId: "input-volume"; value: 0.4 }
+            }
+        )", QUrl(QStringLiteral("file:///levels_test.qml")));
+        std::unique_ptr<QObject> levels(c.create());
+        QVERIFY2(levels, qPrintable(c.errorString()));
+        QObject *output = levels->property("output").value<QObject *>();
+        QObject *input = levels->property("input").value<QObject *>();
+        const QVariant bindingsBefore = m_view->property("bindings");
+        const QVariant alwaysBefore = m_view->property("alwaysShown");
+        auto restore = qScopeGuard([&] {
+            m_view->setProperty("bindings", bindingsBefore);
+            m_view->setProperty("alwaysShown", alwaysBefore);
+        });
+        m_view->setProperty("bindings", QVariant::fromValue(QList<QObject *>{output, input}));
+        m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume"), QStringLiteral("microphone")});
+        const auto at = [&](const QString &glyph) {
+            QVariant r;
+            QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, glyph));
+            return m_view->mapToScene(r.toRectF().center());
+        };
+        const auto wheel = [&](const QPointF &p, int dy) {
+            QWheelEvent e(p, w->mapToGlobal(p), QPoint(), QPoint(0, dy), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QGuiApplication::sendEvent(w, &e);
+        };
+        QVERIFY(!m_view->mapFromScene(at(QStringLiteral("microphone"))).isNull());
+        // Exactly Plasma's 5 %.
+        wheel(at(QStringLiteral("volume")), 120);
+        QCOMPARE(output->property("value").toDouble(), 0.55);
+        wheel(at(QStringLiteral("volume")), 120);
+        QCOMPARE(output->property("value").toDouble(), 0.6);
+        // The microphone glyph turns the input volume, its value on the plate.
+        wheel(at(QStringLiteral("microphone")), 120);
+        QCOMPARE(input->property("value").toDouble(), 0.45);
+        QCOMPARE(output->property("value").toDouble(), 0.6);
+        QTRY_COMPARE(m_view->findChild<QQuickItem *>(QStringLiteral("volumePeekText"))->property("text").toString(), QStringLiteral("45%"));
+        // A middle click mutes the microphone, not the output.
+        QTest::mouseClick(w, Qt::MiddleButton, {}, at(QStringLiteral("microphone")).toPoint());
+        QTRY_VERIFY(input->property("toggled").toBool());
+        QVERIFY(!output->property("toggled").toBool());
+        // Without requestExact (an older tick-tock-controls): whole grid steps.
+        QQmlComponent oc(&m_engine);
+        oc.setData("import QtQml\nQtObject { property string bindingId: \"output-volume\"; property real value: 0.5; property real minimum: 0;"
+                   " property real maximum: 1; property real step: 0.02; property bool available: true; property bool hasToggle: true;"
+                   " property bool toggled: false; function request(v) { value = Math.round(Math.min(maximum, Math.max(minimum, v)) / step) * step }"
+                   " function requestSwitch(on) { toggled = on } }", QUrl());
+        std::unique_ptr<QObject> older(oc.create());
+        QVERIFY(older);
+        m_view->setProperty("bindings", QVariant::fromValue(QList<QObject *>{older.get()}));
+        wheel(at(QStringLiteral("volume")), 120);
+        QCOMPARE(older->property("value").toDouble(), 0.56);
+        // And no input volume: the microphone glyph does not scroll.
+        wheel(at(QStringLiteral("microphone")), 120);
+        QCOMPARE(input->property("value").toDouble(), 0.45);
     }
 
     void trayVisibility()

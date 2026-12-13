@@ -296,38 +296,61 @@ Item {
     /// (120) before a step, so it does not jump.
     property int volumeStep: 5
     property bool volumeRaiseMaximum: false
-    property real volumeWheel: 0
-    function scrollVolume(angleDeltaX, angleDeltaY, inverted) {
-        const b = bindingFor("output-volume")
+    /// The binding a glyph's scroll turns: Volume the output, the microphone
+    /// the input (tick-tock-controls' InputVolume, from controls#81; absent
+    /// with an older tick-tock-controls, when the microphone does not scroll).
+    function levelBindingOf(glyph) {
+        return glyph === "volume" ? bindingFor("output-volume") : glyph === "microphone" ? bindingFor("input-volume") : null
+    }
+    property var levelWheel: ({})
+    function scrollLevel(glyph, angleDeltaX, angleDeltaY, inverted) {
+        const b = levelBindingOf(glyph)
         if (!b || !b.available) return false
-        volumeWheel += (inverted ? -1 : 1) * (angleDeltaY !== 0 ? angleDeltaY : -angleDeltaX)
-        const notches = volumeWheel > 0 ? Math.floor(volumeWheel / 120) : Math.ceil(volumeWheel / 120)
+        let acc = (levelWheel[glyph] || 0) + (inverted ? -1 : 1) * (angleDeltaY !== 0 ? angleDeltaY : -angleDeltaX)
+        const notches = acc > 0 ? Math.floor(acc / 120) : Math.ceil(acc / 120)
+        acc -= notches * 120
+        const w = Object.assign({}, levelWheel)
+        w[glyph] = acc
+        levelWheel = w
         if (notches === 0) return true
-        volumeWheel -= notches * 120
-        // The binding keeps values on its own grid (2 % for the volume, rule
-        // 2.10), so Plasma's step is taken in whole grid steps, the nearest
+        // Plasma's step exactly where the binding takes requests off its own
+        // grid (requestExact, controls#81); with an older binding, which keeps
+        // values on its 2 % grid (rule 2.10), the nearest whole grid steps
         // (5 % is 6 %): an even walk, not 50, 56, 60, 66.
+        const exact = typeof b.requestExact === "function"
         const grid = b.step > 0 ? b.step : 0.01
-        const step = Math.max(grid, Math.round(volumeStep / 100 / grid) * grid)
+        const step = exact ? volumeStep / 100 : Math.max(grid, Math.round(volumeStep / 100 / grid) * grid)
         const top = volumeRaiseMaximum ? 1.5 : 1
         const v = b.value
         // Up stops at the top (or where a volume raised elsewhere already is);
         // down at zero.
         const target = notches > 0 ? Math.min(v + notches * step, Math.max(top, v)) : Math.max(v + notches * step, 0)
-        if (target !== v) {
-            b.request(target)
+        if (Math.abs(target - v) > 1e-9) {
+            if (exact) b.requestExact(target)
+            else b.request(target)
             volumeFeedback.play("detent")
         }
+        volumePeekGlyph = glyph
         volumePeekAt = Date.now()
         volumePeekShown = true
         volumePeekTimer.restart()
         return true
     }
-    /// A middle click on the volume glyph mutes or unmutes, as Plasma's does.
-    function toggleMute() {
-        const b = bindingFor("output-volume")
-        if (b && b.available && b.hasToggle) b.requestSwitch(!b.toggled)
+    function scrollVolume(angleDeltaX, angleDeltaY, inverted) { return scrollLevel("volume", angleDeltaX, angleDeltaY, inverted) }
+    /// A middle click on the volume or microphone glyph mutes or unmutes, as
+    /// Plasma's do.
+    function toggleMute(glyph) {
+        const b = levelBindingOf(glyph || "volume")
+        if (b && b.available && b.hasToggle) {
+            b.requestSwitch(!b.toggled)
+            return
+        }
+        // The microphone with an older tick-tock-controls: the host's input mute.
+        const m = glyph === "microphone" ? bindingFor("input-mute") : null
+        if (m && m.available) m.requestSwitch(!m.on)
     }
+    /// Which glyph's level the peek shows.
+    property string volumePeekGlyph: "volume"
     /// The volume's value, shown over its glyph a moment after a scroll.
     property bool volumePeekShown: false
     property real volumePeekAt: 0
@@ -339,8 +362,8 @@ Item {
     Rectangle {
         id: volumePeek
         objectName: "volumePeek"
-        readonly property rect at: root.iconRect("volume")
-        readonly property var b: root.bindingFor("output-volume")
+        readonly property rect at: root.iconRect(root.volumePeekGlyph)
+        readonly property var b: root.levelBindingOf(root.volumePeekGlyph)
         visible: root.volumePeekShown && at.width > 0 && !!b
         z: 10
         antialiasing: true
@@ -2285,15 +2308,15 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 enabled: icon.entry.kind === "status" && root.shown
-                                acceptedButtons: icon.entry.id === "volume" ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
+                                readonly property bool level: icon.entry.id === "volume" || icon.entry.id === "microphone"
+                                acceptedButtons: level ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
                                 onWheel: (wheel) => {
-                                    wheel.accepted = icon.entry.id === "volume"
-                                                     && root.scrollVolume(wheel.angleDelta.x, wheel.angleDelta.y, wheel.inverted)
+                                    wheel.accepted = level && root.scrollLevel(icon.entry.id, wheel.angleDelta.x, wheel.angleDelta.y, wheel.inverted)
                                 }
                                 onPressed: (mouse) => {
                                     root.controller.noteActivity()
                                     if (mouse.button === Qt.MiddleButton) {
-                                        root.toggleMute()
+                                        root.toggleMute(icon.entry.id)
                                         return
                                     }
                                     const r = mapToItem(root, 0, 0, width, height)
