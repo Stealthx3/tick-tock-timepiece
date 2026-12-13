@@ -35,6 +35,10 @@ class NetworkStatus : public QObject
     Q_PROPERTY(QString vpnName READ vpnName NOTIFY changed)
     /// A Wi-Fi device exists.
     Q_PROPERTY(bool hasWifi READ hasWifi NOTIFY changed)
+    /// A wired (Ethernet) device exists.
+    Q_PROPERTY(bool hasWired READ hasWired NOTIFY changed)
+    /// A wired connection is active.
+    Q_PROPERTY(bool wired READ wired NOTIFY changed)
     /// The Wi-Fi networks in range from the last scan(), strongest first, one
     /// per name: maps of ssid, strength (0 to 100), secured, active, known (a
     /// saved connection exists). Empty while a scan is on its way: an older
@@ -73,6 +77,14 @@ public:
     bool hasWifi() const
     {
         return !m_wifiDevice.isEmpty();
+    }
+    bool hasWired() const
+    {
+        return m_hasWired;
+    }
+    bool wired() const
+    {
+        return m_wiredActive;
     }
 
     QVariantList networks() const
@@ -118,6 +130,8 @@ private Q_SLOTS:
 private:
     QDBusConnection m_bus;
     QString m_wifiDevice; ///< The first Wi-Fi device's path.
+    bool m_hasWired = false;
+    bool m_wiredActive = false;
     bool m_available = false;
     bool m_wifiEnabled = false;
     QString m_wifiName;

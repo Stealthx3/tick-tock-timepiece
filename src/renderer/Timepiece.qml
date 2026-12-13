@@ -57,12 +57,15 @@ Item {
     property date now: new Date()
     property bool ownTimer: true
 
-    /// Status glyphs that can show. Bluetooth shows whenever there is an
-    /// adapter (maintainer decision 2026-12-04); the others (rule 4.12: only what is off, in use or
-    /// needs attention, plus what people chose to always show): Volume while
-    /// muted, the microphone while an app captures audio (maintainer decision
-    /// 32, right after Volume), Network while offline, VPN while in use,
-    /// Battery while low. PLACEHOLDER glyphs (letters).
+    /// Status glyphs that can show. Volume, Network, Bluetooth and Battery
+    /// show while their hardware exists (the maintainer, 2026-12-13;
+    /// statusShows, hardwareGlyphs), unless Plasma's tray hides their
+    /// plasmoid or Configure… says otherwise. Otherwise, and for the others,
+    /// rule 4.12: only what is off, in use or needs attention, plus what
+    /// people chose to always show: Volume while muted, the microphone while
+    /// an app captures audio (maintainer decision 32, right after Volume),
+    /// Network while offline, VPN while in use, Battery while low.
+    /// PLACEHOLDER glyphs (letters).
     property var statusItems: [
         { id: "volume", label: "Volume", glyph: "V" },
         { id: "microphone", label: "Microphone", glyph: "M" },
@@ -111,6 +114,47 @@ Item {
     }
     function trayDefaultVisibility(key) {
         return trayDefault(key).visibility
+    }
+
+    // ---- Status glyphs backed by hardware (the maintainer, 2026-12-13) ----
+    // "System tray apps like bluetooth, wifi, etc, should show in the band
+    // when hardware is present, by default, unless otherwise configured."
+    /// The glyphs shown while their hardware exists, with the Plasma
+    /// plasmoid each stands for in Plasma's tray settings.
+    readonly property var hardwareGlyphs: ({ volume: "org.kde.plasma.volume", network: "org.kde.plasma.networkmanagement",
+                                             bluetooth: "org.kde.plasma.bluetooth", battery: "org.kde.plasma.battery" })
+    /// Whether a glyph's hardware exists now: an audio output, any network
+    /// device (wired or Wi-Fi), a Bluetooth adapter, a battery. Follows the
+    /// host's sources live.
+    function statusHardware(id) {
+        if (id === "volume") return !!audio && !!audio.available && !!audio.outputs && audio.outputs.length > 0
+        if (id === "network") return !!network && !!network.available && (!!network.hasWifi || !!network.hasWired)
+        if (id === "bluetooth") return !!bluetooth && !!bluetooth.available
+        if (id === "battery") return !!power && power.percentage >= 0
+        return false
+    }
+    /// What a status glyph with no Tick-Tock setting takes, and from where:
+    /// Plasma's tray hiding its plasmoid ("plasma-hidden": today's rule,
+    /// shown while off, low or in use); else, for a hardware glyph, shown
+    /// while the hardware exists ("hardware"), hidden without it
+    /// ("no-hardware"); for the others today's rule ("default").
+    function statusDefault(id) {
+        const plasmoid = hardwareGlyphs[id]
+        if (plasmoid === undefined) return { visibility: "attention", source: "default" }
+        const p = plasmaTray || {}
+        if (!p.showAll && (p.hidden || []).indexOf(plasmoid) >= 0) return { visibility: "attention", source: "plasma-hidden" }
+        return statusHardware(id) ? { visibility: "always", source: "hardware" } : { visibility: "attention", source: "no-hardware" }
+    }
+    /// A status glyph's own setting from Configure… ("always", "attention",
+    /// "never"), kept by the key "status:<id>"; undefined without one.
+    function statusOwn(id) { return trayVisibility["status:" + id] }
+    /// Whether a status glyph shows: its own setting, else its default;
+    /// Always show in the Timepiece pie brings it in too, except Never.
+    function statusShows(id) {
+        const own = statusOwn(id)
+        if (own === "never") return false
+        if (alwaysShown.indexOf(id) >= 0) return true
+        return (own || statusDefault(id).visibility) === "always" || statusOff(id)
     }
     /// Per tray app key: true when it peeks over full-screen apps (rule 4.15,
     /// "in full screen"; the exception to rule 4.20). Kept, not acted on yet
@@ -373,7 +417,12 @@ Item {
             const b = bindingFor("output-volume")
             return b && b.available && b.hasToggle && b.toggled ? "tt-mute" : "tt-volume"
         }
-        if (i.id === "network") return network && network.available && network.offline ? "tt-offline" : "tt-wifi"
+        if (i.id === "network") {
+            if (!network || !network.available || network.offline) return "tt-offline"
+            // On a wired connection with no Wi-Fi one: PLACEHOLDER icon from
+            // the Plasma icon theme until tick-tock-themes draws tt-wired.
+            return network.wired && !network.wifiName ? "network-wired" : "tt-wifi"
+        }
         if (i.id === "battery") {
             if (power && power.charging) return "tt-charging"
             return power && power.low ? "tt-batlow" : "tt-battery"
@@ -1123,8 +1172,7 @@ Item {
     // at the right or bottom end. PLACEHOLDER: the core's two buttons sit one
     // each side of the clock when centered (open point).
     // Status glyphs first, then tray apps; one list split across the bands.
-    readonly property var visibleStatus: statusItems.filter(s => s.id === "bluetooth" ? !!bluetooth && bluetooth.available
-        : alwaysShown.indexOf(s.id) >= 0 || statusOff(s.id))
+    readonly property var visibleStatus: statusItems.filter(s => statusShows(s.id))
         .map(s => ({ kind: "status", id: s.id, key: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false,
                      // Rule 4.12 (artbook 5.13): the microphone is amber while any app records.
                      live: s.id === "microphone" && statusOff(s.id) }))
