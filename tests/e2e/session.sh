@@ -1186,13 +1186,14 @@ bandedges)
     ;;
 screens)
     # Two outputs as on the fractional-scale workstation (2026-12-13): one
-    # at scale 1, one at 1.25 to its right. Wherever The Timepiece is, it
-    # draws at that output's ratio, 1.25 through wp_fractional_scale_v1 (not
-    # the output's buffer scale of 2), and says so in its log; when its
-    # output goes, every surface is made again on the one left, at that
-    # output's ratio, and back again when that one goes (there and back:
-    # a reused surface keeps its first scale, home-search#103). Which
-    # output it starts on is Qt's primary screen.
+    # at scale 1, one at 1.25 to its right. The Timepiece goes on Plasma's
+    # primary output (kde_output_order_v1), not Qt's first screen, and
+    # follows it when it changes; wherever it is it draws at that output's
+    # ratio, 1.25 through wp_fractional_scale_v1 (not the output's buffer
+    # scale of 2), and says so in its log. When its output goes, every
+    # surface is made again on the one left, and back again when that one
+    # returns as the primary (there and back: a reused surface keeps its
+    # first scale, home-search#103).
     outputs() { kscreen-doctor -j 2>/dev/null | python3 -c '
 import json, sys
 for o in json.load(sys.stdin)["outputs"]:
@@ -1200,55 +1201,48 @@ for o in json.load(sys.stdin)["outputs"]:
         continue
     m = [x for x in o.get("modes", []) if x["id"] == o.get("currentModeId")]
     w = m[0]["size"]["width"] if m else 0
-    print(o["id"], o["name"], o["pos"]["x"], o["pos"]["y"], w, o["scale"])'; }
+    print(o["id"], o["name"], o["pos"]["x"], o["pos"]["y"], w, o["scale"], o.get("priority", 0))'; }
     outputs >"$h/outputs-before"
     o1=$(sed -n 1p "$h/outputs-before"); o2=$(sed -n 2p "$h/outputs-before")
     id1=${o1%% *}; id2=${o2%% *}
+    n1=$(echo "$o1" | cut -d' ' -f2); n2=$(echo "$o2" | cut -d' ' -f2)
     w1=$(echo "$o1" | cut -d' ' -f5)
+    # The scale 1 output is Plasma's primary.
     kscreen-doctor "output.$id1.scale.1" "output.$id1.position.0,72" "output.$id2.scale.1.25" "output.$id2.position.$w1,0" \
         >"$h/kscreen-set.log" 2>&1
+    sleep 1
+    # Primary on its own: set with a layout change it does not hold.
+    kscreen-doctor "output.$id1.primary" >>"$h/kscreen-set.log" 2>&1
     sleep 1.5
     outputs >"$h/outputs-after"
-    info "outputs: $(tr '\n' ';' <"$h/outputs-after")"
-    scale_of() { awk -v n="$1" '$2 == n { print $6 }' "$h/outputs-after"; }
-    id_of() { awk -v n="$1" '$2 == n { print $1 }' "$h/outputs-after"; }
+    info "outputs (id name x y width scale priority): $(tr '\n' ';' <"$h/outputs-after")"
+    on() { # name scale step: The Timepiece on that output, at that ratio, mapped, logged
+        i=0
+        while [ "$i" -lt 50 ] && [ "$(prop Screen)" != "$1" ]; do sleep 0.1; i=$((i + 1)); done
+        sleep 1.5
+        check "$3-output" "$1" "$(prop Screen)"
+        checkmatch "$3-ratio" "* $2" "$(prop DevicePixelRatio)"
+        check "$3-mapped" "boolean true" "$(prop Mapped)"
+        checkmatch "$3-logged" "*The Timepiece on $1 at device pixel ratio $2*" "$(grep "The Timepiece on" "$h/app.log" | tail -n 1)"
+    }
     start_app
-    sleep 1
-    first=$(prop Screen); fs=$(scale_of "$first")
-    info "starts on $first (scale $fs)"
-    checkmatch ratio-of-its-output "* $fs" "$(prop DevicePixelRatio)"
-    checkmatch logged "*The Timepiece on $first at device pixel ratio $fs*" "$(grep "The Timepiece on $first" "$h/app.log" | tail -n 1)"
-    # Its output goes: mapped again on the other, at that one's ratio.
-    kscreen-doctor "output.$(id_of "$first").disable" >>"$h/kscreen-set.log" 2>&1
-    i=0
-    while [ "$i" -lt 40 ] && [ "$(prop Screen)" = "$first" ]; do sleep 0.1; i=$((i + 1)); done
-    sleep 1.5
-    second=$(prop Screen); ss=$(scale_of "$second")
-    info "then on $second (scale $ss)"
-    check moved-off-the-gone-output yes "$([ -n "$second" ] && [ "$second" != "$first" ] && echo yes || echo no)"
-    checkmatch ratio-of-the-new-output "* $ss" "$(prop DevicePixelRatio)"
-    check mapped-after-move "boolean true" "$(prop Mapped)"
-    checkmatch logged-again "*The Timepiece on $second at device pixel ratio $ss*" "$(grep "The Timepiece on $second" "$h/app.log" | tail -n 1)"
-    # Both ratios were seen, 1.25 among them.
-    check saw-1.25 yes "$( { [ "$fs" = 1.25 ] || [ "$ss" = 1.25 ]; } && echo yes || echo no)"
-    # A pie still opens there.
+    checkmatch order-logged "*Plasma's output order: $n1, $n2*" "$(grep -m1 "output order" "$h/app.log")"
+    on "$n1" 1 starts-on-plasmas-primary
+    # Plasma's primary changes: it follows, at the new output's ratio.
+    kscreen-doctor "output.$id2.primary" >>"$h/kscreen-set.log" 2>&1
+    on "$n2" 1.25 follows-the-new-primary
     call OpenFan string:tray
     sleep 0.8
     check pie-opens "boolean true" "$(prop PieOpen)"
     "$TT_FAKE" key 1 sleep 500
-    # And back (home-search#103: a surface that keeps its wl_surface keeps
-    # the first output's scale): the first output again, the second gone.
-    kscreen-doctor "output.$(id_of "$first").enable" "output.$(id_of "$first").scale.$fs" >>"$h/kscreen-set.log" 2>&1
-    sleep 1.5
-    kscreen-doctor "output.$(id_of "$second").disable" >>"$h/kscreen-set.log" 2>&1
-    i=0
-    while [ "$i" -lt 40 ] && [ "$(prop Screen)" = "$second" ]; do sleep 0.1; i=$((i + 1)); done
-    sleep 1.5
-    check back-on-the-first "$first" "$(prop Screen)"
-    checkmatch ratio-back-to-the-first "* $fs" "$(prop DevicePixelRatio)"
-    check mapped-after-return "boolean true" "$(prop Mapped)"
-    checkmatch logged-back "*The Timepiece on $first at device pixel ratio $fs*" "$(grep "The Timepiece on $first" "$h/app.log" | tail -n 1)"
-    kscreen-doctor "output.$(id_of "$second").enable" >>"$h/kscreen-set.log" 2>&1
+    # Its output goes: made again on the one left.
+    kscreen-doctor "output.$id2.disable" >>"$h/kscreen-set.log" 2>&1
+    on "$n1" 1 moved-off-the-gone-output
+    # It returns as the primary: back there, at 1.25 again.
+    kscreen-doctor "output.$id2.enable" "output.$id2.scale.1.25" >>"$h/kscreen-set.log" 2>&1
+    sleep 1
+    kscreen-doctor "output.$id2.primary" >>"$h/kscreen-set.log" 2>&1
+    on "$n2" 1.25 back-on-the-returned-primary
     ;;
 handaa)
     # The hands at a fractional scale (the maintainer's workstation at 1.25,

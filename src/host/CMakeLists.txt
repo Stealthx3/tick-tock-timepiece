@@ -32,7 +32,13 @@ add_executable(tick-tock-timepiece
     homelink.cpp homelink.h
     windowslink.cpp windowslink.h dbusintrospection.h
     plasmatray.cpp plasmatray.h
+    outputorder.cpp outputorder.h
 )
+# Plasma's order of outputs (kde_output_order_v1): The Timepiece goes on
+# Plasma's primary output. The generated protocol code includes C.
+enable_language(C)
+qt6_generate_wayland_protocol_client_sources(tick-tock-timepiece
+    FILES ${PLASMA_WAYLAND_PROTOCOLS_DIR}/kde-output-order-v1.xml)
 # Its settings: a KConfigXT class over [Timepiece] in ticktockrc (decision 18).
 kconfig_target_kcfg_file(tick-tock-timepiece FILE timepiecesettings.kcfg CLASS_NAME TimepieceSettings
     MUTATORS DEFAULT_VALUE_GETTERS INHERITS KCoreConfigSkeleton)
@@ -47,7 +53,7 @@ qt_add_resources(tick-tock-timepiece timepiecehost_qml
     FILES TimepieceSurface.qml)
 target_link_libraries(tick-tock-timepiece PRIVATE
     Qt6::Gui Qt6::Quick Qt6::Qml Qt6::DBus
-    PW::LibTaskManager LayerShellQt::Interface Wayland::Client KF6::ConfigCore KF6::WindowSystem)
+    PW::LibTaskManager LayerShellQt::Interface Wayland::Client Qt6::WaylandClient KF6::ConfigCore KF6::WindowSystem)
 if(TARGET KF6::Crash)
     target_link_libraries(tick-tock-timepiece PRIVATE KF6::Crash)
     target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_HAS_KCRASH)
