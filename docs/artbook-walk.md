@@ -8,7 +8,7 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 |---|---|---|
 | ct-states | fixed (PR 101, PR 111) | Idle, hover rim, press face, hidden hour hand, amber hub dot and tooltip match. The clock's drop shadow is drawn (PR 101). The tip stays on screen at side placements (TP-14). Its text is still the placeholder. |
 | ct-faces | fixed | Amber hub dot; detailed date moved clear of the 6; digital gained "SAT 28" and a thicker minute arc; wide digital: amber day over the date and the minute bar. Tick weights and numeral sizes stay placeholders. |
-| ct-anatomy | matches (decided) | Band and core draw the artbook's icons; the recall count is a badge. The core is a round-ended pill, not the plate's flatter shape: decided by the maintainer, 30 Nov and again 5 Dec (kept round). Band ends were chamfered (PR 95); since 2026-12-12 they are round, like the core's (the maintainer's decision over the plates). Ticks run the whole inner edge. |
+| ct-anatomy | matches (decided) | Band and core draw the artbook's icons; the recall count is a badge. The core is a round-ended pill, not the plate's flatter shape: decided by the maintainer, 30 Nov and again 5 Dec (kept round). The band ends are round (a semicircle), like the core's: the maintainer's decision of 2026-12-12 (PR 145), over the plates. Ticks run the whole inner edge. |
 | ct-desk | matches | Centered split, clock in the middle. |
 | ct-place | matches | Ten placements, order mirrored at the far ends. |
 | ct-open | still differs (fixture) | Fan from the clock with the name on a plate past the apex. In the test with no tick-tock-home the placeholder menu has no icons and clips long labels ("Cont…"); with the real home menu the icons come from it (e2e `home` passes, but its snapshot is taken after the pie closes, so not compared by eye: hand check). |
@@ -62,7 +62,7 @@ The rows the audit of 2026-12-06 touched, rechecked on today's main. Snapshots w
 
 | Row | Audit | Verdict | Seen |
 |---|---|---|---|
-| ct-anatomy, band tips | TP-01, LW-06 | decided again (2026-12-12): round ends, not the plates' angle | Fill on whole pixels, rim inset. Since 2026-12-12 the end is a semicircle, measured round and anti-aliased by e2e `bandedges` at five placements and three zooms (`docs/frames/round-band-ends.png`) |
+| ct-anatomy, band tips | TP-01, LW-06 | decided (2026-12-12, PR 145): round ends | The end is a semicircle; fill on whole pixels, rim inset. Measured round and anti-aliased by e2e `bandedges` at five placements and three zooms (`docs/frames/round-band-ends.png`) |
 | ct-states, shadow and tip | TP-14 | fixed (PR 101, PR 111) | Shadow under the clock; at left-top the tip sits right of the clock, on screen |
 | ct-status in a corner | LW-11, LW-12 | fixed (PR 107, PR 135, PR 108) | The status fan from the band at bottom-right is the edge's half fan, whole on screen, its hub "Status" readable |
 | ct-config in a corner (the Timepiece pie) | LW-11 | decided (design question 28, 2026-12-10: the quarter fan wins) | Seven slices in a quarter at bottom-right; the icons are small (about 8 px) beside the submenu chevrons. That is the engine's slice content at 13° (pie-engine, follow-up) |
