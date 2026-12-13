@@ -183,11 +183,16 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         add_library(timepiece-no-core MODULE e2e/no-core.c)
         set_target_properties(timepiece-no-core PROPERTIES AUTOMOC OFF LINKER_LANGUAGE C PREFIX "")
     endif()
+    # Output scales and layouts (handaa, screens): Plasma's kscreen-doctor.
+    find_program(_kscreen_doctor kscreen-doctor)
     find_program(_python3 python3)
     if(_python3)
         execute_process(COMMAND ${_python3} -c "import gi; gi.require_version('Atspi', '2.0')" RESULT_VARIABLE _atspi_rc OUTPUT_QUIET ERROR_QUIET)
         if(_atspi_rc EQUAL 0)
             list(APPEND _cases a11y)
+        endif()
+        if(_kscreen_doctor AND TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
+            list(APPEND _cases screens)
         endif()
     endif()
     if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
@@ -241,6 +246,38 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
     # Text without colour fringes on the translucent surface (TP-13).
     set_tests_properties(tick-tock-timepiece.e2e.textaa PROPERTIES ENVIRONMENT
         "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_EDGES=$<TARGET_FILE:timepiece-test-edges>")
+    # The hands at the fractional-scale workstation's 1.25, and 1.5, on an
+    # output of 1366x768 logical (2026-12-13).
+    if(_kscreen_doctor)
+        # The band tips and ticks on whole device pixels at 1.25.
+        add_test(NAME tick-tock-timepiece.e2e.bandedges-125
+            COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run-e2e.sh" bandedges
+                $<TARGET_FILE:tick-tock-timepiece> "${_qml_path}"
+                ${_fake_input} $<TARGET_FILE:timepiece-test-window>
+                "${CMAKE_CURRENT_SOURCE_DIR}/e2e" ${_trayapp})
+        set_tests_properties(tick-tock-timepiece.e2e.bandedges-125 PROPERTIES LABELS e2e TIMEOUT 180
+            ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=1708x960;TICKTOCK_TEST_SCALE=1.25;TICKTOCK_TEST_EDGES=$<TARGET_FILE:timepiece-test-edges>")
+        foreach(_scale 1.25 1.5)
+            string(REPLACE "." "" _tag ${_scale})
+            if(_scale STREQUAL "1.25")
+                set(_size 1708x960)
+            else()
+                set(_size 2049x1152)
+            endif()
+            add_test(NAME tick-tock-timepiece.e2e.handaa-${_tag}
+                COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run-e2e.sh" handaa
+                    $<TARGET_FILE:tick-tock-timepiece> "${_qml_path}"
+                    ${_fake_input} $<TARGET_FILE:timepiece-test-window>
+                    "${CMAKE_CURRENT_SOURCE_DIR}/e2e" ${_trayapp})
+            set_tests_properties(tick-tock-timepiece.e2e.handaa-${_tag} PROPERTIES LABELS e2e TIMEOUT 180
+                ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=${_size};TICKTOCK_TEST_SCALE=${_scale};TICKTOCK_TEST_EDGES=$<TARGET_FILE:timepiece-test-edges>")
+        endforeach()
+    endif()
+    if(screens IN_LIST _cases)
+        # The fractional-scale workstation's two outputs (2026-12-13).
+        set_tests_properties(tick-tock-timepiece.e2e.screens PROPERTIES ENVIRONMENT
+            "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=1920x1080;TICKTOCK_TEST_OUTPUTS=2")
+    endif()
     if(crash IN_LIST _cases)
         set_tests_properties(tick-tock-timepiece.e2e.crash PROPERTIES ENVIRONMENT
             "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_NOCORE=$<TARGET_FILE:timepiece-no-core>")

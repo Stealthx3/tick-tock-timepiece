@@ -9,6 +9,9 @@
 //                             <label> [<crop prefix>]
 //        timepiece-test-edges --fringe <png> <x,y,w,h> <label> [<crop prefix>]
 //                             (text without colour fringes, TP-13; see fringe())
+//        timepiece-test-edges --hand <png> <cx,cy> <angle> <width> <from,to> <label> [<crop prefix>]
+//                             (a clock hand's long edges are anti-aliased at any
+//                             device pixel ratio; see hand())
 // The side is where the band's outer end is. Writes "check <label>-<name>
 // ok|FAIL ..." and "info ..." lines (session.sh appends them to its result):
 //   round-end        the outer end is a semicircle, half the band's
@@ -140,10 +143,103 @@ int fringe(int argc, char **argv)
     return 0;
 }
 
+/// --hand <png> <cx,cy> <angle> <width> <from,to> <label> [<crop prefix>]
+/// (the maintainer's workstation at scale 1.25, 2026-12-13): a clock hand,
+/// all in the Snapshot's device pixels: from the centre (cx, cy) at `angle`
+/// degrees clockwise from 12, `width` wide, measured from `from` to `to`
+/// along it (clear of the hub and the tip). Its two long edges cross pixels
+/// at a slant, so an anti-aliased hand leaves most pixels whose centre lies
+/// within 0.3 px of an edge partly covered: a blend of the hand's colour and
+/// the face's on the channel where they differ most. An aliased hand
+/// (stairs) leaves them whole or empty.
+///   hand-aa    at least 60 % of those pixels are a blend (0.1 to 0.9)
+int hand(int argc, char **argv)
+{
+    label = QString::fromLocal8Bit(argv[7]);
+    QImage img(QString::fromLocal8Bit(argv[2]));
+    const QStringList c = QString::fromLatin1(argv[3]).split(QLatin1Char(','));
+    const QStringList span = QString::fromLatin1(argv[6]).split(QLatin1Char(','));
+    if (img.isNull() || c.size() != 2 || span.size() != 2) {
+        check("snapshot", false, QStringLiteral("no image, centre or span"));
+        return 0;
+    }
+    img = img.convertToFormat(QImage::Format_ARGB32);
+    const double cx = c[0].toDouble(), cy = c[1].toDouble();
+    const double a = QString::fromLatin1(argv[4]).toDouble() * M_PI / 180;
+    const double half = QString::fromLatin1(argv[5]).toDouble() / 2;
+    const double from = span[0].toDouble(), to = span[1].toDouble();
+    const double ux = std::sin(a), uy = -std::cos(a); // along the hand
+    const double nx = -uy, ny = ux; // across it
+    const auto at = [&](double t, double d) {
+        const int x = int(std::floor(cx + ux * t + nx * d)), y = int(std::floor(cy + uy * t + ny * d));
+        return img.rect().contains(x, y) ? QColor::fromRgba(img.pixel(x, y)) : QColor();
+    };
+    // The hand's colour on its axis, the face's a little off each side.
+    double ink[3] = {0, 0, 0}, face[3] = {0, 0, 0};
+    int n = 0;
+    for (double t = from; t <= to; t += 1) {
+        const QColor i = at(t, 0), f1 = at(t, half + 2.5), f2 = at(t, -half - 2.5);
+        ink[0] += i.redF(); ink[1] += i.greenF(); ink[2] += i.blueF();
+        face[0] += (f1.redF() + f2.redF()) / 2; face[1] += (f1.greenF() + f2.greenF()) / 2; face[2] += (f1.blueF() + f2.blueF()) / 2;
+        ++n;
+    }
+    if (n == 0) {
+        check("hand-aa", false, QStringLiteral("empty span"));
+        return 0;
+    }
+    int ch = 0;
+    for (int k = 0; k < 3; ++k) {
+        ink[k] /= n; face[k] /= n;
+        if (std::abs(ink[k] - face[k]) > std::abs(ink[ch] - face[ch])) {
+            ch = k;
+        }
+    }
+    const double contrast = ink[ch] - face[ch];
+    if (std::abs(contrast) < 0.2) {
+        check("hand-aa", false, QStringLiteral("no contrast between hand and face (%1)").arg(contrast, 0, 'f', 2));
+        return 0;
+    }
+    int near = 0, blend = 0;
+    const int x0 = int(std::floor(std::min(cx + ux * from, cx + ux * to) - half - 2)), x1 = int(std::ceil(std::max(cx + ux * from, cx + ux * to) + half + 2));
+    const int y0 = int(std::floor(std::min(cy + uy * from, cy + uy * to) - half - 2)), y1 = int(std::ceil(std::max(cy + uy * from, cy + uy * to) + half + 2));
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            if (!img.rect().contains(x, y)) {
+                continue;
+            }
+            const double px = x + 0.5 - cx, py = y + 0.5 - cy;
+            const double t = px * ux + py * uy, d = px * nx + py * ny;
+            if (t < from || t > to || std::abs(std::abs(d) - half) > 0.3) {
+                continue;
+            }
+            const QColor q = QColor::fromRgba(img.pixel(x, y));
+            const double v = (ch == 0 ? q.redF() : ch == 1 ? q.greenF() : q.blueF());
+            const double cover = (v - face[ch]) / contrast;
+            ++near;
+            blend += cover > 0.1 && cover < 0.9 ? 1 : 0;
+        }
+    }
+    check("hand-aa", near >= 6 && blend * 10 >= near * 6,
+          QStringLiteral("%1 of %2 edge pixels blended (channel %3, contrast %4)").arg(blend).arg(near).arg(ch).arg(contrast, 0, 'f', 2));
+    if (argc > 8) {
+        const QString prefix = QString::fromLocal8Bit(argv[8]);
+        const int r = int(std::ceil(to + 4));
+        const QRect crop(int(cx) - r, int(cy) - r, 2 * r, 2 * r);
+        QImage over(crop.size(), QImage::Format_ARGB32);
+        over.fill(QColor(0xf7, 0xea, 0xc0));
+        QPainter(&over).drawImage(0, 0, img.copy(crop));
+        over.scaled(crop.size() * 8, Qt::IgnoreAspectRatio, Qt::FastTransformation).save(prefix + QStringLiteral("-8x-nearest.png"));
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     qputenv("QT_QPA_PLATFORM", "offscreen"); // no window: only images
     QGuiApplication app(argc, argv);
+    if (argc >= 8 && qstrcmp(argv[1], "--hand") == 0) {
+        return hand(argc, argv);
+    }
     if (argc >= 5 && qstrcmp(argv[1], "--fringe") == 0) {
         return fringe(argc, argv);
     }

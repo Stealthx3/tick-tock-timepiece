@@ -928,10 +928,28 @@ Item {
     readonly property real pillThickness: 26.4 * drawScale
     /// The core pill's thickness (plates: 0.70 of the clock), raised above the bands.
     readonly property real coreThickness: 31 * drawScale
-    /// The pills as drawn: whole pixels, and the two differ by an even number
-    /// so both centre on the same whole-pixel line (TP-01).
-    readonly property int pillDrawThickness: Math.max(1, Math.round(pillThickness))
-    readonly property int coreDrawThickness: pillDrawThickness + 2 * Math.round((coreThickness - pillDrawThickness) / 2)
+    /// The surface's device pixel ratio (the host sets it from its window;
+    /// 1.25 on a 1.25 output). Edges, rims and ticks are put on whole device
+    /// pixels, not whole logical ones: at a fractional ratio a logical pixel
+    /// is 1.25 device pixels, and a 1 px rim or tick drawn on it lands on
+    /// changing fractions, soft in places and hard in others (the
+    /// maintainer's workstation at 1.25, 2026-12-13).
+    property real devicePixelRatio: 1
+    /// One device pixel, in the logical units everything is laid out in.
+    readonly property real devicePixel: 1 / devicePixelRatio
+    /// `v` on the nearest whole device pixel.
+    function snapPx(v) { return Math.round(v * devicePixelRatio) / devicePixelRatio }
+    /// The ratio along each axis as drawn: the buffer is whole device pixels
+    /// (1366 logical px at 1.25 is 1707.5, drawn as 1708), so far from the
+    /// origin a position is put on the buffer's pixels with these, or it
+    /// drifts by up to half a pixel across the screen.
+    readonly property real ratioX: width > 0 ? Math.round(width * devicePixelRatio) / width : devicePixelRatio
+    readonly property real ratioY: height > 0 ? Math.round(height * devicePixelRatio) / height : devicePixelRatio
+    function snapTo(v, ratio) { return Math.round(v * ratio) / ratio }
+    /// The pills as drawn: whole device pixels, and the two differ by an even
+    /// number of them so both centre on the same whole-pixel line (TP-01).
+    readonly property real pillDrawThickness: Math.max(1, Math.round(pillThickness * devicePixelRatio)) / devicePixelRatio
+    readonly property real coreDrawThickness: pillDrawThickness + 2 * Math.round((coreThickness - pillDrawThickness) * devicePixelRatio / 2) / devicePixelRatio
     /// The band Shape's renderer in effect (Shape.rendererType: 1 geometry,
     /// 3 software, 4 curve), logged once at start so the live journal
     /// shows it (TP-01, TH-24).
@@ -1786,16 +1804,18 @@ Item {
         readonly property bool ticksBelow: root.controller.edge === "top" || root.controller.edge === "right"
         /// Where a pill from `lo` to `hi` along the axis, `thick` across, is
         /// put: drawn horizontally, turned a quarter (local +x down) on a side edge.
-        /// At rest its edges are on whole pixels (TP-01), so a straight edge
+        /// At rest its edges are on whole device pixels (TP-01), so a straight edge
         /// and the 1 px rim are one crisp row; on the way to a pose it is not
-        /// rounded, which would judder. `thick` is whole (pillDrawThickness,
+        /// rounded, which would judder. `thick` is whole device pixels (pillDrawThickness,
         /// coreDrawThickness). Turned a quarter about its centre, the item's
         /// own rectangle may be on half pixels; its drawn edges are not.
         function pillRect(lo, hi, thick) {
             const snap = !root.morphing
-            const a = snap ? Math.round(lo) : lo
-            const b = Math.max(a, snap ? Math.round(hi) : hi)
-            const c = snap ? Math.round(crossAt - thick / 2) : crossAt - thick / 2
+            const along = root.vertical ? root.ratioY : root.ratioX
+            const across = root.vertical ? root.ratioX : root.ratioY
+            const a = snap ? root.snapTo(lo, along) : lo
+            const b = Math.max(a, snap ? root.snapTo(hi, along) : hi)
+            const c = snap ? root.snapTo(crossAt - thick / 2, across) : crossAt - thick / 2
             const w = b - a
             return root.vertical ? Qt.rect(c + thick / 2 - w / 2, (a + b) / 2 - thick / 2, w, thick)
                                  : Qt.rect(a, c, w, thick)
@@ -1861,14 +1881,15 @@ Item {
                         ShapePath {
                             id: rimPath
                             // The same outline, every side moved in by half
-                            // the stroke: the round end's radii shrink by it.
-                            readonly property real h: 0.5
+                            // the stroke (one device pixel): the round end's
+                            // radii shrink by it.
+                            readonly property real h: root.devicePixel / 2
                             readonly property real w: bandPath.w
                             readonly property real t: bandPath.t
-                            readonly property real k: Math.max(1, bandPath.k)
+                            readonly property real k: Math.max(root.devicePixel, bandPath.k)
                             fillColor: "transparent"
                             strokeColor: root.withAlpha(themePalette.text, 0.14)
-                            strokeWidth: 1
+                            strokeWidth: root.devicePixel
                             startX: 0; startY: rimPath.h
                             PathLine { x: rimPath.w - rimPath.k; y: rimPath.h }
                             PathArc {
@@ -1881,19 +1902,19 @@ Item {
                     }
                     // The clock's ticks along the whole inner edge, up to the round end,
                     // counted from the clock outwards, a long one every fifth
-                    // (PLACEHOLDER step). A whole-pixel step, so the gaps are even.
+                    // (PLACEHOLDER step). A whole-device-pixel step, so the gaps are even.
                     Repeater {
                         id: ticks
-                        readonly property int step: Math.max(2, Math.round(6 * root.drawScale))
-                        readonly property int inset: Math.round(2 * root.drawScale)
+                        readonly property real step: Math.max(2, Math.round(6 * root.drawScale * root.devicePixelRatio)) / root.devicePixelRatio
+                        readonly property real inset: root.snapPx(2 * root.drawScale)
                         model: Math.max(0, Math.floor((bandPill.width - bandPill.cap - ticks.inset) / step))
                         delegate: Rectangle {
                             required property int index
                             readonly property bool major: index % 5 === 4
                             objectName: "tick"
-                            width: 1
-                            height: Math.round((major ? 6 : 3) * root.drawScale)
-                            x: Math.round(3 * root.drawScale) + index * ticks.step
+                            width: root.devicePixel
+                            height: root.snapPx((major ? 6 : 3) * root.drawScale)
+                            x: root.snapPx(3 * root.drawScale) + index * ticks.step
                             y: body.ticksBelow ? bandPill.height - height - ticks.inset : ticks.inset
                             color: root.withAlpha(themePalette.text, 0.28)
                         }
@@ -1921,7 +1942,7 @@ Item {
                 radius: height / 2
                 color: root.coreColor
                 border.color: root.withAlpha(themePalette.text, 0.14)
-                border.width: 1
+                border.width: root.devicePixel
             }
         }
 
