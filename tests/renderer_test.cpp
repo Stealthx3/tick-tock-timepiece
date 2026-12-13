@@ -2282,6 +2282,96 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
     }
 
+    // The maintainer, 2026-12-13: scrolling over the volume glyph changes
+    // the volume, as Plasma's volume applet does: a step per wheel notch,
+    // a touchpad's small deltas adding up, clamped at the ends; a middle
+    // click mutes.
+    void volumeScroll()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        // The host's bindings, as statusPieControls gives them.
+        QQmlListReference list(m_root.data(), "testBindings");
+        QList<QObject *> bs;
+        for (qsizetype i = 0; i < list.count(); ++i) {
+            bs << list.at(i);
+        }
+        const QVariant before = m_view->property("bindings");
+        m_view->setProperty("bindings", QVariant::fromValue(bs));
+        QObject *volume = bs.at(0);
+        QCOMPARE(volume->property("bindingId").toString(), QStringLiteral("output-volume"));
+        auto restore = qScopeGuard([&] {
+            m_view->setProperty("bindings", before);
+            volume->setProperty("current", 0.5);
+            volume->setProperty("maximum", 1.0);
+            volume->setProperty("on", false);
+            m_view->setProperty("volumeStep", 5);
+            m_view->setProperty("volumeRaiseMaximum", false);
+        });
+        volume->setProperty("current", 0.5);
+        QVariant r;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("volume")));
+        QVERIFY(!r.toRectF().isEmpty());
+        const QPointF at = m_view->mapToScene(r.toRectF().center());
+        const auto wheel = [&](int dy, bool touchpad = false) {
+            QWheelEvent e(at, w->mapToGlobal(at), touchpad ? QPoint(0, dy / 4) : QPoint(), QPoint(0, dy), Qt::NoButton, Qt::NoModifier,
+                          touchpad ? Qt::ScrollUpdate : Qt::NoScrollPhase, false,
+                          touchpad ? Qt::MouseEventSynthesizedBySystem : Qt::MouseEventNotSynthesized);
+            QGuiApplication::sendEvent(w, &e);
+        };
+        const auto value = [&] { return volume->property("current").toDouble(); };
+        // A notch up: one step, Plasma's VolumeStep (5 % by default) in whole
+        // steps of the binding's 2 % grid: 6 %.
+        wheel(120);
+        QCOMPARE(value(), 0.56);
+        // Two notches down.
+        wheel(-240);
+        QCOMPARE(value(), 0.44);
+        // The value shows over the glyph.
+        QQuickItem *peek = m_view->findChild<QQuickItem *>(QStringLiteral("volumePeek"));
+        QVERIFY(peek);
+        QTRY_VERIFY(peek->isVisible());
+        QCOMPARE(m_view->findChild<QQuickItem *>(QStringLiteral("volumePeekText"))->property("text").toString(), QStringLiteral("44%"));
+        // A touchpad's small deltas add up to a notch before a step.
+        for (int i = 0; i < 3; ++i) {
+            wheel(30, true);
+        }
+        QCOMPARE(value(), 0.44);
+        wheel(30, true);
+        QCOMPARE(value(), 0.5);
+        // Plasma's step, read by the host.
+        m_view->setProperty("volumeStep", 10);
+        wheel(120);
+        QCOMPARE(value(), 0.6);
+        m_view->setProperty("volumeStep", 5);
+        // Clamped at the top (100 %) and at zero.
+        volume->setProperty("current", 0.98);
+        wheel(120);
+        QCOMPARE(value(), 1.0);
+        wheel(120);
+        QCOMPARE(value(), 1.0);
+        volume->setProperty("current", 0.02);
+        wheel(-120);
+        QCOMPARE(value(), 0.0);
+        wheel(-120);
+        QCOMPARE(value(), 0.0);
+        // Plasma's "raise maximum volume": up to 150 %, where the binding reaches.
+        volume->setProperty("maximum", 1.5);
+        m_view->setProperty("volumeRaiseMaximum", true);
+        volume->setProperty("current", 1.0);
+        wheel(120);
+        QCOMPARE(value(), 1.06);
+        volume->setProperty("current", 1.48);
+        wheel(120);
+        QCOMPARE(value(), 1.5);
+        // A middle click mutes, and again unmutes.
+        QTest::mouseClick(w, Qt::MiddleButton, {}, at.toPoint());
+        QTRY_VERIFY(volume->property("on").toBool());
+        QTest::mouseClick(w, Qt::MiddleButton, {}, at.toPoint());
+        QTRY_VERIFY(!volume->property("on").toBool());
+        QVERIFY(!m_view->property("pie").value<QObject *>()->property("open").toBool()); // and opens no pie
+    }
+
     void trayVisibility()
     {
         // A passive system item (an app would show by default anyway):
