@@ -1155,7 +1155,16 @@ bandedges)
     # fractional; five placements (both tick sides, both side edges, a
     # corner) at three zooms. The end is round (the maintainer, 2026-12-12). timepiece-test-edges measures each Snapshot's alpha and
     # leaves the tip over a light background at 8x beside it.
+    # TICKTOCK_TEST_SCALE sets the output's scale (bandedges-125: 1.25, the
+    # fractional-scale workstation, 2026-12-13); the Snapshot is in device
+    # pixels, so the band's rectangle is too.
+    s="${TICKTOCK_TEST_SCALE:-1}"
+    if [ "$s" != 1 ]; then
+        kscreen-doctor "output.1.scale.$s" >"$h/kscreen.log" 2>&1
+        sleep 1.5
+    fi
     start_app
+    checkmatch device-pixel-ratio "* $s" "$(prop DevicePixelRatio)"
     checkmatch band-curve-renderer "*rendererType 4 curve*" "$(grep -m1 'band shape rendererType' "$h/app.log")"
     for place in bottom-center top-center left-bottom right-top bottom-right; do
         call SetDefaultPlacement "string:$place"
@@ -1169,9 +1178,109 @@ bandedges)
             elif [ "$(cx "$band")" -lt "$(cx "$clock")" ]; then side=left; else side=right; fi
             info "$place zoom $z: band=$band clock=$clock outer=$side"
             call Snapshot "string:$h/edges-$place-$z.png"
-            "$TT_EDGES" "$h/edges-$place-$z.png" "$band" "$side" "$place-z$z" "$h/tip-$place-$z" >>"$r" 2>>"$h/edges.log" \
+            dband=$(echo "$band" | awk -F, -v s="$s" '{ printf "%d,%d,%d,%d", $1 * s + 0.5, $2 * s + 0.5, $3 * s + 0.5, $4 * s + 0.5 }')
+            "$TT_EDGES" "$h/edges-$place-$z.png" "$dband" "$side" "$place-z$z" "$h/tip-$place-$z" >>"$r" 2>>"$h/edges.log" \
                 || echo "check $place-z$z-measured FAIL timepiece-test-edges exited $?" >>"$r"
         done
+    done
+    ;;
+screens)
+    # Two outputs as on the fractional-scale workstation (2026-12-13): one
+    # at scale 1, one at 1.25 to its right. Wherever The Timepiece is, it
+    # draws at that output's ratio, 1.25 through wp_fractional_scale_v1 (not
+    # the output's buffer scale of 2), and says so in its log; when its
+    # output goes, every surface is made again on the one left, at that
+    # output's ratio, and back again when that one goes (there and back:
+    # a reused surface keeps its first scale, home-search#103). Which
+    # output it starts on is Qt's primary screen.
+    outputs() { kscreen-doctor -j 2>/dev/null | python3 -c '
+import json, sys
+for o in json.load(sys.stdin)["outputs"]:
+    if not o.get("enabled", True):
+        continue
+    m = [x for x in o.get("modes", []) if x["id"] == o.get("currentModeId")]
+    w = m[0]["size"]["width"] if m else 0
+    print(o["id"], o["name"], o["pos"]["x"], o["pos"]["y"], w, o["scale"])'; }
+    outputs >"$h/outputs-before"
+    o1=$(sed -n 1p "$h/outputs-before"); o2=$(sed -n 2p "$h/outputs-before")
+    id1=${o1%% *}; id2=${o2%% *}
+    w1=$(echo "$o1" | cut -d' ' -f5)
+    kscreen-doctor "output.$id1.scale.1" "output.$id1.position.0,72" "output.$id2.scale.1.25" "output.$id2.position.$w1,0" \
+        >"$h/kscreen-set.log" 2>&1
+    sleep 1.5
+    outputs >"$h/outputs-after"
+    info "outputs: $(tr '\n' ';' <"$h/outputs-after")"
+    scale_of() { awk -v n="$1" '$2 == n { print $6 }' "$h/outputs-after"; }
+    id_of() { awk -v n="$1" '$2 == n { print $1 }' "$h/outputs-after"; }
+    start_app
+    sleep 1
+    first=$(prop Screen); fs=$(scale_of "$first")
+    info "starts on $first (scale $fs)"
+    checkmatch ratio-of-its-output "* $fs" "$(prop DevicePixelRatio)"
+    checkmatch logged "*The Timepiece on $first at device pixel ratio $fs*" "$(grep "The Timepiece on $first" "$h/app.log" | tail -n 1)"
+    # Its output goes: mapped again on the other, at that one's ratio.
+    kscreen-doctor "output.$(id_of "$first").disable" >>"$h/kscreen-set.log" 2>&1
+    i=0
+    while [ "$i" -lt 40 ] && [ "$(prop Screen)" = "$first" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 1.5
+    second=$(prop Screen); ss=$(scale_of "$second")
+    info "then on $second (scale $ss)"
+    check moved-off-the-gone-output yes "$([ -n "$second" ] && [ "$second" != "$first" ] && echo yes || echo no)"
+    checkmatch ratio-of-the-new-output "* $ss" "$(prop DevicePixelRatio)"
+    check mapped-after-move "boolean true" "$(prop Mapped)"
+    checkmatch logged-again "*The Timepiece on $second at device pixel ratio $ss*" "$(grep "The Timepiece on $second" "$h/app.log" | tail -n 1)"
+    # Both ratios were seen, 1.25 among them.
+    check saw-1.25 yes "$( { [ "$fs" = 1.25 ] || [ "$ss" = 1.25 ]; } && echo yes || echo no)"
+    # A pie still opens there.
+    call OpenFan string:tray
+    sleep 0.8
+    check pie-opens "boolean true" "$(prop PieOpen)"
+    "$TT_FAKE" key 1 sleep 500
+    # And back (home-search#103: a surface that keeps its wl_surface keeps
+    # the first output's scale): the first output again, the second gone.
+    kscreen-doctor "output.$(id_of "$first").enable" "output.$(id_of "$first").scale.$fs" >>"$h/kscreen-set.log" 2>&1
+    sleep 1.5
+    kscreen-doctor "output.$(id_of "$second").disable" >>"$h/kscreen-set.log" 2>&1
+    i=0
+    while [ "$i" -lt 40 ] && [ "$(prop Screen)" = "$second" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 1.5
+    check back-on-the-first "$first" "$(prop Screen)"
+    checkmatch ratio-back-to-the-first "* $fs" "$(prop DevicePixelRatio)"
+    check mapped-after-return "boolean true" "$(prop Mapped)"
+    checkmatch logged-back "*The Timepiece on $first at device pixel ratio $fs*" "$(grep "The Timepiece on $first" "$h/app.log" | tail -n 1)"
+    kscreen-doctor "output.$(id_of "$second").enable" >>"$h/kscreen-set.log" 2>&1
+    ;;
+handaa)
+    # The hands at a fractional scale (the maintainer's workstation at 1.25,
+    # 2026-12-13): TICKTOCK_TEST_SCALE sets the output's scale
+    # (kscreen-doctor); the clock stopped at 10:08 (hour hand at 304
+    # degrees, minute hand at 48), at zoom 1 and 2, timepiece-test-edges
+    # --hand measures both hands' long edges in device pixels.
+    s="${TICKTOCK_TEST_SCALE:-1}"
+    if [ "$s" != 1 ]; then
+        kscreen-doctor "output.1.scale.$s" >"$h/kscreen.log" 2>&1
+        sleep 1.5
+    fi
+    start_app
+    checkmatch device-pixel-ratio "* $s" "$(prop DevicePixelRatio)"
+    call SetNow "string:2026-12-13T10:08:00"
+    sleep 0.5
+    for z in 1.0 2.0; do
+        call SetZoom "double:$z"
+        sleep 0.8
+        clock=$(prop ClockRect)
+        info "scale $s zoom $z: clock=$clock"
+        call Snapshot "string:$h/hands-$s-$z.png"
+        # Centre and unit (the face's 44th) in device pixels; the spans keep
+        # clear of the hub (2.5 units) and the tips.
+        set -- $(echo "$clock" | awk -F, -v s="$s" '{ u = $3 / 44 * s; printf "%.2f,%.2f %.3f", ($1 + $3 / 2) * s, ($2 + $4 / 2) * s, u }')
+        c="$1"; u="$2"
+        "$TT_EDGES" --hand "$h/hands-$s-$z.png" "$c" 304 "$(echo "$u" | awk '{ print 3 * $1 }')" \
+            "$(echo "$u" | awk '{ printf "%.2f,%.2f", 4 * $1, 10 * $1 }')" "hour-s$s-z$z" "$h/hour-$s-$z" >>"$r" 2>>"$h/edges.log" \
+            || echo "check hour-s$s-z$z-measured FAIL timepiece-test-edges exited $?" >>"$r"
+        "$TT_EDGES" --hand "$h/hands-$s-$z.png" "$c" 48 "$(echo "$u" | awk '{ print 2 * $1 }')" \
+            "$(echo "$u" | awk '{ printf "%.2f,%.2f", 4 * $1, 15 * $1 }')" "minute-s$s-z$z" "$h/minute-$s-$z" >>"$r" 2>>"$h/edges.log" \
+            || echo "check minute-s$s-z$z-measured FAIL timepiece-test-edges exited $?" >>"$r"
     done
     ;;
 aim)

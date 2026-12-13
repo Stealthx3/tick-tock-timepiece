@@ -30,6 +30,12 @@
 #   trayband   a left click on a band of tray apps only starts no carry (the
 #              input region stays The Timepiece's); Esc ends a carry
 #   statuskey  Meta+Alt+T (the KWin script) opens the status pie (TP-15)
+#   handaa     the clock's hands anti-aliased in device pixels at scale
+#              TICKTOCK_TEST_SCALE (handaa-125, handaa-150: 1.25, 1.5)
+#   screens    two outputs, at scale 1 and 1.25: The Timepiece draws at its
+#              output's ratio (1.25 there), and when that output goes it is
+#              made again on the other at its ratio, and back again
+#              (kscreen-doctor, python3)
 #   aim        at six placements, the pointer on each drawn slice of the home,
 #              Timepiece and status fans aims that slice, and the clock's hand
 #              points at it, with the drawn order not the items' (aim-scaled:
@@ -42,7 +48,8 @@
 #   bandedges  at 1366x768 (TICKTOCK_TEST_SIZE), five placements and three
 #              zooms: the band's outer end is round (a semicircle) and
 #              anti-aliased, its straight edges whole pixels, its ticks evenly spaced
-#              (timepiece-test-edges, TICKTOCK_TEST_EDGES)
+#              (timepiece-test-edges, TICKTOCK_TEST_EDGES); bandedges-125: the
+#              same at scale 1.25, in whole device pixels
 #   textaa     the recall badge's count has no subpixel colour fringes (TP-13)
 #   crash      a real fault: KCrash restarts it, the restart-loop guard stops it;
 #              every crashed run is preloaded with timepiece-no-core
@@ -55,8 +62,9 @@
 #                   <ticktock-fake-input (tick-tock-input)> <timepiece-test-window> <e2e folder>
 #                   [<timepiece-test-trayapp>]
 # TICKTOCK_TEST_SIZE=<w>x<h> sets the screen (1280x800; for looking, the checks
-# expect the default); TICKTOCK_TEST_SCALE=<s> is read by the cases that set
-# the output's scale (kscreen-doctor; the size is then in device pixels);
+# expect the default); TICKTOCK_TEST_OUTPUTS=<n> starts n outputs (1);
+# TICKTOCK_TEST_SCALE=<s> is read by the cases that set the output's scale
+# (kscreen-doctor; the size is then in device pixels);
 # TICKTOCK_TEST_KEEP=<dir> keeps the logs and snapshots there;
 # TICKTOCK_WAYLAND_DEBUG=1 traces the app's Wayland requests into app.log;
 # TICKTOCK_KWIN_LOGGING=<rules> sets KWin's logging rules (kwin.log).
@@ -75,9 +83,10 @@ mkdir -p "$home/config" "$home/runtime" "$home/data"
 chmod 700 "$home/runtime"
 
 SIZE="${TICKTOCK_TEST_SIZE:-1280x800}"
+OUTPUTS="${TICKTOCK_TEST_OUTPUTS:-1}"
 TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_E2E="$E2E" TT_HOME="$home" TT_CASE="$CASE" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_TRAYAPP="$TRAYAPP" TT_HOMEAPP="$HOMEAPP" TT_EDGES="${TICKTOCK_TEST_EDGES:-}" TT_NOCORE="${TICKTOCK_TEST_NOCORE:-}" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/runtime" KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
-    QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="${TICKTOCK_KWIN_LOGGING:-}" timeout 150 dbus-run-session -- kwin_wayland --virtual --width "${SIZE%x*}" --height "${SIZE#*x}" --no-lockscreen \
+    QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="${TICKTOCK_KWIN_LOGGING:-}" timeout 150 dbus-run-session -- kwin_wayland --virtual --width "${SIZE%x*}" --height "${SIZE#*x}" --output-count "$OUTPUTS" --no-lockscreen \
     --exit-with-session "$E2E/session.sh" >"$home/kwin.log" 2>&1
 
 echo "--- result ($CASE)"; cat "$home/result" 2>/dev/null

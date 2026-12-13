@@ -373,6 +373,91 @@ private:
     std::function<void()> m_run;
 };
 
+/// Puts a layer surface on `screen`'s output. A layer surface is bound to
+/// its output when it is created and cannot move, and on Wayland every
+/// screen is part of one virtual desktop, so QWindow::setScreen alone never
+/// recreates a mapped one: it is bound explicitly (LayerShellQt's screen) and
+/// a mapped surface is unmapped and mapped again there (audit of the
+/// fractional-scale workstation, 2026-12-13). `fill`: the surface covers the
+/// screen (else it keeps its size at the screen's corner); its geometry is
+/// set before it is made, since Qt picks a new surface's output from it.
+static void bindToScreen(QWindow *window, QScreen *screen, bool fill = true)
+{
+    if (!window || !screen) {
+        return;
+    }
+    auto *layer = LayerShellQt::Window::get(window);
+    if (layer->screen() == screen && window->screen() == screen) {
+        return;
+    }
+    const bool shown = window->isVisible();
+    // A fresh platform window, not only hidden: one shown again keeps the
+    // old surface's fractional scale (1.25 drawn on a scale 1 output, or 1
+    // on a 1.25 one, which the compositor then resizes).
+    if (window->handle()) {
+        window->destroy();
+    }
+    window->setScreen(screen);
+    window->setGeometry(fill ? screen->geometry() : QRect(screen->geometry().topLeft(), window->size()));
+    layer->setScreen(screen);
+    if (shown) {
+        window->show();
+    }
+}
+
+/// Logs the output a surface is on and the device pixel ratio it draws at,
+/// each time either changes while it is shown: 1.25 on a 1.25 output, where
+/// Qt uses wp_fractional_scale_v1 with a viewport (never the output's whole
+/// buffer scale of 2, drawn at 2x and shrunk).
+class SurfaceLog : public QObject
+{
+public:
+    /// `onRatio` hears the ratio each time it changes (the renderer's
+    /// devicePixelRatio, which puts edges on whole device pixels).
+    SurfaceLog(QWindow *window, const QString &name, std::function<void(qreal)> onRatio = {})
+        : QObject(window)
+        , m_window(window)
+        , m_name(name)
+        , m_onRatio(std::move(onRatio))
+    {
+        window->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject *, QEvent *e) override
+    {
+        if (e->type() == QEvent::Expose || e->type() == QEvent::DevicePixelRatioChange || e->type() == QEvent::Show) {
+            QTimer::singleShot(0, this, &SurfaceLog::report);
+        }
+        return false;
+    }
+
+private:
+    void report()
+    {
+        if (!m_window->isExposed()) {
+            return;
+        }
+        const QString screen = m_window->screen() ? m_window->screen()->name() : QString();
+        const qreal dpr = m_window->devicePixelRatio();
+        if (screen == m_screen && qFuzzyCompare(dpr, m_dpr)) {
+            return;
+        }
+        const bool ratioChanged = !qFuzzyCompare(dpr, m_dpr);
+        m_screen = screen;
+        m_dpr = dpr;
+        qCInfo(lcTimepiece).noquote() << m_name << "on" << screen << "at device pixel ratio" << dpr;
+        if (ratioChanged && m_onRatio) {
+            m_onRatio(dpr);
+        }
+    }
+    QWindow *m_window;
+    QString m_name;
+    std::function<void(qreal)> m_onRatio;
+    QString m_screen;
+    qreal m_dpr = 0;
+};
+
 /// The keyboard for The Timepiece (rule 1.11 for its pies; maintainer
 /// decision 2026-12-01 for the clock's zoom keys): a 1 x 1 transparent layer
 /// surface of its own, mapped with exclusive keyboard only while a pie is open
@@ -425,6 +510,7 @@ class TimepieceHost : public QObject
     /// are in that screen's coordinates. tick-tock-notifications puts its
     /// surface on the same output (maintainer decision 19, 2026-12-01).
     Q_PROPERTY(QString Screen READ screenName)
+    Q_PROPERTY(double DevicePixelRatio READ devicePixelRatio)
     Q_PROPERTY(QString ClockRect READ clockRect)
     Q_PROPERTY(QString StatusBandRect READ statusBandRect)
     Q_PROPERTY(QString RecallRect READ recallRect)
@@ -523,10 +609,11 @@ public:
         format.setAlphaBufferSize(8);
         m_keys->setFormat(format);
         m_keys->setFlags(Qt::FramelessWindowHint);
-        m_keys->setScreen(m_window->screen());
         m_keys->resize(1, 1);
         m_keys->setMask(QRegion(-1, -1, 1, 1)); // no pointer input
         auto *keysLayer = LayerShellQt::Window::get(m_keys.get());
+        keysLayer->setCloseOnDismissed(false); // an output gone: mapped again on the next (bindToScreen)
+        bindToScreen(m_keys.get(), m_window->screen(), false);
         keysLayer->setLayer(LayerShellQt::Window::LayerTop);
         keysLayer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorBottom | LayerShellQt::Window::AnchorLeft));
         keysLayer->setExclusiveZone(0);
@@ -946,7 +1033,12 @@ public:
     /// window (TP-18).
     void followScreen(QScreen *screen)
     {
-        m_keys->setScreen(screen);
+        bindToScreen(m_keys.get(), screen, false);
+    }
+    /// The main surface's device pixel ratio (tests): 1.25 on a 1.25 output.
+    double devicePixelRatio() const
+    {
+        return m_window->devicePixelRatio();
     }
 
 public Q_SLOTS:
@@ -1031,6 +1123,12 @@ public Q_SLOTS:
             }
         }
         return {};
+    }
+    /// Stops the clock at `iso` (an ISO 8601 date and time; tests): the time
+    /// no longer follows Plasma's clock in this run.
+    void SetNow(const QString &iso)
+    {
+        m_root->setProperty("now", QDateTime::fromString(iso, Qt::ISODate));
     }
     /// Replaces the placeholder home menu (a menu document; tests). The
     /// home pie from tick-tock-home, when it runs, still comes first.
@@ -1562,10 +1660,14 @@ int main(int argc, char **argv)
         });
     }
     QScreen *screen = QGuiApplication::primaryScreen();
-    window->setScreen(screen);
-    window->setGeometry(screen->geometry());
-
     auto *layer = LayerShellQt::Window::get(window);
+    layer->setCloseOnDismissed(false); // an output gone: mapped again on the next (applyScreen)
+    bindToScreen(window, screen);
+    window->setGeometry(screen->geometry());
+    new SurfaceLog(window, u"The Timepiece"_s, [timepiece](qreal dpr) {
+        timepiece->setProperty("devicePixelRatio", dpr);
+    });
+
     layer->setLayer(LayerShellQt::Window::LayerTop);
     layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop | LayerShellQt::Window::AnchorBottom | LayerShellQt::Window::AnchorLeft
                                                     | LayerShellQt::Window::AnchorRight));
@@ -1579,9 +1681,11 @@ int main(int argc, char **argv)
     // above full-screen apps; the whole screen, taking input only on its
     // icons; never the keyboard.
     if (auto *peekWindow = window->property("peekWindow").value<QQuickWindow *>()) {
-        peekWindow->setScreen(screen);
-        peekWindow->setGeometry(screen->geometry());
         auto *peekLayer = LayerShellQt::Window::get(peekWindow);
+        peekLayer->setCloseOnDismissed(false);
+        bindToScreen(peekWindow, screen);
+        peekWindow->setGeometry(screen->geometry());
+        new SurfaceLog(peekWindow, u"The tray peek"_s);
         peekLayer->setLayer(LayerShellQt::Window::LayerOverlay);
         peekLayer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop | LayerShellQt::Window::AnchorBottom
                                                             | LayerShellQt::Window::AnchorLeft | LayerShellQt::Window::AnchorRight));
@@ -1687,10 +1791,10 @@ int main(int argc, char **argv)
         if (!s) {
             return;
         }
-        if (window->screen() != s) {
-            window->setScreen(s);
+        if (window->screen() != s || LayerShellQt::Window::get(window)->screen() != s) {
+            bindToScreen(window, s);
             if (auto *peekWindow = window->property("peekWindow").value<QQuickWindow *>()) {
-                peekWindow->setScreen(s);
+                bindToScreen(peekWindow, s);
             }
             hostPtr->followScreen(s);
         }
