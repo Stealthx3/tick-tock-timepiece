@@ -464,6 +464,14 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString DefaultPlacement READ defaultPlacement)
     Q_PROPERTY(QString LastTrayActivated READ lastTrayActivated)
     Q_PROPERTY(QString HubLabel READ hubLabel)
+    /// The aimed slice of the newest level, "<label>@<drawn centre>", and the
+    /// clock's aim hand, "<angle>" while it aims, else "-": "label@c|hand"
+    /// ("" with nothing aimed; tests).
+    Q_PROPERTY(QString Aim READ aim)
+    /// The newest level's item indices in the drawn order, ","-joined (tests).
+    Q_PROPERTY(QString SliceOrder READ sliceOrder)
+    /// The newest level's dimmed slices, which take no aim, "|"-joined (tests).
+    Q_PROPERTY(QString DimmedSlices READ dimmedSlices)
     /// The control open in the pie's place ("dial", "reel"), or "".
     Q_PROPERTY(QString ActiveControl READ activeControl)
     /// "bindingId=value[ toggled]" per status binding, "; "-separated.
@@ -895,6 +903,44 @@ public:
     {
         return m_pie->property("hubLabel").toString();
     }
+    QString aim() const
+    {
+        QVariant slice;
+        QMetaObject::invokeMethod(m_root, "aimedSlice", Q_RETURN_ARG(QVariant, slice));
+        // A JS object comes back as a QJSValue or, converted, as a map.
+        const QVariantMap s = slice.metaType() == QMetaType::fromType<QJSValue>() ? slice.value<QJSValue>().toVariant().toMap() : slice.toMap();
+        if (s.isEmpty()) {
+            return {};
+        }
+        const auto *clock = m_root->findChild<QObject *>(u"clock"_s);
+        const QString hand = clock && clock->property("aiming").toBool() ? QString::number(clock->property("aimAngle").toDouble(), 'f', 1) : u"-"_s;
+        return u"%1@%2|%3"_s.arg(s.value(u"label"_s).toString(), QString::number(s.value(u"center"_s).toDouble(), 'f', 1), hand);
+    }
+    QString dimmedSlices() const
+    {
+        const QVariantList levels = m_pie->property("levels").toList();
+        QStringList labels;
+        if (!levels.isEmpty()) {
+            for (const QVariant &v : levels.last().toMap().value(u"slices"_s).toList()) {
+                const QVariantMap s = v.toMap();
+                if (!s.value(u"enabled"_s, true).toBool()) {
+                    labels << s.value(u"label"_s).toString();
+                }
+            }
+        }
+        return labels.join(u'|');
+    }
+    QString sliceOrder() const
+    {
+        const QVariantList levels = m_pie->property("levels").toList();
+        QStringList order;
+        if (!levels.isEmpty()) {
+            for (const QVariant &s : levels.last().toMap().value(u"slices"_s).toList()) {
+                order << QString::number(s.toMap().value(u"index"_s).toInt());
+            }
+        }
+        return order.join(u',');
+    }
 
     /// A display change moved the primary screen: the key surface follows the
     /// window (TP-18).
@@ -985,6 +1031,12 @@ public Q_SLOTS:
             }
         }
         return {};
+    }
+    /// Replaces the placeholder home menu (a menu document; tests). The
+    /// home pie from tick-tock-home, when it runs, still comes first.
+    void SetHomeMenu(const QString &json)
+    {
+        m_root->setProperty("homeMenu", json);
     }
     /// Sets The Timepiece's zoom (tests and the Dell check).
     void SetZoom(double zoom)
