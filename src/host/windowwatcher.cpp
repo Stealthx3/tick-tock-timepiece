@@ -4,14 +4,18 @@
 #include "windowwatcher.h"
 #include "mediawatcher.h"
 
+#include <QLoggingCategory>
 #include <QRect>
 #include <QSet>
+#include <QUrl>
 
 #include <KWindowSystem>
 #include <taskmanager/abstracttasksmodel.h>
 
 using namespace Qt::StringLiterals;
 using TaskManager::AbstractTasksModel;
+
+Q_LOGGING_CATEGORY(lcMedia, "org.ticktock.timepiece.media", QtInfoMsg)
 
 WindowWatcher::WindowWatcher(MediaWatcher *media, QObject *parent)
     : QObject(parent)
@@ -89,6 +93,16 @@ QVariantList WindowWatcher::windows() const
         const QRect g = i.data(AbstractTasksModel::Geometry).toRect().translated(-m_origin);
         const uint pid = i.data(AbstractTasksModel::AppPid).toUInt();
         const QString appId = i.data(AbstractTasksModel::AppId).toString();
+        WindowIdentity identity;
+        identity.pid = pid;
+        identity.appId = appId;
+        identity.desktopId = desktopIdOfLauncher(i.data(AbstractTasksModel::LauncherUrlWithoutIcon).toUrl().toString());
+        identity.appName = i.data(AbstractTasksModel::AppName).toString();
+        identity.flatpak = flatpakOf(pid);
+        identity.processName = processNameOf(pid);
+        QString rule;
+        const QString player = m_media->playingIn(identity, &rule);
+        noteMedia(i.data(Qt::DisplayRole).toString(), identity, player, rule);
         out << QVariantMap{{u"id"_s, i.data(Qt::DisplayRole).toString()},
                            {u"x"_s, g.x()},
                            {u"y"_s, g.y()},
@@ -97,10 +111,31 @@ QVariantList WindowWatcher::windows() const
                            {u"minimized"_s, i.data(AbstractTasksModel::IsMinimized).toBool()},
                            {u"maximized"_s, i.data(AbstractTasksModel::IsMaximized).toBool()},
                            {u"fullscreen"_s, i.data(AbstractTasksModel::IsFullScreen).toBool()},
-                           {u"playingMedia"_s, m_media->isPlaying(pid, appId)},
+                           {u"playingMedia"_s, !player.isEmpty()},
                            {u"stacking"_s, i.data(AbstractTasksModel::StackingOrder).toInt()}};
     }
     return out;
+}
+
+void WindowWatcher::noteMedia(const QString &title, const WindowIdentity &w, const QString &player, const QString &rule) const
+{
+    // Once per change, and for a window that plays nothing only while some
+    // player plays: why it does or does not count as playing (sliver).
+    const QStringList playing = m_media->playing();
+    const QString key = w.appId + u'/' + QString::number(w.pid);
+    const QString why = !player.isEmpty() ? u"plays media: %1 (by %2)"_s.arg(player, rule)
+        : playing.isEmpty()                ? QString()
+                                           : u"plays no media; playing: %1"_s.arg(playing.join(u", "_s));
+    if (m_mediaNotes.value(key) == why) {
+        return;
+    }
+    m_mediaNotes.insert(key, why);
+    if (!why.isEmpty()) {
+        qCInfo(lcMedia).noquote() << u"window \"%1\" app %2 pid %3 (%6)%4%5:"_s.arg(title, w.appId).arg(w.pid)
+                                           .arg(w.desktopId.isEmpty() ? QString() : u" desktop "_s + w.desktopId,
+                                                w.flatpak.app.isEmpty() ? QString() : u" flatpak %1/%2"_s.arg(w.flatpak.app, w.flatpak.instance), w.processName)
+                                    << why;
+    }
 }
 
 QStringList WindowWatcher::describe() const

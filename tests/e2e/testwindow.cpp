@@ -10,6 +10,13 @@
 //   org.ticktock.TestWindow_<title> /Window org.ticktock.TestWindow.SetPlaying(bool)
 // Where the window sits and whether it is maximized or fullscreen is set by
 // the test through KWin scripting, as a person would by dragging.
+//
+// timepiece-test-window <title> --app-id <id>: the window's Wayland app_id
+// is <id> (else timepiece-test-window).
+// timepiece-test-window <title> --player-only <stem> <desktop entry>: no
+// window, only a player, org.mpris.MediaPlayer2.<stem>, with that
+// DesktopEntry and the same /Window control: a player in another process
+// than its window, as a Flatpak app's (its bus name is its D-Bus proxy's).
 
 #include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
@@ -27,9 +34,14 @@ class Player : public QObject
 {
     Q_OBJECT
 public:
-    explicit Player(const QString &title)
+    explicit Player(const QString &title, const QString &desktopEntry = QStringLiteral("timepiece-test-window"))
         : m_title(title)
+        , m_desktopEntry(desktopEntry)
     {
+    }
+    QString desktopEntry() const
+    {
+        return m_desktopEntry;
     }
     QString status() const
     {
@@ -53,6 +65,7 @@ public Q_SLOTS:
 
 private:
     QString m_title;
+    QString m_desktopEntry;
     bool m_playing = false;
 };
 
@@ -74,7 +87,7 @@ public:
     }
     QString desktopEntry() const
     {
-        return QStringLiteral("timepiece-test-window");
+        return m_p->desktopEntry();
     }
 
 private:
@@ -209,7 +222,19 @@ int main(int argc, char **argv)
         return 2;
     }
     const QString title = QString::fromLocal8Bit(argv[1]);
-    app.setDesktopFileName(QStringLiteral("timepiece-test-window"));
+    app.setDesktopFileName(argc > 3 && qstrcmp(argv[2], "--app-id") == 0 ? QString::fromLocal8Bit(argv[3]) : QStringLiteral("timepiece-test-window"));
+    if (argc > 4 && qstrcmp(argv[2], "--player-only") == 0) {
+        static Player only(title, QString::fromLocal8Bit(argv[4]));
+        new MprisRoot(&only);
+        new MprisPlayer(&only);
+        new Control(&only);
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        bus.registerObject(QStringLiteral("/org/mpris/MediaPlayer2"), &only);
+        bus.registerObject(QStringLiteral("/Window"), &only);
+        bus.registerService(QStringLiteral("org.ticktock.TestWindow_") + title);
+        bus.registerService(QStringLiteral("org.mpris.MediaPlayer2.") + QString::fromLocal8Bit(argv[3]));
+        return app.exec();
+    }
     if (argc > 3 && qstrcmp(argv[2], "--notifications") == 0) {
         static Notifications notifications(QString::fromLocal8Bit(argv[3]).toInt());
         QDBusConnection bus = QDBusConnection::sessionBus();

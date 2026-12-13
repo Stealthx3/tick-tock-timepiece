@@ -491,6 +491,67 @@ sliver)
     waitprop Presence bead
     check paused-bead bead "$(prop Presence)"
     ;;
+flatpakplayer)
+    # A player in another process than its window, as a Flatpak app's (the
+    # maintainer's workstation, 2026-12-13: the bus name belonged to
+    # xdg-dbus-proxy, the window's app_id was the binary's name, and the
+    # Timepiece never slivered). The window, maximized, plays media by the
+    # player's DesktopEntry against its desktop id, and failing that by the
+    # bus name's stem against its app_id; a player for no window changes
+    # nothing. Each reason is in the log.
+    play() { dbus-send --session --print-reply --dest="org.ticktock.TestWindow_$1" /Window org.ticktock.TestWindow.SetPlaying "boolean:$2" >/dev/null 2>&1; }
+    # 1. A desktop file resolves the window (StartupWMClass is its app_id).
+    mkdir -p "$XDG_DATA_HOME/applications"
+    printf '[Desktop Entry]\nType=Application\nName=Fake Player\nExec=true\nStartupWMClass=fake-player-window\n' \
+        >"$XDG_DATA_HOME/applications/org.ticktock.FakePlayer.desktop"
+    kbuildsycoca6 >"$h/sycoca.log" 2>&1 || true
+    window Gamma --app-id fake-player-window; gamma=$!
+    "$TT_TESTWIN" GammaPlayer --player-only FakePlayer.instance_7 org.ticktock.FakePlayer >"$h/player-gamma.log" 2>&1 &
+    gammaPlayer=$!
+    start_app
+    win Gamma "w.setMaximize(true, true);"
+    waitprop Presence bead
+    check bead-while-silent bead "$(prop Presence)"
+    play GammaPlayer true
+    waitprop Presence sliver 40
+    info "windows: $(prop Windows) players: $(prop Players)"
+    check sliver-by-desktop-entry sliver "$(prop Presence)"
+    checkmatch logged-desktop-entry "*\"Gamma\"*plays media: org.mpris.MediaPlayer2.FakePlayer.instance_7 (by desktop entry)*" \
+        "$(grep 'plays media: org.mpris.MediaPlayer2.FakePlayer' "$h/app.log" | tail -n 1)"
+    play GammaPlayer false
+    waitprop Presence bead 40
+    check bead-when-stopped bead "$(prop Presence)"
+    kill "$gamma" "$gammaPlayer" 2>/dev/null
+    sleep 1
+    # 2. No desktop file, and a DesktopEntry that names nothing: the bus
+    # name's stem names the window's program (libtaskmanager reports an
+    # app_id it cannot resolve by its program, as the Flatpak player's
+    # "icefin-player").
+    window Delta --app-id fake-tube; delta=$!
+    "$TT_TESTWIN" DeltaPlayer --player-only TimepieceTestWindow.profile_61651c69 io.example.Unrelated >"$h/player-delta.log" 2>&1 &
+    deltaPlayer=$!
+    sleep 1
+    win Delta "w.setMaximize(true, true);"
+    waitprop Presence bead 40
+    play DeltaPlayer true
+    waitprop Presence sliver 40
+    info "windows: $(prop Windows) players: $(prop Players)"
+    check sliver-by-bus-name sliver "$(prop Presence)"
+    checkmatch logged-bus-name "*\"Delta\"*plays media: org.mpris.MediaPlayer2.TimepieceTestWindow.profile_61651c69 (by bus name)*" \
+        "$(grep 'plays media: org.mpris.MediaPlayer2.TimepieceTestWindow' "$h/app.log" | tail -n 1)"
+    play DeltaPlayer false
+    waitprop Presence bead 40
+    # 3. A player for no window here: no sliver, and the log says why.
+    "$TT_TESTWIN" NobodyPlayer --player-only Nobody.instance_1 org.example.Nobody >"$h/player-nobody.log" 2>&1 &
+    nobody=$!
+    sleep 1
+    play NobodyPlayer true
+    sleep 2
+    check no-sliver-for-another-player bead "$(prop Presence)"
+    checkmatch logged-no-match "*\"Delta\"*plays no media; playing: org.mpris.MediaPlayer2.Nobody.instance_1*" \
+        "$(grep 'plays no media' "$h/app.log" | tail -n 1)"
+    kill "$delta" "$deltaPlayer" "$nobody" 2>/dev/null
+    ;;
 behind)
     window Alpha
     start_app
@@ -1221,6 +1282,60 @@ handaa)
             "$(echo "$u" | awk '{ printf "%.2f,%.2f", 4 * $1, 15 * $1 }')" "minute-s$s-z$z" "$h/minute-$s-$z" >>"$r" 2>>"$h/edges.log" \
             || echo "check minute-s$s-z$z-measured FAIL timepiece-test-edges exited $?" >>"$r"
     done
+    ;;
+aim)
+    # The aim follows the pointer (the maintainer, 2026-12-13): at each
+    # placement, corner fans included, the pointer on each drawn slice's
+    # middle (SlicePoint) aims that slice (a dimmed one aims nothing), and in the home fan the clock's
+    # hand points at that slice's drawn centre (rule 4.1). The home menu
+    # carries its own fan and corner orders, so the drawn order is not the
+    # items' order (the engine's slotOrder()); TICKTOCK_TEST_SCALE runs it at
+    # a fractional output scale.
+    if [ "${TICKTOCK_TEST_SCALE:-1}" != 1 ]; then
+        kscreen-doctor "output.1.scale.$TICKTOCK_TEST_SCALE" >"$h/kscreen.log" 2>&1
+        sleep 1.5
+    fi
+    start_app
+    info "window $(grep -m1 'window QSize' "$h/app.log" | sed 's/.*window //') at scale ${TICKTOCK_TEST_SCALE:-1}"
+    call SetHomeMenu "string:{\"format\":\"org.ticktock.menu\",\"version\":2,\"menu\":{\"id\":\"home\",\"label\":\"Home\",\"layouts\":{\"fan\":[\"item:favorites\",\"item:music\",\"item:settings\",\"item:power\",\"item:table\",\"item:context\",\"item:windows\",\"item:apps\"],\"corner\":[\"item:table\",\"item:apps\",\"item:music\",\"item:windows\",\"item:favorites\",\"item:context\",\"item:power\",\"item:settings\"]},\"items\":[{\"id\":\"apps\",\"label\":\"Apps\"},{\"id\":\"windows\",\"label\":\"Windows\"},{\"id\":\"context\",\"label\":\"Context\"},{\"id\":\"table\",\"label\":\"Table\"},{\"id\":\"power\",\"label\":\"Power actions\"},{\"id\":\"settings\",\"label\":\"Settings\"},{\"id\":\"music\",\"label\":\"Music\"},{\"id\":\"favorites\",\"label\":\"Favorites\"}]}}"
+    reordered=0
+    for place in bottom-center top-center left-bottom right-top bottom-right top-left; do
+        call SetDefaultPlacement "string:$place"
+        waitprop Placement "$place" 30 || true
+        sleep 1
+        for kind in home tray status; do
+            call OpenFan "string:$kind"
+            sleep 0.8
+            slices=$(prop Slices); order=$(prop SliceOrder); dimmed=$(prop DimmedSlices)
+            info "$place $kind: $(prop PieShape) | $slices | order $order | dimmed $dimmed"
+            [ "$kind" = home ] && [ -n "$order" ] && [ "$order" != "0,1,2,3,4,5,6,7" ] && reordered=$((reordered + 1))
+            bad=""
+            IFS='|'; set -- $slices; unset IFS
+            for label in "$@"; do
+                p=$(ask SlicePoint "string:$label")
+                [ -n "$p" ] || { bad="$bad $label:no-point"; continue; }
+                "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 250
+                a=$(prop Aim)
+                # A dimmed slice takes no aim (the engine): nothing is aimed there.
+                case "|$dimmed|" in
+                    *"|$label|"*) [ -z "$a" ] || bad="$bad $label:dimmed-but-aimed=${a%%@*}"; continue ;;
+                esac
+                case "$a" in
+                    "$label@"*) ;;
+                    *) bad="$bad $label:aimed=${a%%@*}"; continue ;;
+                esac
+                if [ "$kind" = home ]; then
+                    centre=${a#*@}; centre=${centre%|*}; hand=${a#*|}
+                    [ "$hand" = "$centre" ] || bad="$bad $label:hand=$hand,slice=$centre"
+                fi
+            done
+            check "$place-$kind-aims-under-pointer" "" "$bad"
+            "$TT_FAKE" key 1 sleep 600
+            [ "$(prop PieOpen)" = "boolean false" ] || { "$TT_FAKE" key 1 sleep 600; }
+        done
+    done
+    # The test means something only if the drawn order differed somewhere.
+    check home-drawn-order-differs yes "$([ "$reordered" -gt 0 ] && echo yes || echo no)"
     ;;
 textaa)
     # TP-13: the recall badge's count, drawn on the translucent surface, has

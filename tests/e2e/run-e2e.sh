@@ -16,6 +16,10 @@
 #              folds back; unmaximized it returns
 #   sliver     a maximized window playing media (MPRIS): the sliver; a push into
 #              the edge brings it back, and it leaves when the pointer goes
+#   flatpakplayer  a player in another process than its window (a Flatpak
+#              app's): the maximized window slivers by the player's DesktopEntry
+#              against its desktop id, else by the bus name's stem against its
+#              program; a player for no window changes nothing; each reason logged
 #   behind     a fullscreen window, then a borderless fullscreen one: the
 #              surface is unmapped; windowed again, it returns
 #   tray       a tray app asking for attention shows in a band; a click
@@ -32,6 +36,10 @@
 #              output's ratio (1.25 there), and when that output goes it is
 #              made again on the other at its ratio, and back again
 #              (kscreen-doctor, python3)
+#   aim        at six placements, the pointer on each drawn slice of the home,
+#              Timepiece and status fans aims that slice, and the clock's hand
+#              points at it, with the drawn order not the items' (aim-scaled:
+#              the same at scale 1.25)
 #   a11y       the clock, core buttons and band icons on the accessibility bus, an
 #              icon Always show adds or removes, the status pie and the
 #              Notifications ring (phase 7.1)
@@ -56,7 +64,8 @@
 # TICKTOCK_TEST_SIZE=<w>x<h> sets the screen (1280x800; for looking, the checks
 # expect the default); TICKTOCK_TEST_OUTPUTS=<n> starts n outputs (1);
 # TICKTOCK_TEST_SCALE=<s> is read by the cases that set the output's scale
-# (kscreen-doctor; the size is then in device pixels); TICKTOCK_TEST_KEEP=<dir> keeps the logs and snapshots there;
+# (kscreen-doctor; the size is then in device pixels);
+# TICKTOCK_TEST_KEEP=<dir> keeps the logs and snapshots there;
 # TICKTOCK_WAYLAND_DEBUG=1 traces the app's Wayland requests into app.log;
 # TICKTOCK_KWIN_LOGGING=<rules> sets KWin's logging rules (kwin.log).
 set -u
