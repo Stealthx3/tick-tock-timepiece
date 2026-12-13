@@ -1777,7 +1777,9 @@ int main(int argc, char **argv)
     // The status pie's bindings (rule 4.13).
     QList<QObject *> bindings;
     // NightLight: the pair binding for Night light's pad (rule 4.13).
-    for (const char *type : {"OutputVolume", "ScreenBrightness", "NightLight"}) {
+    // InputVolume (controls#81): the microphone glyph's scroll and mute; an
+    // older tick-tock-controls has none, and the glyph does not scroll.
+    for (const char *type : {"OutputVolume", "InputVolume", "ScreenBrightness", "NightLight"}) {
         QQmlComponent component(&engine);
         component.setData("import org.ticktock.controls.desktop\n" + QByteArray(type) + " {}\n", QUrl());
         if (QObject *b = component.create()) {
