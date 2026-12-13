@@ -55,6 +55,9 @@ Item {
     /// ownTimer false; standalone (tests, Plasma-free) a minute-aligned timer
     /// of its own keeps it.
     property date now: new Date()
+    /// For tests (SetNow): the time the clock shows instead of `now`, which
+    /// the host binds to Plasma's clock; null: `now`.
+    property var nowOverride: null
     property bool ownTimer: true
 
     /// Status glyphs that can show. Volume, Network, Bluetooth and Battery
@@ -1430,14 +1433,41 @@ Item {
         if (!poseFrom || poseT >= 1) return to
         return to.map((v, i) => poseFrom[key][i] + (v - poseFrom[key][i]) * poseT)
     }
+    /// The presence the pose last moved for, so each transition takes its
+    /// own duration (presenceMs).
+    property string posePresence: presence
+    /// A transition's duration, by where it comes from and goes (motion
+    /// studies, shown at double; the audit of 2026-12-13): the fold into the
+    /// bead 320 ms (beadMs), opening the bead 600 (beadOpenMs), the open
+    /// bead refolding 760 (foldMs), into and out of the sliver 400
+    /// (sliverMs), back home 1280 (returnMs), any other dodge 600
+    /// (slideMs). The special moves (a drag, a flick, a glide, a turn, a
+    /// zoom, icons coming and going) keep moveMs. Behind a fullscreen app
+    /// nothing is seen: no move at all.
+    function presenceMs(from, to) {
+        if (moveMs !== slideMs) return moveMs
+        if (from === "behind" || to === "behind") return 0
+        if (to === "bead") return from === "open-bead" ? foldMs : beadMs
+        if (from === "bead" && to === "open-bead") return beadOpenMs
+        if (from === "sliver" || to === "sliver") return sliverMs
+        return moveMs
+    }
     function retarget() {
         if (poseTo && JSON.stringify(pose) === JSON.stringify(poseTo)) return
         const from = {}
         for (const key in pose) from[key] = poseNow(key)
+        // Back from behind a fullscreen app (seen again only as it fades
+        // in), or on a surface made anew: The Timepiece shows up where it
+        // now belongs, unfolding there, never sliding in from a spot it had
+        // while unseen.
+        if (posePresence === "behind" && presence !== "behind") from.clock = pose.clock
         // A new screen size (the first one too) is not a move.
         const screen = width + "x" + height
-        const ms = poseTo && screen === poseScreen ? moveMs : 0
+        const ms = poseTo && screen === poseScreen ? presenceMs(posePresence, presence) : 0
+        posePresence = presence
         poseScreen = screen
+        lastMoveEasing = moveEasing === Easing.OutQuad ? "OutQuad" : "InOutCubic"
+        lastMoveMs = ms
         poseAnimation.stop()
         poseFrom = from
         poseT = ms > 0 ? 0 : 1
@@ -1462,6 +1492,33 @@ Item {
     readonly property real unfold: poseNow("unfold")[0]
     /// Still on its way to its pose (for tests).
     readonly property bool morphing: poseAnimation.running
+    /// The move in progress or just started: its duration (the effects speed
+    /// applied; 0 when it applies at once) and easing, as the host
+    /// publishes them (MoveMs, MoveEasing) for notifications#72's pills to
+    /// follow in lockstep. Set as the move starts, from the same values
+    /// that drive it (presenceMs).
+    property int lastMoveMs: 0
+    property string lastMoveEasing: "InOutCubic"
+    /// A surface made anew on another output (the host, after bindToScreen;
+    /// PR 150): The Timepiece takes its place there at once and fades in
+    /// (entranceMs, PLACEHOLDER 320 ms shown), never sliding across from the
+    /// old output's coordinates.
+    property real entrance: 1
+    readonly property int entranceMs: 320 * motionScale
+    NumberAnimation { id: entranceFade; target: root; property: "entrance"; from: 0; to: 1; duration: Math.max(1, root.entranceMs); easing.type: Easing.OutCubic }
+    function enterSurface() {
+        lastMoveMs = 0 // the pose snaps; only the body fades in
+        poseAnimation.stop()
+        poseFrom = null
+        poseT = 1
+        poseTo = pose
+        posePresence = presence
+        poseScreen = width + "x" + height
+        if (entranceMs > 0) entranceFade.restart()
+        else entrance = 1
+    }
+    /// For tests: the clock as drawn now ("x,y,w,h", this item's coordinates).
+    readonly property rect drawnClockRect: Qt.rect(drawnClock[0] - drawnClock[2] / 2, drawnClock[1] - drawnClock[3] / 2, drawnClock[2], drawnClock[3])
 
     /// A zoom applies at once, not as a slide: zoom changes only size (rule
     /// 1.15), and a moving input region under the pointer loses the
@@ -1489,6 +1546,11 @@ Item {
     // `here` opens the home pie here even when tick-tock-home offers it.
     // `given`: a tray app's menu already read (requestMenu), for "app:<id>".
     function openFan(kind, held, from, here, given) {
+        // A fan radiates from where the clock and bands are drawn: a move
+        // still on its way ends first, so the fan never opens at the
+        // destination while the clock is drawn elsewhere (the audit of
+        // 2026-12-13).
+        if (poseAnimation.running) poseAnimation.complete()
         fanOpening(kind)
         // The home pie and the Timepiece pie ("tray") radiate from the clock,
         // whatever asked for them (rule 4.15).
@@ -1960,8 +2022,12 @@ Item {
         ]
         // Going behind a fullscreen app is a fade of the whole Timepiece
         // (maintainer, 2026-12-04); the host unmaps when it ends (gone).
-        opacity: root.presence === "behind" ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: root.foldMs; easing.type: Easing.InOutCubic } }
+        objectName: "body"
+        opacity: behindFade * root.entrance
+        // The fade into and out of behind (no timing in the studies:
+        // PLACEHOLDER, as the bead's fold, foldMs).
+        property real behindFade: root.presence === "behind" ? 0 : 1
+        Behavior on behindFade { NumberAnimation { duration: root.foldMs; easing.type: Easing.InOutCubic } }
 
         // The pills (rules 4.6, 4.7; plates pp. 87, 92, 103): two outer bands,
         // dark, as long as what they hold, with a round outer end (the
@@ -2535,7 +2601,7 @@ Item {
                 anchors.fill: parent
                 rotation: -root.turnAngle // upright while the pills turn
                 face: root.folded ? "minimal" : root.face
-                now: root.now
+                now: root.nowOverride ? root.nowOverride : root.now
                 aiming: clock.aiming
                 aimAngle: clock.aimAngle
                 aimTracks: clock.aimsAtPointer

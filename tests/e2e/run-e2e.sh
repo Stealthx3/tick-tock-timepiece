@@ -38,6 +38,10 @@
 #              primary (kde_output_order_v1) and follows it, at each output's
 #              ratio; when its output goes it is made again on the other, and
 #              back when it returns (kscreen-doctor, python3)
+#   motion     each presence transition (dodge, home, bead, open bead, refold,
+#              behind and back, sliver) sampled frame by frame at --motion 2:
+#              it animates, from where it was drawn, to where it belongs
+#              (motion-scaled: the same at 1.25)
 #   aim        at six placements, the pointer on each drawn slice of the home,
 #              Timepiece and status fans aims that slice, and the clock's hand
 #              points at it, with the drawn order not the items' (aim-scaled:

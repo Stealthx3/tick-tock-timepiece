@@ -393,13 +393,14 @@ static QScreen *boundScreen(QWindow *window)
 /// fractional-scale workstation, 2026-12-13). `fill`: the surface covers the
 /// screen (else it keeps its size at the screen's corner); its geometry is
 /// set before it is made, since Qt picks a new surface's output from it.
-static void bindToScreen(QWindow *window, QScreen *screen, bool fill = true)
+/// Returns whether a shown surface was made anew there.
+static bool bindToScreen(QWindow *window, QScreen *screen, bool fill = true)
 {
     if (!window || !screen) {
-        return;
+        return false;
     }
     if (boundScreen(window) == screen && window->screen() == screen) {
-        return;
+        return false;
     }
     const bool shown = window->isVisible();
     // A fresh platform window, not only hidden: one shown again keeps the
@@ -416,6 +417,7 @@ static void bindToScreen(QWindow *window, QScreen *screen, bool fill = true)
     if (shown) {
         window->show();
     }
+    return shown;
 }
 
 /// Logs the output a surface is on and the device pixel ratio it draws at,
@@ -515,6 +517,13 @@ class TimepieceHost : public QObject
     Q_CLASSINFO("D-Bus Interface", "org.ticktock.Timepiece")
     Q_PROPERTY(QString Presence READ presence)
     Q_PROPERTY(QString Placement READ placement)
+    /// The move in progress or just started (notifications#72): its
+    /// duration in ms, the effects speed applied (0: at once), and its
+    /// easing ("InOutCubic", or "OutQuad" for a flicked bead). Presence,
+    /// Placement, MoveMs and MoveEasing are announced with
+    /// org.freedesktop.DBus.Properties.PropertiesChanged when they change.
+    Q_PROPERTY(int MoveMs READ moveMs)
+    Q_PROPERTY(QString MoveEasing READ moveEasing)
     Q_PROPERTY(QString Reason READ reason)
     Q_PROPERTY(bool Revealed READ revealed)
     Q_PROPERTY(QString Footprint READ footprint)
@@ -525,6 +534,12 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString Screen READ screenName)
     Q_PROPERTY(double DevicePixelRatio READ devicePixelRatio)
     Q_PROPERTY(QString ClockRect READ clockRect)
+    /// One frame of a transition as drawn now, mid-move too, for tests that
+    /// sample it: "<clock centre x>,<y>,<width>,<height>|<body opacity>|<unfold>"
+    /// (the body's opacity: the fades into and out of behind and a new
+    /// surface's entrance; unfold: 1 shown, 0 folded into the clock).
+    Q_PROPERTY(QString Frame READ frame)
+    Q_PROPERTY(bool Morphing READ morphing)
     Q_PROPERTY(QString StatusBandRect READ statusBandRect)
     Q_PROPERTY(QString RecallRect READ recallRect)
     /// The overview button (tests): where it is, whether tick-tock-windows
@@ -659,6 +674,11 @@ public:
         connect(m_controller, SIGNAL(changed()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(inputRegionChanged()), this, SLOT(applyInputRegion()));
         connect(m_controller, SIGNAL(changed()), this, SLOT(applyPresence()));
+        // Presence, placement and the move announced as they change, so
+        // others (notifications#72) follow without polling.
+        connect(m_controller, SIGNAL(changed()), this, SLOT(announceMotion()));
+        connect(m_root, SIGNAL(lastMoveMsChanged()), this, SLOT(announceMotion()));
+        connect(m_root, SIGNAL(lastMoveEasingChanged()), this, SLOT(announceMotion()));
         connect(m_root, SIGNAL(pieOpenChanged()), this, SLOT(applyKeyboard()));
         connect(m_root, SIGNAL(wantsClockKeyboardChanged()), this, SLOT(applyKeyboard()));
         connect(m_root, SIGNAL(pressingChanged()), this, SLOT(applyKeyboard()));
@@ -699,6 +719,14 @@ public:
     {
         return m_controller->property("placement").toString();
     }
+    int moveMs() const
+    {
+        return m_root->property("lastMoveMs").toInt();
+    }
+    QString moveEasing() const
+    {
+        return m_root->property("lastMoveEasing").toString();
+    }
     QString reason() const
     {
         return m_controller->property("reason").toString();
@@ -734,6 +762,21 @@ public:
     QString footprint() const
     {
         return rectString(m_controller->property("footprint").toRectF());
+    }
+    QString frame() const
+    {
+        const QRectF c = m_root->property("drawnClockRect").toRectF();
+        const auto *body = m_root->findChild<QQuickItem *>(u"body"_s);
+        return u"%1,%2,%3,%4|%5|%6"_s.arg(c.center().x(), 0, 'f', 1)
+            .arg(c.center().y(), 0, 'f', 1)
+            .arg(c.width(), 0, 'f', 1)
+            .arg(c.height(), 0, 'f', 1)
+            .arg(body ? body->opacity() : 1.0, 0, 'f', 3)
+            .arg(m_root->property("unfold").toDouble(), 0, 'f', 3);
+    }
+    bool morphing() const
+    {
+        return m_root->property("morphing").toBool();
     }
     QString clockRect() const
     {
@@ -1172,7 +1215,9 @@ public Q_SLOTS:
     /// no longer follows Plasma's clock in this run.
     void SetNow(const QString &iso)
     {
-        m_root->setProperty("now", QDateTime::fromString(iso, Qt::ISODate));
+        // Not `now` itself: the host binds it to Plasma's clock, which would
+        // put the hands back at the next minute (a flaky handaa).
+        m_root->setProperty("nowOverride", QDateTime::fromString(iso, Qt::ISODate));
     }
     /// Replaces the placeholder home menu (a menu document; tests). The
     /// home pie from tick-tock-home, when it runs, still comes first.
@@ -1211,6 +1256,26 @@ public Q_SLOTS:
     }
 
 private Q_SLOTS:
+    void announceMotion()
+    {
+        QVariantMap changed;
+        const auto note = [&](const QString &name, const QVariant &now, QVariant &last) {
+            if (now != last) {
+                last = now;
+                changed.insert(name, now);
+            }
+        };
+        note(u"Presence"_s, presence(), m_lastPresence);
+        note(u"Placement"_s, placement(), m_lastPlacement);
+        note(u"MoveMs"_s, moveMs(), m_lastMoveMs);
+        note(u"MoveEasing"_s, moveEasing(), m_lastMoveEasing);
+        if (changed.isEmpty()) {
+            return;
+        }
+        QDBusMessage signal = QDBusMessage::createSignal(u"/Timepiece"_s, u"org.freedesktop.DBus.Properties"_s, u"PropertiesChanged"_s);
+        signal << u"org.ticktock.Timepiece"_s << changed << QStringList();
+        QDBusConnection::sessionBus().send(signal);
+    }
     void setRecallCount(int count)
     {
         m_root->setProperty("recallCount", count);
@@ -1435,6 +1500,7 @@ private:
     QObject *m_pie;
     QObject *m_controls;
     MediaWatcher *m_media;
+    QVariant m_lastPresence, m_lastPlacement, m_lastMoveMs, m_lastMoveEasing; ///< As last announced.
     WindowWatcher *m_watcher;
     TrayHost *m_tray;
     QString m_presenceLine; ///< The last presence logged.
@@ -1860,7 +1926,13 @@ int main(int argc, char **argv)
             return;
         }
         if (window->screen() != s || boundScreen(window) != s) {
-            bindToScreen(window, s);
+            // Made anew on another output: The Timepiece takes its place
+            // there and fades in, never sliding across (enterSurface).
+            if (bindToScreen(window, s)) {
+                if (auto *root = window->property("timepiece").value<QQuickItem *>()) {
+                    QMetaObject::invokeMethod(root, "enterSurface");
+                }
+            }
             if (auto *peekWindow = window->property("peekWindow").value<QQuickWindow *>()) {
                 bindToScreen(peekWindow, s);
             }
