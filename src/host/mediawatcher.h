@@ -4,10 +4,10 @@
 // Which apps are playing media, for the sliver (rule 4.19). The
 // window-management protocol says nothing about media, so this reads the MPRIS
 // players on the session bus (org.mpris.MediaPlayer2.*): their PlaybackStatus,
-// the process that owns each bus name, and their DesktopEntry. A window plays
-// media when a playing player belongs to its process, or names its app id.
-// PLACEHOLDER matching (open point): a player in a helper process (some
-// browsers, Flatpak's D-Bus proxy) does not match its window by process.
+// the process that owns each bus name, its Flatpak instance, and their
+// DesktopEntry. A window plays media when a playing player matches it by
+// playerMatch() (playermatch.h): its process, its Flatpak instance, its app
+// id, its Flatpak app, or last its app name.
 
 #pragma once
 
@@ -17,6 +17,8 @@
 #include <QSet>
 #include <QString>
 
+#include "playermatch.h"
+
 class MediaWatcher : public QObject, protected QDBusContext
 {
     Q_OBJECT
@@ -24,7 +26,11 @@ class MediaWatcher : public QObject, protected QDBusContext
 public:
     explicit MediaWatcher(QObject *parent = nullptr);
 
-    bool isPlaying(uint pid, const QString &appId) const;
+    /// The bus name of a playing player that plays in `window`, or empty;
+    /// `rule` gets the rule it matched by (playerMatch()).
+    QString playingIn(const WindowIdentity &window, QString *rule = nullptr) const;
+    /// The bus names of the players playing now.
+    QStringList playing() const;
     /// "bus name pid status entry" per player, for logs and tests.
     QStringList describe() const;
 
@@ -40,6 +46,7 @@ private:
         QString owner; ///< Unique bus name.
         uint pid = 0;
         QString desktopEntry;
+        FlatpakInstance flatpak; ///< Of the owner process.
         bool playing = false;
     };
     void addPlayer(const QString &name, const QString &owner);
