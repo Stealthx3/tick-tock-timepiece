@@ -1288,12 +1288,15 @@ handaa)
     ;;
 aim)
     # The aim follows the pointer (the maintainer, 2026-12-13): at each
-    # placement, corner fans included, the pointer on each drawn slice's
-    # middle (SlicePoint) aims that slice (a dimmed one aims nothing), and in the home fan the clock's
-    # hand points at that slice's drawn centre (rule 4.1). The home menu
-    # carries its own fan and corner orders, so the drawn order is not the
-    # items' order (the engine's slotOrder()); TICKTOCK_TEST_SCALE runs it at
-    # a fractional output scale.
+    # placement, corner fans included, the pointer anywhere in a drawn slice
+    # (its middle, SlicePoint, and four points off it, AimPoints) aims that
+    # slice (a dimmed one aims nothing). On a pie from the clock (the home
+    # pie, the Timepiece pie) the clock's hand points at the pointer itself,
+    # never snapping to a slice; a key aims with no pointer, and the hand
+    # points at the aimed slice's centre. A band's fan leaves the hand
+    # alone. The home menu carries its own fan and corner orders, so the
+    # drawn order is not the items' order (the engine's slotOrder());
+    # TICKTOCK_TEST_SCALE runs it at a fractional output scale.
     if [ "${TICKTOCK_TEST_SCALE:-1}" != 1 ]; then
         kscreen-doctor "output.1.scale.$TICKTOCK_TEST_SCALE" >"$h/kscreen.log" 2>&1
         sleep 1.5
@@ -1302,7 +1305,8 @@ aim)
     info "window $(grep -m1 'window QSize' "$h/app.log" | sed 's/.*window //') at scale ${TICKTOCK_TEST_SCALE:-1}"
     call SetHomeMenu "string:{\"format\":\"org.ticktock.menu\",\"version\":2,\"menu\":{\"id\":\"home\",\"label\":\"Home\",\"layouts\":{\"fan\":[\"item:favorites\",\"item:music\",\"item:settings\",\"item:power\",\"item:table\",\"item:context\",\"item:windows\",\"item:apps\"],\"corner\":[\"item:table\",\"item:apps\",\"item:music\",\"item:windows\",\"item:favorites\",\"item:context\",\"item:power\",\"item:settings\"]},\"items\":[{\"id\":\"apps\",\"label\":\"Apps\"},{\"id\":\"windows\",\"label\":\"Windows\"},{\"id\":\"context\",\"label\":\"Context\"},{\"id\":\"table\",\"label\":\"Table\"},{\"id\":\"power\",\"label\":\"Power actions\"},{\"id\":\"settings\",\"label\":\"Settings\"},{\"id\":\"music\",\"label\":\"Music\"},{\"id\":\"favorites\",\"label\":\"Favorites\"}]}}"
     reordered=0
-    for place in bottom-center top-center left-bottom right-top bottom-right top-left; do
+    # TICKTOCK_TEST_PLACEMENTS narrows them (aim-scaled: an edge, a side, a corner).
+    for place in ${TICKTOCK_TEST_PLACEMENTS:-bottom-center top-center left-bottom right-top bottom-right top-left}; do
         call SetDefaultPlacement "string:$place"
         waitprop Placement "$place" 30 || true
         sleep 1
@@ -1313,25 +1317,51 @@ aim)
             info "$place $kind: $(prop PieShape) | $slices | order $order | dimmed $dimmed"
             [ "$kind" = home ] && [ -n "$order" ] && [ "$order" != "0,1,2,3,4,5,6,7" ] && reordered=$((reordered + 1))
             bad=""
+            clock=$(prop ClockRect)
             IFS='|'; set -- $slices; unset IFS
             for label in "$@"; do
                 p=$(ask SlicePoint "string:$label")
                 [ -n "$p" ] || { bad="$bad $label:no-point"; continue; }
-                "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 250
-                a=$(prop Aim)
-                # A dimmed slice takes no aim (the engine): nothing is aimed there.
-                case "|$dimmed|" in
-                    *"|$label|"*) [ -z "$a" ] || bad="$bad $label:dimmed-but-aimed=${a%%@*}"; continue ;;
-                esac
-                case "$a" in
-                    "$label@"*) ;;
-                    *) bad="$bad $label:aimed=${a%%@*}"; continue ;;
-                esac
-                if [ "$kind" = home ]; then
-                    centre=${a#*@}; centre=${centre%|*}; hand=${a#*|}
-                    [ "$hand" = "$centre" ] || bad="$bad $label:hand=$hand,slice=$centre"
-                fi
+                more=""; [ "$kind" = status ] || more=$(ask AimPoints "string:$label")
+                for q in $p $more; do
+                    "$TT_FAKE" move "$(px "$q")" "$(py "$q")" sleep 150
+                    a=$(prop Aim)
+                    aimed=${a%%@*}; hand=${a#*|}
+                    # A dimmed slice takes no aim (the engine); any other is aimed.
+                    case "|$dimmed|" in
+                        *"|$label|"*) [ "$aimed" = - ] || bad="$bad $label@$q:dimmed-but-aimed=$aimed" ;;
+                        *) [ "$aimed" = "$label" ] || bad="$bad $label@$q:aimed=$aimed" ;;
+                    esac
+                    if [ "$kind" = status ]; then
+                        # A band's fan has its own hub: the clock's hand keeps the time.
+                        [ "$hand" = - ] || bad="$bad $label@$q:hand-aims=$hand"
+                        continue
+                    fi
+                    # A pie from the clock: the hand points at the pointer, from
+                    # the clock's centre, within 2 degrees (none while the
+                    # pointer is on the clock face).
+                    want=$(printf '%s %s\n' "$clock" "$q" | awk '{ split($1, c, ","); split($2, p, ",");
+                        cx = c[1] + c[3] / 2; cy = c[2] + c[4] / 2; dx = p[1] - cx; dy = p[2] - cy;
+                        if (sqrt(dx * dx + dy * dy) <= c[3] / 2) { print "-"; exit }
+                        a = atan2(dx, -dy) * 180 / 3.14159265; if (a < 0) a += 360; printf "%.1f", a }')
+                    if [ "$want" = - ]; then
+                        [ "$hand" = - ] || bad="$bad $label@$q:hand-on-the-clock=$hand"
+                    elif [ "$hand" = - ]; then
+                        bad="$bad $label@$q:no-hand(want=$want)"
+                    else
+                        off=$(awk -v a="$hand" -v b="$want" 'BEGIN { d = a - b; if (d < 0) d = -d; if (d > 180) d = 360 - d; print (d <= 2) ? "ok" : d }')
+                        [ "$off" = ok ] || bad="$bad $label@$q:hand=$hand,pointer=$want"
+                    fi
+                done
             done
+            if [ "$kind" = home ] && [ -z "$bad" ]; then
+                # Keys aim with no pointer: the hand points at the aimed
+                # slice's centre (evdev 106: Right).
+                "$TT_FAKE" key 106 sleep 400
+                a=$(prop Aim); centre=${a#*@}; centre=${centre%|*}; hand=${a#*|}
+                info "$place home after a key: $a"
+                [ "${a%%@*}" = - ] || [ "$hand" = "$centre" ] || bad="$bad key:hand=$hand,slice=$centre"
+            fi
             check "$place-$kind-aims-under-pointer" "" "$bad"
             "$TT_FAKE" key 1 sleep 600
             [ "$(prop PieOpen)" = "boolean false" ] || { "$TT_FAKE" key 1 sleep 600; }

@@ -24,6 +24,9 @@ Item {
     property date now: new Date()
     property bool aiming: false
     property real aimAngle: 0
+    /// The aim follows the pointer: the hand turns with it at once, with no
+    /// swing (the swing is for the aim's start and for keys).
+    property bool aimTracks: false
     property bool pressed: false
     property bool hovered: false
     // The hand's amber: the theme's accentFill (tick-tock-themes#102; TP-24).
@@ -227,7 +230,10 @@ Item {
         transform: Rotation {
             origin.x: minuteHand.width / 2; origin.y: faceRoot.size * (faceRoot.analog ? 0.38 : 0.42)
             angle: faceRoot.aiming ? faceRoot.aimAngle : faceRoot.minuteAngle
-            Behavior on angle { RotationAnimation { duration: faceRoot.handMs; direction: RotationAnimation.Shortest } }
+            Behavior on angle {
+                enabled: !faceRoot.aimTracks
+                RotationAnimation { duration: faceRoot.handMs; direction: RotationAnimation.Shortest }
+            }
         }
     }
 }

@@ -638,6 +638,20 @@ Item {
         if (levels.length === 0 || pie.aimedIndex < 0) return null
         return levels[levels.length - 1].slices.find(x => x.index === pie.aimedIndex) ?? null
     }
+    /// The pointer aims the open pie: the clock's hand follows it (clock.aimsAtPointer).
+    /// An aim that changes with no pointer move (keys, a stick) ends it.
+    property bool handFollowsPointer: false
+    property real handPointerAt: 0
+    Connections {
+        target: pie
+        ignoreUnknownSignals: true
+        function onPointerChanged() {
+            root.handFollowsPointer = true
+            root.handPointerAt = Date.now()
+        }
+    }
+    readonly property int aimedForHand: pie.aimedIndex
+    onAimedForHandChanged: if (Date.now() - handPointerAt > 30) handFollowsPointer = false
     function aimedSliceId() {
         const s = aimedSlice()
         return s ? s.id : ""
@@ -1386,6 +1400,7 @@ Item {
                    : fromClock ? clockSize / 2 + (clockSize - pillThickness) / 2 + 2
                    : Math.max(pillThickness, (vertical ? r.height : r.width) / 2) + 4
         openPie = kind
+        handFollowsPointer = false // until the pointer moves in this pie
         // The clock's two pies sit under The Timepiece; every other pie is
         // drawn above it, its hub whole (rules 4.13, 4.14).
         pieAbove = !clockPie
@@ -2290,11 +2305,24 @@ Item {
             Accessible.description: Qt.formatTime(root.now, "HH:mm")
             Accessible.onPressAction: root.pressClock() // as a click (TP-15)
             z: 0.5 // bulging past the pills (rule 4.6)
-            readonly property bool aiming: root.openPie === "home" && pie.aimedIndex >= 0
-            // The aimed slice's drawn centre (rule 4.1: the hand swings to
-            // the slice being chosen), the same slice the engine's hit test
-            // aims under the pointer.
+            // The aim hand (rule 4.1) on a pie opened from the clock, which
+            // takes the hub's place (rule 4.2): the home pie and the
+            // Timepiece pie. It points at the pointer, as the Meta pie's aim
+            // does, never snapping to a slice; the aimed slice (the engine's
+            // hit test) shows by its highlight alone (the maintainer,
+            // 2026-12-13). With the pointer on the clock it keeps the time.
+            // With no pointer aim (keys, a stick) it points at the aimed
+            // slice's centre.
+            readonly property bool clockPieOpen: pie.open && (root.openPie === "home" || root.openPie === "tray")
+            readonly property point clockCentre: Qt.point(root.clockRect.x + root.clockRect.width / 2, root.clockRect.y + root.clockRect.height / 2)
+            readonly property bool aimsAtPointer: clockPieOpen && root.handFollowsPointer
+                && Math.hypot(pie.pointer.x - clockCentre.x, pie.pointer.y - clockCentre.y) > root.clockRect.width / 2
+            readonly property bool aiming: aimsAtPointer || (clockPieOpen && !root.handFollowsPointer && pie.aimedIndex >= 0)
             readonly property real aimAngle: {
+                if (aimsAtPointer) {
+                    const a = Math.atan2(pie.pointer.x - clockCentre.x, -(pie.pointer.y - clockCentre.y)) * 180 / Math.PI
+                    return (a + 360) % 360
+                }
                 if (!aiming) return 0
                 const s = root.aimedSlice()
                 return s ? s.center : 0
@@ -2344,6 +2372,7 @@ Item {
                 now: root.now
                 aiming: clock.aiming
                 aimAngle: clock.aimAngle
+                aimTracks: clock.aimsAtPointer
                 pressed: root.openPie === "home"
                 hovered: clockArea.containsMouse
                 amber: root.amber
