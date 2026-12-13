@@ -563,9 +563,9 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString DefaultPlacement READ defaultPlacement)
     Q_PROPERTY(QString LastTrayActivated READ lastTrayActivated)
     Q_PROPERTY(QString HubLabel READ hubLabel)
-    /// The aimed slice of the newest level, "<label>@<drawn centre>", and the
-    /// clock's aim hand, "<angle>" while it aims, else "-": "label@c|hand"
-    /// ("" with nothing aimed; tests).
+    /// The aimed slice of the newest level, "<label>@<drawn centre>" ("-@-"
+    /// with none), and the clock's aim hand, "<angle>" while it aims, else
+    /// "-": "label@c|hand" (tests).
     Q_PROPERTY(QString Aim READ aim)
     /// The newest level's item indices in the drawn order, ","-joined (tests).
     Q_PROPERTY(QString SliceOrder READ sliceOrder)
@@ -1009,11 +1009,11 @@ public:
         QMetaObject::invokeMethod(m_root, "aimedSlice", Q_RETURN_ARG(QVariant, slice));
         // A JS object comes back as a QJSValue or, converted, as a map.
         const QVariantMap s = slice.metaType() == QMetaType::fromType<QJSValue>() ? slice.value<QJSValue>().toVariant().toMap() : slice.toMap();
-        if (s.isEmpty()) {
-            return {};
-        }
         const auto *clock = m_root->findChild<QObject *>(u"clock"_s);
         const QString hand = clock && clock->property("aiming").toBool() ? QString::number(clock->property("aimAngle").toDouble(), 'f', 1) : u"-"_s;
+        if (s.isEmpty()) {
+            return u"-@-|"_s + hand;
+        }
         return u"%1@%2|%3"_s.arg(s.value(u"label"_s).toString(), QString::number(s.value(u"center"_s).toDouble(), 'f', 1), hand);
     }
     QString dimmedSlices() const
@@ -1107,6 +1107,37 @@ public Q_SLOTS:
             const double r = (l.value(u"innerRadius"_s).toDouble() + l.value(u"radius"_s).toDouble()) / 2;
             const double a = qDegreesToRadians(sl.value(u"center"_s).toDouble());
             return u"%1,%2"_s.arg(qRound(x + r * std::sin(a))).arg(qRound(y - r * std::cos(a)));
+        }
+        return {};
+    }
+    /// Two points inside the slice named `label` of the newest level, off
+    /// its middle: a quarter of its arc in, halfway out, and three quarters
+    /// in, near its outer edge ("x,y x,y"; tests).
+    QString AimPoints(const QString &label)
+    {
+        const QVariantList levels = m_pie->property("levels").toList();
+        if (levels.isEmpty()) {
+            return {};
+        }
+        const QVariantMap l = levels.last().toMap();
+        for (const QVariant &v : l.value(u"slices"_s).toList()) {
+            const QVariantMap sl = v.toMap();
+            if (sl.value(u"label"_s).toString() != label || l.value(u"form"_s).toInt() == 3) {
+                continue;
+            }
+            const double x = l.value(u"x"_s).toDouble(), y = l.value(u"y"_s).toDouble();
+            const double inner = l.value(u"innerRadius"_s).toDouble(), outer = l.value(u"radius"_s).toDouble();
+            double from = sl.value(u"from"_s).toDouble(), to = sl.value(u"to"_s).toDouble();
+            if (to < from) {
+                to += 360;
+            }
+            QStringList out;
+            for (const auto &[af, rf] : {std::pair{0.25, 0.5}, std::pair{0.75, 0.8}}) {
+                const double a = qDegreesToRadians(from + af * (to - from));
+                const double r = inner + rf * (outer - inner);
+                out << u"%1,%2"_s.arg(qRound(x + r * std::sin(a))).arg(qRound(y - r * std::cos(a)));
+            }
+            return out.join(u' ');
         }
         return {};
     }

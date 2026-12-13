@@ -291,7 +291,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
                 ${_fake_input} $<TARGET_FILE:timepiece-test-window>
                 "${CMAKE_CURRENT_SOURCE_DIR}/e2e" ${_trayapp})
         set_tests_properties(tick-tock-timepiece.e2e.aim-scaled PROPERTIES LABELS e2e TIMEOUT 180
-            ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=1708x960;TICKTOCK_TEST_SCALE=1.25")
+            ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=1708x960;TICKTOCK_TEST_SCALE=1.25;TICKTOCK_TEST_PLACEMENTS=bottom-center left-bottom bottom-right")
     endif()
     if(crash IN_LIST _cases)
         set_tests_properties(tick-tock-timepiece.e2e.crash PROPERTIES ENVIRONMENT
