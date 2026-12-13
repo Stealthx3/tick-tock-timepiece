@@ -54,6 +54,12 @@ qt_add_resources(tick-tock-timepiece timepiecehost_qml
 target_link_libraries(tick-tock-timepiece PRIVATE
     Qt6::Gui Qt6::Quick Qt6::Qml Qt6::DBus
     PW::LibTaskManager LayerShellQt::Interface Wayland::Client Qt6::WaylandClient KF6::ConfigCore KF6::WindowSystem)
+# LayerShellQt 6.6 and later take a layer surface's output directly
+# (bindToScreen in main.cpp); before, it follows the window's screen
+# (Debian 13's Plasma 6.3, outside the supported range, still builds).
+if(LayerShellQt_VERSION VERSION_GREATER_EQUAL 6.6)
+    target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_LAYERSHELL_SCREEN)
+endif()
 if(TARGET KF6::Crash)
     target_link_libraries(tick-tock-timepiece PRIVATE KF6::Crash)
     target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_HAS_KCRASH)

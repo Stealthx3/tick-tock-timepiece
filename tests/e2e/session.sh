@@ -504,7 +504,16 @@ flatpakplayer)
     mkdir -p "$XDG_DATA_HOME/applications"
     printf '[Desktop Entry]\nType=Application\nName=Fake Player\nExec=true\nStartupWMClass=fake-player-window\n' \
         >"$XDG_DATA_HOME/applications/org.ticktock.FakePlayer.desktop"
-    kbuildsycoca6 >"$h/sycoca.log" 2>&1 || true
+    # A KService cache of this run's own, built with the desktop file in it:
+    # Debian and Ubuntu keep kbuildsycoca6 in libexec, not on PATH. And the
+    # menu a Plasma session reads (startplasma sets XDG_MENU_PREFIX): where
+    # plasma-workspace installs only plasma-applications.menu (Ubuntu
+    # 26.04), libtaskmanager resolves no window to a desktop file without it.
+    export XDG_CACHE_HOME="$h/cache"
+    [ -f /etc/xdg/menus/plasma-applications.menu ] && export XDG_MENU_PREFIX=plasma-
+    sycoca=$(command -v kbuildsycoca6 || ls /usr/lib/*/libexec/kf6/kbuildsycoca6 /usr/libexec/kf6/kbuildsycoca6 /usr/lib/libexec/kf6/kbuildsycoca6 2>/dev/null | head -n 1)
+    info "kbuildsycoca6: ${sycoca:-none}"
+    [ -n "$sycoca" ] && "$sycoca" --noincremental >"$h/sycoca.log" 2>&1
     window Gamma --app-id fake-player-window; gamma=$!
     "$TT_TESTWIN" GammaPlayer --player-only FakePlayer.instance_7 org.ticktock.FakePlayer >"$h/player-gamma.log" 2>&1 &
     gammaPlayer=$!

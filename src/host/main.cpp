@@ -374,6 +374,17 @@ private:
     std::function<void()> m_run;
 };
 
+/// The output a layer surface is bound to: LayerShellQt's screen from 6.6
+/// on, before that the window's own (which LayerShellQt then follows).
+static QScreen *boundScreen(QWindow *window)
+{
+#ifdef TICKTOCK_TIMEPIECE_LAYERSHELL_SCREEN
+    return LayerShellQt::Window::get(window)->screen();
+#else
+    return window->screen();
+#endif
+}
+
 /// Puts a layer surface on `screen`'s output. A layer surface is bound to
 /// its output when it is created and cannot move, and on Wayland every
 /// screen is part of one virtual desktop, so QWindow::setScreen alone never
@@ -387,8 +398,7 @@ static void bindToScreen(QWindow *window, QScreen *screen, bool fill = true)
     if (!window || !screen) {
         return;
     }
-    auto *layer = LayerShellQt::Window::get(window);
-    if (layer->screen() == screen && window->screen() == screen) {
+    if (boundScreen(window) == screen && window->screen() == screen) {
         return;
     }
     const bool shown = window->isVisible();
@@ -400,7 +410,9 @@ static void bindToScreen(QWindow *window, QScreen *screen, bool fill = true)
     }
     window->setScreen(screen);
     window->setGeometry(fill ? screen->geometry() : QRect(screen->geometry().topLeft(), window->size()));
-    layer->setScreen(screen);
+#ifdef TICKTOCK_TIMEPIECE_LAYERSHELL_SCREEN
+    LayerShellQt::Window::get(window)->setScreen(screen);
+#endif
     if (shown) {
         window->show();
     }
@@ -1796,7 +1808,7 @@ int main(int argc, char **argv)
         if (!s) {
             return;
         }
-        if (window->screen() != s || LayerShellQt::Window::get(window)->screen() != s) {
+        if (window->screen() != s || boundScreen(window) != s) {
             bindToScreen(window, s);
             if (auto *peekWindow = window->property("peekWindow").value<QQuickWindow *>()) {
                 bindToScreen(peekWindow, s);
