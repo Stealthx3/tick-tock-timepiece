@@ -42,6 +42,7 @@ const QString nmAccessPointInterface = u"org.freedesktop.NetworkManager.AccessPo
 const QString nmSettingsPath = u"/org/freedesktop/NetworkManager/Settings"_s;
 const QString nmSettingsInterface = u"org.freedesktop.NetworkManager.Settings"_s;
 const QString nmConnectionInterface = u"org.freedesktop.NetworkManager.Settings.Connection"_s;
+constexpr uint nmDeviceTypeEthernet = 1;
 constexpr uint nmDeviceTypeWifi = 2;
 // NM_STATE_CONNECTED_LOCAL: below it, nothing beyond this machine is reachable.
 constexpr uint nmConnectedLocal = 50;
@@ -97,6 +98,8 @@ struct NetworkSnapshot {
     QString wifiName;
     QString vpnName;
     QString wifiDevice;
+    bool hasWired = false; ///< An Ethernet device exists.
+    bool wiredActive = false; ///< A wired connection is active.
     QStringList watch; ///< Paths to re-read on (NetworkManager, its active connections).
 };
 
@@ -112,11 +115,15 @@ NetworkSnapshot readNetwork(const QDBusConnection &bus)
     s.watch << nmPath;
     s.wifiEnabled = nm.value(u"WirelessEnabled"_s).toBool() && nm.value(u"WirelessHardwareEnabled"_s, true).toBool();
     s.offline = nm.value(u"State"_s).toUInt() < nmConnectedLocal;
-    // The first Wi-Fi device, for the network list and connecting.
+    // The first Wi-Fi device, for the network list and connecting, and
+    // whether there is wired hardware (the network glyph shows while any
+    // network device exists; the maintainer, 2026-12-13).
     for (const QDBusObjectPath &d : paths(nm.value(u"Devices"_s))) {
-        if (getAll(bus, nmService, d.path(), nmDeviceInterface).value(u"DeviceType"_s).toUInt() == nmDeviceTypeWifi) {
+        const uint type = getAll(bus, nmService, d.path(), nmDeviceInterface).value(u"DeviceType"_s).toUInt();
+        if (type == nmDeviceTypeWifi && s.wifiDevice.isEmpty()) {
             s.wifiDevice = d.path();
-            break;
+        } else if (type == nmDeviceTypeEthernet) {
+            s.hasWired = true;
         }
     }
     for (const QDBusObjectPath &p : paths(nm.value(u"ActiveConnections"_s))) {
@@ -126,6 +133,9 @@ NetworkSnapshot readNetwork(const QDBusConnection &bus)
         const QString id = c.value(u"Id"_s).toString();
         if (type == u"802-11-wireless"_s && s.wifiName.isEmpty()) {
             s.wifiName = id;
+        }
+        if (type == u"802-3-ethernet"_s) {
+            s.wiredActive = true;
         }
         if ((c.value(u"Vpn"_s).toBool() || type == u"vpn"_s || type == u"wireguard"_s) && s.vpnName.isEmpty()) {
             s.vpnName = id.isEmpty() ? u"VPN"_s : id;
@@ -200,8 +210,11 @@ void NetworkStatus::read()
                 // Only what is active now: paths that went away drop out.
                 n->m_watched = QSet<QString>(s.watch.cbegin(), s.watch.cend());
                 bool changed = false;
-                if (s.wifiDevice != n->m_wifiDevice) {
+                if (s.wifiDevice != n->m_wifiDevice || s.hasWired != n->m_hasWired || s.wiredActive != n->m_wiredActive) {
                     n->m_wifiDevice = s.wifiDevice;
+                    n->m_hasWired = s.hasWired;
+                    n->m_wiredActive = s.wiredActive;
+                    qCInfo(lcSources) << "network devices: wifi" << !s.wifiDevice.isEmpty() << "wired" << s.hasWired << "wired active" << s.wiredActive;
                     changed = true;
                 }
                 if (s.ok != n->m_available || s.wifiEnabled != n->m_wifiEnabled || (s.ok && s.offline) != n->m_offline || s.wifiName != n->m_wifiName

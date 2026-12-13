@@ -68,10 +68,18 @@ Pane {
         { value: "schedule", label: "On a schedule" }
     ]
 
-    /// { key, label, icon, running } for every tray app, running ones first.
+    /// { key, label, icon, running, status } for the status glyphs backed
+    /// by hardware ("status:<id>", the maintainer, 2026-12-13), then every
+    /// tray app, running ones first.
     readonly property var apps: {
         const out = []
         const seen = {}
+        for (const s of timepiece.statusItems) {
+            if (timepiece.hardwareGlyphs[s.id] === undefined) continue
+            const key = "status:" + s.id
+            seen[key] = true
+            out.push({ key: key, label: s.label, icon: timepiece.bandIcon({ kind: "status", id: s.id }), running: true, status: true })
+        }
         for (const t of timepiece.trayItems) {
             const key = timepiece.trayKey(t)
             if (seen[key]) continue
@@ -81,7 +89,7 @@ Pane {
         const kept = Object.keys(timepiece.trayVisibility).concat(Object.keys(timepiece.trayFullScreen),
                      Object.keys(timepiece.trayScreens), Object.keys(timepiece.traySchedule)).sort()
         for (const key of kept) {
-            if (seen[key]) continue
+            if (seen[key] || key.startsWith("status:")) continue
             seen[key] = true
             out.push({ key: key, label: key, icon: "", running: false })
         }
@@ -91,10 +99,21 @@ Pane {
     /// An app with no setting of its own shows what it inherits
     /// (Timepiece.trayDefault); the box says what applies and why, and
     /// picks no choice until one is made (inheritedLabel).
-    function visibilityOf(key) { return timepiece.trayVisibility[key] || timepiece.trayDefaultVisibility(key) }
+    function visibilityOf(key) {
+        if (key.startsWith("status:")) return timepiece.trayVisibility[key] || timepiece.statusDefault(key.slice(7)).visibility
+        return timepiece.trayVisibility[key] || timepiece.trayDefaultVisibility(key)
+    }
     function hasOwnVisibility(key) { return timepiece.trayVisibility[key] !== undefined }
     /// The wording for an inherited visibility (the maintainer, 2026-12-13).
     function inheritedLabel(key) {
+        if (key.startsWith("status:")) {
+            switch (timepiece.statusDefault(key.slice(7)).source) {
+            case "hardware": return "Shown (hardware present)"
+            case "no-hardware": return "Hidden (no hardware)"
+            case "plasma-hidden": return "Hidden (Plasma's tray)"
+            default: return "When it needs attention (default)"
+            }
+        }
         switch (timepiece.trayDefault(key).source) {
         case "plasma-shown": return "Shown (Plasma's tray)"
         case "plasma-hidden": return "Hidden (Plasma's tray)"
@@ -340,6 +359,10 @@ Pane {
                         }
                         ComboBox {
                             objectName: "when"
+                            // A status glyph has no schedule or screens: kept
+                            // in place, out of sight, so the columns line up.
+                            enabled: !row.modelData.status
+                            opacity: row.modelData.status ? 0 : 1
                             Accessible.name: row.modelData.label + ": When"
                             Layout.preferredWidth: settings.whenWidth
                             model: settings.whens
@@ -361,6 +384,8 @@ Pane {
                             Switch {
                                 id: full
                                 objectName: "fullScreen"
+                                enabled: !row.modelData.status
+                                opacity: row.modelData.status ? 0 : 1
                                 Accessible.name: row.modelData.label + ": In full screen"
                                 anchors.right: parent.right
                                 checked: settings.fullScreenOf(row.key)

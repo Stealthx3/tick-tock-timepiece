@@ -152,6 +152,9 @@ private Q_SLOTS:
                     property bool offline: false
                     property bool vpn: false
                     property string vpnName: ""
+                    property bool hasWifi: false
+                    property bool hasWired: false
+                    property bool wired: false
                     property string lastConnect
                     // scan() empties the list until answerScan() (open point 46).
                     property var networks: []
@@ -1399,6 +1402,11 @@ private Q_SLOTS:
         m_view->setProperty("network", QVariant::fromValue(network));
         m_view->setProperty("bluetooth", QVariant::fromValue(bluetooth));
         m_view->setProperty("power", QVariant::fromValue(power));
+        // The fake power has a battery, which would always show now that
+        // hardware glyphs show while their hardware exists (hardwareGlyphs):
+        // Plasma's tray hides it here, so it keeps rule 4.12 (while low).
+        m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("hidden"), QStringList{QStringLiteral("org.kde.plasma.battery")}}});
+        auto unhide = qScopeGuard([&] { m_view->setProperty("plasmaTray", QVariantMap{}); });
         QObject *pie = m_view->property("pie").value<QObject *>();
         const auto descriptions = [&] {
             QMap<QString, QString> out;
@@ -1477,6 +1485,129 @@ private Q_SLOTS:
         }
         QVERIFY(!always.contains(QStringLiteral("bluetooth")));
         QCOMPARE(always.mid(0, 5).join(u'|'), QStringLiteral("volume|microphone|network|vpn|battery"));
+    }
+
+    // The maintainer, 2026-12-13: "System tray apps like bluetooth, wifi,
+    // etc, should show in the band when hardware is present, by default,
+    // unless otherwise configured." Volume with an audio output, the network
+    // with any network device (wired or Wi-Fi), Bluetooth with an adapter,
+    // the battery with a battery; live as the hardware comes and goes. A
+    // Plasma tray hiding the plasmoid falls back to rule 4.12; a setting of
+    // its own in Configure… wins; Configure… says what applies.
+    void hardwareGlyphs()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *network = m_root->property("network").value<QObject *>();
+        QObject *bluetooth = m_root->property("bluetooth").value<QObject *>();
+        QObject *power = m_root->property("power").value<QObject *>();
+        QQmlComponent ac(&m_engine);
+        ac.setData("import QtQml\nQtObject { property bool available: true; property var outputs: [] }", QUrl());
+        std::unique_ptr<QObject> audio(ac.create());
+        QVERIFY(audio);
+        const QVariant alwaysBefore = m_view->property("alwaysShown");
+        auto restore = qScopeGuard([&] {
+            m_view->setProperty("alwaysShown", alwaysBefore);
+            m_view->setProperty("plasmaTray", QVariantMap{});
+            m_view->setProperty("trayVisibility", QVariantMap{});
+            m_view->setProperty("audio", QVariant::fromValue<QObject *>(nullptr));
+            network->setProperty("hasWifi", false);
+            network->setProperty("hasWired", false);
+            network->setProperty("wired", false);
+            network->setProperty("wifiName", QStringLiteral("Home"));
+            bluetooth->setProperty("available", true);
+            power->setProperty("percentage", 81);
+            power->setProperty("low", false);
+        });
+        m_view->setProperty("alwaysShown", QStringList{}); // no Always show: the defaults alone
+        m_view->setProperty("audio", QVariant::fromValue(audio.get()));
+        m_view->setProperty("network", QVariant::fromValue(network));
+        m_view->setProperty("bluetooth", QVariant::fromValue(bluetooth));
+        m_view->setProperty("power", QVariant::fromValue(power));
+        const auto glyphs = [&] {
+            QStringList out;
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                out << v.toMap().value(QStringLiteral("id")).toString();
+            }
+            return out.join(u'|');
+        };
+        // No hardware: none of them.
+        bluetooth->setProperty("available", false);
+        power->setProperty("percentage", -1);
+        QCOMPARE(glyphs(), QString());
+        // Each as its hardware appears.
+        audio->setProperty("outputs", QVariantList{QVariantMap{{QStringLiteral("name"), QStringLiteral("speakers")},
+                                                               {QStringLiteral("label"), QStringLiteral("Speakers")}, {QStringLiteral("current"), true}}});
+        QCOMPARE(glyphs(), QStringLiteral("volume"));
+        network->setProperty("hasWired", true);
+        QCOMPARE(glyphs(), QStringLiteral("volume|network"));
+        bluetooth->setProperty("available", true);
+        power->setProperty("percentage", 81);
+        QCOMPARE(glyphs(), QStringLiteral("volume|network|bluetooth|battery"));
+        // The network glyph says wired or wireless.
+        network->setProperty("wired", true);
+        network->setProperty("wifiName", QString());
+        QVariant icon;
+        const QVariant networkEntry = QVariantMap{{QStringLiteral("kind"), QStringLiteral("status")}, {QStringLiteral("id"), QStringLiteral("network")}};
+        QMetaObject::invokeMethod(m_view, "bandIcon", Q_RETURN_ARG(QVariant, icon), Q_ARG(QVariant, networkEntry));
+        QCOMPARE(icon.toString(), QStringLiteral("network-wired"));
+        network->setProperty("wifiName", QStringLiteral("Home"));
+        QMetaObject::invokeMethod(m_view, "bandIcon", Q_RETURN_ARG(QVariant, icon), Q_ARG(QVariant, networkEntry));
+        QCOMPARE(icon.toString(), QStringLiteral("tt-wifi"));
+        // Wi-Fi alone is network hardware too; with none, it goes.
+        network->setProperty("hasWired", false);
+        network->setProperty("hasWifi", true);
+        QCOMPARE(glyphs(), QStringLiteral("volume|network|bluetooth|battery"));
+        network->setProperty("hasWifi", false);
+        QCOMPARE(glyphs(), QStringLiteral("volume|bluetooth|battery"));
+        network->setProperty("hasWired", true);
+        // Plasma's tray hiding a plasmoid: rule 4.12 for it (the battery while low).
+        m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("hidden"), QStringList{QStringLiteral("org.kde.plasma.battery")}}});
+        QCOMPARE(glyphs(), QStringLiteral("volume|network|bluetooth"));
+        power->setProperty("low", true);
+        QCOMPARE(glyphs(), QStringLiteral("volume|network|bluetooth|battery"));
+        power->setProperty("low", false);
+        // A setting of its own wins: Never hides Bluetooth with its adapter,
+        // Always shows the network without a device.
+        network->setProperty("hasWired", false);
+        m_view->setProperty("trayVisibility", QVariantMap{{QStringLiteral("status:bluetooth"), QStringLiteral("never")},
+                                                          {QStringLiteral("status:network"), QStringLiteral("always")}});
+        QCOMPARE(glyphs(), QStringLiteral("volume|network"));
+        m_view->setProperty("trayVisibility", QVariantMap{});
+        m_view->setProperty("plasmaTray", QVariantMap{});
+
+        // Configure… lists them with what applies.
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQuick
+            import org.ticktock.timepiece
+            Window {
+                id: win
+                width: 1040; height: 640; visible: true
+                property alias settings: s
+                required property var timepiece
+                TraySettings { id: s; anchors.fill: parent; timepiece: win.timepiece }
+            }
+        )", QUrl(QStringLiteral("file:///hardwareglyphs_test.qml")));
+        std::unique_ptr<QObject> win(c.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
+        QVERIFY2(win, qPrintable(c.errorString()));
+        auto *sw = qobject_cast<QQuickWindow *>(win.get());
+        QVERIFY(QTest::qWaitForWindowExposed(sw));
+        const auto label = [&](const QString &id) {
+            QQuickItem *row = findItem(sw->contentItem(), QStringLiteral("app-status:") + id);
+            return row ? findItem(row, QStringLiteral("visibility"))->property("displayText").toString() : QStringLiteral("(no row)");
+        };
+        QCOMPARE(label(QStringLiteral("volume")), QStringLiteral("Shown (hardware present)"));
+        QCOMPARE(label(QStringLiteral("network")), QStringLiteral("Hidden (no hardware)"));
+        QCOMPARE(label(QStringLiteral("bluetooth")), QStringLiteral("Shown (hardware present)"));
+        m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("hidden"), QStringList{QStringLiteral("org.kde.plasma.battery")}}});
+        QTRY_COMPARE(label(QStringLiteral("battery")), QStringLiteral("Hidden (Plasma's tray)"));
+        QCOMPARE(label(QStringLiteral("microphone")), QStringLiteral("(no row)")); // no hardware rule
+        // A choice there is kept under "status:<id>" and wins.
+        QObject *settings = win->property("settings").value<QObject *>();
+        QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("status:volume")), Q_ARG(QVariant, QStringLiteral("never")));
+        QCOMPARE(m_view->property("trayVisibility").toMap().value(QStringLiteral("status:volume")).toString(), QStringLiteral("never"));
+        QVERIFY(!glyphs().contains(QStringLiteral("volume")));
     }
 
     // Maintainer decision 2026-12-04: Bluetooth shows while there is an
@@ -2081,6 +2212,10 @@ private Q_SLOTS:
         QVERIFY(!pie->property("open").toBool());
 
         // Rule 4.12: muted, Volume's glyph shows even when not always shown.
+        // (The fake power has a battery, which would show: Plasma's tray
+        // hides it here, as in statusSourcesShow.)
+        m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("hidden"), QStringList{QStringLiteral("org.kde.plasma.battery")}}});
+        auto unhide = qScopeGuard([&] { m_view->setProperty("plasmaTray", QVariantMap{}); });
         m_view->setProperty("alwaysShown", QStringList());
         QVERIFY(m_view->property("statusBandRect").toRectF().isEmpty());
         volume->setProperty("on", true);
@@ -2528,7 +2663,8 @@ private Q_SLOTS:
         for (const QVariant &v : settings->property("apps").toList()) {
             keys << v.toMap().value(QStringLiteral("key")).toString() + (v.toMap().value(QStringLiteral("running")).toBool() ? QString() : QStringLiteral("*"));
         }
-        QCOMPARE(keys.join(u'|'), QStringLiteral("chat|player*"));
+        // The hardware status glyphs first (hardwareGlyphs), then the apps.
+        QCOMPARE(keys.join(u'|'), QStringLiteral("status:volume|status:network|status:bluetooth|status:battery|chat|player*"));
         {
             // TP-16: every control in a row says what it sets, for which app.
             QQuickItem *chatRow = findItem(sw->contentItem(), QStringLiteral("app-chat"));
