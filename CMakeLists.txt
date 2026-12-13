@@ -74,6 +74,7 @@ if(TICKTOCK_BUILD_HOST)
     find_package(LayerShellQt REQUIRED)
     find_package(Wayland REQUIRED COMPONENTS Client)
     find_package(PlasmaWaylandProtocols REQUIRED)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS WaylandClient)
     # The tray app pie reads and translates menus with tick-tock-context-pies'
     # readers (TickTock::ContextPiesHost; rule 2.30's stable ids and slot
     # memory) when that target is in the build: in tick-tock-shell's

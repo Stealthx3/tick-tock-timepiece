@@ -36,6 +36,7 @@
 #include "audiodevices.h"
 #include "microphonestatus.h"
 #endif
+#include "outputorder.h"
 #include "plasmatray.h"
 #include "trayhost.h"
 #include "windowwatcher.h"
@@ -1538,6 +1539,10 @@ int main(int argc, char **argv)
     migrateClockZoom();
     migrateSettings();
     migratePieLayout();
+    // Plasma's order of outputs, read before the first surface is made, so
+    // it goes straight onto Plasma's primary output.
+    OutputOrder outputOrder;
+    outputOrder.waitForOrder();
     QQmlApplicationEngine engine;
     engine.addImageProvider(u"icon"_s, new IconProvider);
     engine.load(QUrl(u"qrc:/qt/qml/org/ticktock/timepiecehost/TimepieceSurface.qml"_s));
@@ -1659,7 +1664,7 @@ int main(int argc, char **argv)
             }
         });
     }
-    QScreen *screen = QGuiApplication::primaryScreen();
+    QScreen *screen = outputOrder.preferredScreen();
     auto *layer = LayerShellQt::Window::get(window);
     layer->setCloseOnDismissed(false); // an output gone: mapped again on the next (applyScreen)
     bindToScreen(window, screen);
@@ -1784,9 +1789,9 @@ int main(int argc, char **argv)
 
     auto host = std::make_unique<TimepieceHost>(window, &media, &watcher, &tray);
 
-    // A display change (a monitor plugged in beside the laptop, a new primary,
-    // an unplug) moves the origin of the window rectangles, home's screen and
-    // the surfaces' output (TP-18).
+    // A display change (a monitor plugged in beside the laptop, a new primary
+    // in Plasma's output order, an unplug) moves the origin of the window
+    // rectangles, home's screen and the surfaces' output (TP-18).
     const auto applyScreen = [window, &watcher, &home, hostPtr = host.get()](QScreen *s) {
         if (!s) {
             return;
@@ -1806,16 +1811,22 @@ int main(int argc, char **argv)
         home.setScreen(s->geometry().topLeft(), s->name());
         qCInfo(lcTimepiece) << "screen" << s->name() << s->geometry();
     };
-    const auto watchGeometry = [window, applyScreen](QScreen *s) {
-        QObject::connect(s, &QScreen::geometryChanged, window, [applyScreen] {
-            applyScreen(QGuiApplication::primaryScreen());
-        });
+    const auto applyPreferred = [applyScreen, &outputOrder] {
+        applyScreen(outputOrder.preferredScreen());
+    };
+    const auto watchGeometry = [window, applyPreferred](QScreen *s) {
+        QObject::connect(s, &QScreen::geometryChanged, window, applyPreferred);
     };
     for (QScreen *s : QGuiApplication::screens()) {
         watchGeometry(s);
     }
-    QObject::connect(&app, &QGuiApplication::screenAdded, window, watchGeometry);
-    QObject::connect(&app, &QGuiApplication::primaryScreenChanged, window, applyScreen);
+    QObject::connect(&app, &QGuiApplication::screenAdded, window, [watchGeometry, applyPreferred](QScreen *s) {
+        watchGeometry(s);
+        applyPreferred(); // Plasma's primary may be the one just added
+    });
+    QObject::connect(&app, &QGuiApplication::screenRemoved, window, applyPreferred);
+    QObject::connect(&app, &QGuiApplication::primaryScreenChanged, window, applyPreferred);
+    QObject::connect(&outputOrder, &OutputOrder::orderChanged, window, applyPreferred);
 
     auto bus = QDBusConnection::sessionBus();
     bool registered = bus.registerObject(u"/Timepiece"_s, host.get(), QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSignals);

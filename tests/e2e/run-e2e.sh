@@ -32,10 +32,10 @@
 #   statuskey  Meta+Alt+T (the KWin script) opens the status pie (TP-15)
 #   handaa     the clock's hands anti-aliased in device pixels at scale
 #              TICKTOCK_TEST_SCALE (handaa-125, handaa-150: 1.25, 1.5)
-#   screens    two outputs, at scale 1 and 1.25: The Timepiece draws at its
-#              output's ratio (1.25 there), and when that output goes it is
-#              made again on the other at its ratio, and back again
-#              (kscreen-doctor, python3)
+#   screens    two outputs, at scale 1 and 1.25: The Timepiece is on Plasma's
+#              primary (kde_output_order_v1) and follows it, at each output's
+#              ratio; when its output goes it is made again on the other, and
+#              back when it returns (kscreen-doctor, python3)
 #   aim        at six placements, the pointer on each drawn slice of the home,
 #              Timepiece and status fans aims that slice, and the clock's hand
 #              points at it, with the drawn order not the items' (aim-scaled:
