@@ -1265,12 +1265,28 @@ for o in json.load(sys.stdin)["outputs"]:
         check "$3-mapped" "boolean true" "$(prop Mapped)"
         checkmatch "$3-logged" "*The Timepiece on $1 at device pixel ratio $2*" "$(grep "The Timepiece on" "$h/app.log" | tail -n 1)"
     }
-    start_app
+    # At twice the standard speed, so a new surface's entrance can be sampled.
+    TT_MOTION_ARGS="--motion 2" start_app
     checkmatch order-logged "*Plasma's output order: $n1, $n2*" "$(grep -m1 "output order" "$h/app.log")"
     on "$n1" 1 starts-on-plasmas-primary
     # Plasma's primary changes: it follows, at the new output's ratio.
+    # Made anew on the other output, it fades in where it belongs there,
+    # never sliding across from the old output's coordinates (the audit of
+    # 2026-12-13): sampled from before the change.
+    : >"$h/frames-entrance"
+    (end=$(( $(date +%s%N) + 2500000000 ))
+     while [ "$(date +%s%N)" -lt "$end" ]; do printf '%s\n' "$(prop Frame)" >>"$h/frames-entrance"; done) &
+    sampler=$!
+    sleep 0.15
     kscreen-doctor "output.$id2.primary" >>"$h/kscreen-set.log" 2>&1
+    wait "$sampler"
     on "$n2" 1.25 follows-the-new-primary
+    target=$(prop ClockRect); tc=$(echo "$target" | awk -F, '{ printf "%.1f,%.1f", $1 + $3 / 2, $2 + $4 / 2 }')
+    res=$(awk -F'[|,]' -v t="$tc" 'BEGIN { split(t, c, ",") }
+        NF >= 6 { n++; o = $5 + 0; if (o > 0.05 && o < 0.95) mid++; if (o > 0.05 && seen) { d = sqrt(($1 - c[1]) ^ 2 + ($2 - c[2]) ^ 2); if (d > m) m = d } if (o < 0.05) seen = 1 }
+        END { printf "%s faded-between=%d max-off=%.1f frames=%d", (mid >= 1 && m <= 2) ? "ok" : "bad", mid, m, n }' "$h/frames-entrance")
+    info "entrance on $n2: $res"
+    checkmatch new-surface-fades-in-in-place "ok *" "$res"
     call OpenFan string:tray
     sleep 0.8
     check pie-opens "boolean true" "$(prop PieOpen)"
@@ -1400,6 +1416,148 @@ aim)
     done
     # The test means something only if the drawn order differed somewhere.
     check home-drawn-order-differs yes "$([ "$reordered" -gt 0 ] && echo yes || echo no)"
+    ;;
+motion)
+    # The audit of 2026-12-13 ("Some of the Dodge animations are currently
+    # missing or render from weird places"): each presence transition is
+    # sampled frame by frame (D-Bus Frame, as fast as it answers) at twice
+    # the standard durations (--motion 2), and checked: an animation runs
+    # (several distinct frames), its first frame is where The Timepiece was
+    # drawn before (within 6 px), and its last is where it belongs
+    # (ClockRect, within 2 px). Coming back from behind a fullscreen app it
+    # fades in where it now belongs, after a dodge that happened unseen,
+    # never sliding from its old spot. TICKTOCK_TEST_SCALE runs it at a
+    # fractional output scale.
+    if [ "${TICKTOCK_TEST_SCALE:-1}" != 1 ]; then
+        kscreen-doctor "output.1.scale.$TICKTOCK_TEST_SCALE" >"$h/kscreen.log" 2>&1
+        sleep 1.5
+    fi
+    window Alpha; window Beta
+    # The move as published (MoveMs, MoveEasing; notifications#72), with
+    # PropertiesChanged for it.
+    dbus-monitor --session "type='signal',interface='org.freedesktop.DBus.Properties',path='/Timepiece'" >"$h/props.log" 2>&1 &
+    monitor=$!
+    TT_MOTION_ARGS="--motion 2" start_app --rebead-ms 1500
+    clear_spot Alpha 60; clear_spot Beta 700
+    waitprop Placement bottom-center
+    settle() { i=0; while [ "$i" -lt 60 ] && [ "$(prop Morphing)" = "boolean true" ]; do sleep 0.1; i=$((i + 1)); done; sleep 0.3; }
+    settle
+    centre() { prop Frame | cut -d'|' -f1 | cut -d, -f1,2; }
+    sample() { # tenths name: frames into $h/frames-<name>, one per line
+        f="$h/frames-$2"; : >"$f"
+        end=$(( $(date +%s%N) + $1 * 100000000 ))
+        while [ "$(date +%s%N)" -lt "$end" ]; do printf '%s\n' "$(prop Frame)" >>"$f"; done
+    }
+    # during tenths name command...: sampling starts before the command, so
+    # the first frame is from before the move.
+    during() {
+        dtenths="$1"; dname="$2"; shift 2
+        sample "$dtenths" "$dname" & sampler=$!
+        sleep 0.15
+        "$@"
+        wait "$sampler"
+    }
+    # moved name from-centre: animated, from there, to ClockRect.
+    moved() {
+        target=$(prop ClockRect)
+        res=$(awk -F'[|,]' -v from="$2" -v t="$target" '
+            BEGIN { split(from, f, ","); split(t, c, ","); tx = c[1] + c[3] / 2; ty = c[2] + c[4] / 2 }
+            NF >= 6 { n++; x[n] = $1; y[n] = $2; k = sprintf("%.0f,%.0f", $1, $2); if (!(k in seen)) { seen[k] = 1; d++ } }
+            END {
+                if (n == 0) { print "no-frames"; exit }
+                d0 = sqrt((x[1] - f[1]) ^ 2 + (y[1] - f[2]) ^ 2); d1 = sqrt((x[n] - tx) ^ 2 + (y[n] - ty) ^ 2)
+                printf "%s first-off=%.1f last-off=%.1f distinct=%d frames=%d", (d0 <= 6 && d1 <= 2 && d >= 4) ? "ok" : "bad", d0, d1, d, n }' "$h/frames-$1")
+        info "$1: from $2 to $target: $res"
+        checkmatch "$1-animates-from-where-it-was" "ok *" "$res"
+    }
+    # faded name dir(in|out): the body's opacity passes between 0 and 1.
+    faded() {
+        res=$(awk -F'|' -v dir="$2" '
+            NF >= 3 { n++; o[n] = $2 + 0; if ($2 > 0.05 && $2 < 0.95) mid++ }
+            END { if (n == 0) { print "no-frames"; exit }
+                  ok = mid >= 2 && ((dir == "out" && o[n] <= 0.01) || (dir == "in" && o[n] >= 0.99))
+                  printf "%s between=%d last=%.3f frames=%d", ok ? "ok" : "bad", mid, o[n], n }' "$h/frames-$1")
+        info "$1: fade $2: $res"
+        checkmatch "$1-fades-$2" "ok *" "$res"
+    }
+    # folded name dir(in|out): the parts fold into the clock (unfold 1 to 0) or out.
+    folded() {
+        res=$(awk -F'|' -v dir="$2" '
+            NF >= 3 { n++; u[n] = $3 + 0; if ($3 > 0.05 && $3 < 0.95) mid++ }
+            END { if (n == 0) { print "no-frames"; exit }
+                  ok = mid >= 2 && ((dir == "in" && u[n] <= 0.01) || (dir == "out" && u[n] >= 0.99))
+                  printf "%s between=%d last=%.3f frames=%d", ok ? "ok" : "bad", mid, u[n], n }' "$h/frames-$1")
+        info "$1: fold $2: $res"
+        checkmatch "$1-folds-$2" "ok *" "$res"
+    }
+    # 1. Dodge: a window over the spot; it slides along the edge (rule 4.17).
+    c=$(centre)
+    during 24 dodge win Alpha "w.frameGeometry = {x: 400, y: 450, width: 480, height: 340};"
+    moved dodge "$c"
+    check dodge-published-ms "int32 1200" "$(prop MoveMs)"
+    check dodge-published-easing InOutCubic "$(prop MoveEasing)"
+    settle
+    # 2. The space clears: back home, slower (motion studies).
+    c=$(centre)
+    during 36 home clear_spot Alpha 60
+    moved home "$c"; settle
+    # 3. No room: it folds into the bead (rules 4.18, 4.22).
+    c=$(centre)
+    during 16 bead win Alpha "w.setMaximize(true, true);"
+    moved bead "$c"; folded bead in
+    check bead-published-ms "int32 640" "$(prop MoveMs)"
+    settle
+    # 4. A click opens it where the bead sits.
+    c=$(centre)
+    during 20 open-bead "$TT_FAKE" move "$(echo "$c" | cut -d, -f1 | cut -d. -f1)" "$(echo "$c" | cut -d, -f2 | cut -d. -f1)" sleep 100 click left
+    moved open-bead "$c"; folded open-bead out; settle
+    "$TT_FAKE" move 640 300 sleep 100
+    # 5. Left alone, it folds back into the bead (--rebead-ms 1500).
+    c=$(centre)
+    sample 40 refold
+    moved refold "$c"; folded refold in; settle
+    # 6. The window unmaximizes: back home from the bead.
+    c=$(centre)
+    unmax() { win Alpha "w.setMaximize(false, false);"; clear_spot Alpha 60; }
+    during 40 bead-home unmax
+    moved bead-home "$c"; folded bead-home out; settle
+    # 7. Behind a fullscreen app: the whole Timepiece fades away (rule 4.20).
+    # On top, as behind needs (TP-21: only while the fullscreen window is on top).
+    during 16 behind win Alpha "workspace.activeWindow = w; w.fullScreen = true;"
+    faded behind out
+    check behind-reached behind "$(prop Presence)"
+    settle
+    # 8. Unseen, a window takes the spot; the fullscreen app goes: The
+    # Timepiece fades in at the dodged spot, never sliding from home.
+    win Beta "w.frameGeometry = {x: 400, y: 450, width: 480, height: 340};"
+    sleep 0.5
+    unfull() { win Alpha "w.fullScreen = false;"; clear_spot Alpha 60; }
+    during 20 unbehind unfull
+    faded unbehind in
+    target=$(prop ClockRect); tc=$(echo "$target" | awk -F, '{ printf "%.1f,%.1f", $1 + $3 / 2, $2 + $4 / 2 }')
+    res=$(awk -F'[|,]' -v t="$tc" 'BEGIN { split(t, c, ",") } NF >= 6 && $5 > 0.05 { d = sqrt(($1 - c[1]) ^ 2 + ($2 - c[2]) ^ 2); if (d > m) m = d } END { printf "%s max-off=%.1f", (m <= 2) ? "ok" : "bad", m }' "$h/frames-unbehind")
+    info "unbehind: seen only at $target: $res"
+    checkmatch unbehind-no-slide-from-the-old-spot "ok *" "$res"
+    check unbehind-dodged bottom-right "$(prop Placement)"
+    settle
+    clear_spot Beta 700
+    waitprop Placement bottom-center 60; settle
+    # 9. A maximized window playing media: the sliver (rule 4.19).
+    # Playing first, then maximized: straight from shown into the sliver.
+    window Gamma --player
+    dbus-send --session --print-reply --dest=org.ticktock.TestWindow_Gamma /Window org.ticktock.TestWindow.SetPlaying boolean:true >/dev/null 2>&1
+    sleep 0.5
+    during 16 sliver win Gamma "w.setMaximize(true, true);"
+    folded sliver in
+    waitprop Presence sliver 30; settle
+    check sliver-reached sliver "$(prop Presence)"
+    # It stops playing: the bead (the window is still maximized).
+    c=$(centre)
+    during 16 unsliver dbus-send --session --print-reply --dest=org.ticktock.TestWindow_Gamma /Window org.ticktock.TestWindow.SetPlaying boolean:false
+    moved unsliver "$c"
+    info "unsliver: presence $(prop Presence)"
+    kill "$monitor" 2>/dev/null
+    checkmatch properties-changed-announced "*MoveMs*Presence*" "$(grep -A12 'PropertiesChanged' "$h/props.log" | grep -o '"MoveMs"\|"Presence"' | sort -u | tr '\n' ' ')"
     ;;
 textaa)
     # TP-13: the recall badge's count, drawn on the translucent surface, has
