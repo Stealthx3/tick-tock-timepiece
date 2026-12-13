@@ -23,8 +23,10 @@
 //                    crossing a pixel or more) has a partly covered pixel,
 //                    and so do most rows (an aliased curve has none); a row
 //                    where it is nearly upright may land on a pixel edge
-//   straight-edges   the long edges, along a stretch of the band, are each
-//                    one whole row: nothing partly covered
+//   straight-edges   the long edges, along a stretch of the band, each lie
+//                    on a pixel boundary (within 0.15 px, read from the
+//                    coverage across them), with at most two partly covered
+//                    rows: a crisp edge, though a renderer may ramp it
 //   ticks-even       the clock's ticks along the inner edge are evenly spaced
 // With a crop prefix it also writes the tip over a light background (the
 // sticky note's cream, #f7eac0) at 1x and at 8x, nearest and smooth.
@@ -308,16 +310,44 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    // (b) The straight edges: nothing partly covered across them, along 9 px.
+    // (b) The straight edges, along 9 px: each lies on a pixel boundary. Its
+    // position is read from the coverage across it (from a row clear
+    // outside, one row further per empty share of a row), so an edge drawn
+    // half a pixel off reads x.5 however it is anti-aliased, while a
+    // renderer's narrow ramp across a whole-pixel edge (Qt's curve renderer
+    // on Ubuntu 26.04: 0.11 outside, 0.91 inside) still reads whole. At most
+    // two partly covered rows per edge.
     QStringList soft;
+    double worst = 0;
     for (int x = clear - 4; x <= clear + 4; ++x) {
-        for (int y = top - 3; y <= bottom + 3; ++y) {
-            if (partial(alpha(x, y))) {
-                soft << QStringLiteral("%1,%2=%3").arg(x).arg(y).arg(alpha(x, y), 0, 'f', 2);
-            }
+        double eTop = top - 3, eBottom = bottom - 2;
+        int partTop = 0, partBottom = 0;
+        for (int y = top - 3; y < top + 2; ++y) {
+            eTop += 1 - alpha(x, y);
+            partTop += partial(alpha(x, y)) ? 1 : 0;
+        }
+        for (int y = bottom - 2; y < bottom + 4; ++y) {
+            eBottom += alpha(x, y);
+            partBottom += partial(alpha(x, y)) ? 1 : 0;
+        }
+        const double offTop = std::abs(eTop - std::round(eTop)), offBottom = std::abs(eBottom - std::round(eBottom));
+        worst = std::max({worst, offTop, offBottom});
+        if (offTop > 0.15 || offBottom > 0.15 || partTop > 2 || partBottom > 2) {
+            soft << QStringLiteral("x=%1: edges at %2 and %3, %4+%5 partly covered rows (%6,%7=%8 %6,%9=%10)")
+                        .arg(x)
+                        .arg(eTop, 0, 'f', 2)
+                        .arg(eBottom, 0, 'f', 2)
+                        .arg(partTop)
+                        .arg(partBottom)
+                        .arg(x)
+                        .arg(top - 1)
+                        .arg(alpha(x, top - 1), 0, 'f', 2)
+                        .arg(top)
+                        .arg(alpha(x, top), 0, 'f', 2);
         }
     }
-    check("straight-edges", soft.isEmpty(), soft.isEmpty() ? QStringLiteral("whole rows") : soft.mid(0, 6).join(QLatin1Char(' ')));
+    check("straight-edges", soft.isEmpty(),
+          soft.isEmpty() ? QStringLiteral("on whole pixels (within %1 px)").arg(worst, 0, 'f', 2) : soft.mid(0, 3).join(QStringLiteral("; ")));
 
     // (a) The round end: a semicircle of radius t / 2 centred on the band's
     // middle line. Each row's covered length from the straight column is
