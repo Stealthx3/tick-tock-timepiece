@@ -36,6 +36,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <tuple>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -2283,9 +2284,12 @@ private Q_SLOTS:
 
     void trayVisibility()
     {
+        // A passive system item (an app would show by default anyway):
+        // Always show brings it into a band.
         QObject *tray = m_root->property("tray").value<QObject *>();
         tray->setProperty("items", QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("quiet")},
                                                             {QStringLiteral("title"), QStringLiteral("Quiet")},
+                                                            {QStringLiteral("category"), QStringLiteral("SystemServices")},
                                                             {QStringLiteral("status"), QStringLiteral("Passive")}}});
         QVariant r;
         QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("quiet")));
@@ -2295,9 +2299,10 @@ private Q_SLOTS:
         QVERIFY(!r.toRectF().isEmpty());
     }
 
-    // The maintainer, 2026-12-12: an app with no Tick-Tock setting shows as
-    // Plasma's system tray has it (by its Id); a Tick-Tock setting wins; with
-    // no Plasma tray settings the default stays "when it needs attention".
+    // The maintainer, 2026-12-12 and 2026-12-13: a tray item with no
+    // Tick-Tock setting shows as Plasma's system tray has it (by its Id);
+    // otherwise an app shows and a system item keeps today's rules; a
+    // Tick-Tock setting wins.
     void trayDefaultsFromPlasma()
     {
         QObject *tray = m_root->property("tray").value<QObject *>();
@@ -2306,19 +2311,24 @@ private Q_SLOTS:
             m_view->setProperty("trayVisibility", QVariantMap{});
             tray->setProperty("items", QVariantList{});
         });
-        const auto items = [&](const QString &spotifyStatus) {
+        // Apps (no Category, or ApplicationStatus) and one system item.
+        const QStringList ids{QStringLiteral("KeePassXC"), QStringLiteral("spotify-client"), QStringLiteral("some-daemon"), QStringLiteral("idle-app")};
+        const auto items = [&](const QString &spotifyStatus, const QString &daemonStatus) {
             QVariantList out;
-            for (const auto &[id, status] : {std::pair{QStringLiteral("KeePassXC"), QStringLiteral("Passive")},
-                                             std::pair{QStringLiteral("spotify-client"), spotifyStatus},
-                                             std::pair{QStringLiteral("org.kde.kdeconnect"), QStringLiteral("Active")},
-                                             std::pair{QStringLiteral("idle-app"), QStringLiteral("Passive")}}) {
-                out << QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("title"), id}, {QStringLiteral("status"), status}};
+            for (const auto &[id, status, category] :
+                 {std::tuple{ids[0], QStringLiteral("Passive"), QString()}, std::tuple{ids[1], spotifyStatus, QStringLiteral("ApplicationStatus")},
+                  std::tuple{ids[2], daemonStatus, QStringLiteral("SystemServices")}, std::tuple{ids[3], QStringLiteral("Passive"), QString()}}) {
+                QVariantMap m{{QStringLiteral("id"), id}, {QStringLiteral("title"), id}, {QStringLiteral("status"), status}};
+                if (!category.isEmpty()) {
+                    m[QStringLiteral("category")] = category;
+                }
+                out << m;
             }
             tray->setProperty("items", out);
         };
         const auto shown = [&] {
             QStringList out;
-            for (const QString id : {QStringLiteral("KeePassXC"), QStringLiteral("spotify-client"), QStringLiteral("org.kde.kdeconnect"), QStringLiteral("idle-app")}) {
+            for (const QString &id : ids) {
                 QVariant r;
                 QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id));
                 if (!r.toRectF().isEmpty()) {
@@ -2330,30 +2340,31 @@ private Q_SLOTS:
         const QVariantMap plasma{{QStringLiteral("showAll"), false},
                                  {QStringLiteral("shown"), QStringList{QStringLiteral("KeePassXC")}},
                                  {QStringLiteral("hidden"), QStringList{QStringLiteral("spotify-client")}}};
-        items(QStringLiteral("Active"));
-        // No Plasma tray settings: only what needs attention (none here).
-        QCOMPARE(shown(), QString());
+        items(QStringLiteral("Active"), QStringLiteral("Active"));
+        // No Plasma tray: every app; the system item only when it needs attention.
+        QCOMPARE(shown(), QStringLiteral("KeePassXC|spotify-client|idle-app"));
         m_view->setProperty("plasmaTray", plasma);
-        // Shown: always; hidden: not while only active; neither: while
-        // active, not while passive.
-        QCOMPARE(shown(), QStringLiteral("KeePassXC|org.kde.kdeconnect"));
+        // Shown: always; hidden: not while only active; neither: an app
+        // shows, the system item while active.
+        QCOMPARE(shown(), QStringLiteral("KeePassXC|some-daemon|idle-app"));
         QCOMPARE(m_view->property("trayVisibility").toMap(), QVariantMap{}); // read live, not copied
-        items(QStringLiteral("NeedsAttention"));
-        QCOMPARE(shown(), QStringLiteral("KeePassXC|spotify-client|org.kde.kdeconnect"));
-        // A Tick-Tock setting wins over Plasma's.
+        items(QStringLiteral("NeedsAttention"), QStringLiteral("Passive"));
+        QCOMPARE(shown(), QStringLiteral("KeePassXC|spotify-client|idle-app"));
+        // A Tick-Tock setting wins over Plasma's and over the defaults.
         m_view->setProperty("trayVisibility", QVariantMap{{QStringLiteral("KeePassXC"), QStringLiteral("never")},
-                                                          {QStringLiteral("idle-app"), QStringLiteral("always")}});
-        QCOMPARE(shown(), QStringLiteral("spotify-client|org.kde.kdeconnect|idle-app"));
+                                                          {QStringLiteral("idle-app"), QStringLiteral("attention")},
+                                                          {QStringLiteral("some-daemon"), QStringLiteral("always")}});
+        QCOMPARE(shown(), QStringLiteral("spotify-client|some-daemon"));
         m_view->setProperty("trayVisibility", QVariantMap{});
-        // Plasma shows all items: every app.
+        // Plasma shows all items: every item, the system one too.
         QVariantMap all = plasma;
         all[QStringLiteral("showAll")] = true;
-        items(QStringLiteral("Active"));
+        items(QStringLiteral("Active"), QStringLiteral("Passive"));
         m_view->setProperty("plasmaTray", all);
-        QCOMPARE(shown(), QStringLiteral("KeePassXC|spotify-client|org.kde.kdeconnect|idle-app"));
+        QCOMPARE(shown(), QStringLiteral("KeePassXC|spotify-client|some-daemon|idle-app"));
         // A change in Plasma's tray carries over.
-        m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("shown"), QStringList{QStringLiteral("idle-app")}}});
-        QCOMPARE(shown(), QStringLiteral("spotify-client|org.kde.kdeconnect|idle-app"));
+        m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("hidden"), QStringList{QStringLiteral("idle-app")}}});
+        QCOMPARE(shown(), QStringLiteral("KeePassXC|spotify-client"));
     }
 
     // Settings are kept by a tray app's own Id, which survives a restart,
@@ -2440,20 +2451,29 @@ private Q_SLOTS:
             }
         }
 
-        // Chat shows only when it needs attention by default; set to Always,
-        // it shows in its band.
+        // Chat (an app: no Category) shows by default, "all non-system tray
+        // apps" (the maintainer, 2026-12-13); the box picks no choice and
+        // says what it inherits.
         QVariant r;
-        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral(":1.5/StatusNotifierItem")));
-        QVERIFY(r.toRectF().isEmpty());
+        const auto iconShown = [&] {
+            QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral(":1.5/StatusNotifierItem")));
+            return !r.toRectF().isEmpty();
+        };
+        QVERIFY(iconShown());
         // The rows are rebuilt when the settings change: found afresh each time.
         const auto row = [&] { return findItem(sw->contentItem(), QStringLiteral("app-chat")); };
         QVERIFY(row());
         const auto shows = [&] { return findItem(row(), QStringLiteral("visibility"))->property("currentValue").toString(); };
-        QCOMPARE(shows(), QStringLiteral("attention"));
+        const auto label = [&] { return findItem(row(), QStringLiteral("visibility"))->property("displayText").toString(); };
+        QCOMPARE(findItem(row(), QStringLiteral("visibility"))->property("currentIndex").toInt(), -1);
+        QCOMPARE(label(), QStringLiteral("Shown (default)"));
+        // A choice of its own wins: When it needs attention hides it while passive.
+        QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("attention")));
+        QTRY_COMPARE(shows(), QStringLiteral("attention"));
+        QVERIFY(!iconShown());
         QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("always")));
         QTRY_COMPARE(shows(), QStringLiteral("always"));
-        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral(":1.5/StatusNotifierItem")));
-        QVERIFY(!r.toRectF().isEmpty());
+        QVERIFY(iconShown());
 
         // In full screen: a click on its check box.
         QVERIFY(QQuickTest::qWaitForPolish(sw)); // the rebuilt row laid out
@@ -2463,24 +2483,36 @@ private Q_SLOTS:
         QTest::mouseClick(sw, Qt::LeftButton, {}, fc.toPoint());
         QTRY_VERIFY(m_view->property("trayFullScreen").toMap().value(QStringLiteral("chat")).toBool());
         QVERIFY(m_view->property("trayFullScreen").toMap().value(QStringLiteral("player")).toBool());
-        // Back to the default removes the entry.
+        // A choice is kept as made, even the default's.
         QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("attention")));
-        QVERIFY(!m_view->property("trayVisibility").toMap().contains(QStringLiteral("chat")));
+        QCOMPARE(m_view->property("trayVisibility").toMap().value(QStringLiteral("chat")).toString(), QStringLiteral("attention"));
+        m_view->setProperty("trayVisibility", QVariantMap{});
         {
             // With Plasma's tray settings, an app with none of its own shows
-            // what Plasma gives it: Always when shown there; in neither list,
-            // Plasma's own rule, named since it is not a choice.
+            // what Plasma gives it, and the box says so.
             auto unset = qScopeGuard([&] { m_view->setProperty("plasmaTray", QVariantMap{}); });
             m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("shown"), QStringList{QStringLiteral("chat")}}});
-            QTRY_COMPARE(shows(), QStringLiteral("always"));
+            QTRY_COMPARE(label(), QStringLiteral("Shown (Plasma's tray)"));
+            m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("hidden"), QStringList{QStringLiteral("chat")}}});
+            QTRY_COMPARE(label(), QStringLiteral("Hidden (Plasma's tray)"));
+            QVERIFY(!iconShown());
+            // In neither list: an app shows (the default).
             m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("shown"), QStringList{}}});
-            QTRY_COMPARE(findItem(row(), QStringLiteral("visibility"))->property("currentIndex").toInt(), -1);
-            QCOMPARE(findItem(row(), QStringLiteral("visibility"))->property("displayText").toString(), QStringLiteral("While active (Plasma's tray)"));
-            // A choice is kept, even the one with no Plasma would be none.
-            QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("attention")));
-            QCOMPARE(m_view->property("trayVisibility").toMap().value(QStringLiteral("chat")).toString(), QStringLiteral("attention"));
-            QTRY_COMPARE(shows(), QStringLiteral("attention"));
-            m_view->setProperty("trayVisibility", QVariantMap{});
+            QTRY_COMPARE(label(), QStringLiteral("Shown (default)"));
+            QVERIFY(iconShown());
+            // A system item (SystemServices) keeps Plasma's own rule there,
+            // and the shell's default without Plasma's tray.
+            QVariantList items = tray->property("items").toList();
+            QVariantMap chat = items.first().toMap();
+            chat[QStringLiteral("category")] = QStringLiteral("SystemServices");
+            tray->setProperty("items", QVariantList{chat});
+            QTRY_COMPARE(label(), QStringLiteral("While active (Plasma's tray)"));
+            QVERIFY(!iconShown()); // passive
+            m_view->setProperty("plasmaTray", QVariantMap{});
+            QTRY_COMPARE(label(), QStringLiteral("When it needs attention (default)"));
+            chat.remove(QStringLiteral("category"));
+            tray->setProperty("items", QVariantList{chat});
+            QTRY_COMPARE(label(), QStringLiteral("Shown (default)"));
         }
 
         // LW-37: the app's name is shown whole, and Esc closes the window.

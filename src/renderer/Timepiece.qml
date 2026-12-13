@@ -93,15 +93,24 @@ Item {
     property var trayVisibility: ({})
     /// Plasma's system tray settings, as the host reads them live from
     /// plasma-org.kde.plasma.desktop-appletsrc: { showAll, shown: [Ids],
-    /// hidden: [Ids] }, or empty when Plasma has none (no system tray).
+    /// hidden: [Ids], sources }, or empty when Plasma has none (no system tray).
     property var plasmaTray: ({})
-    /// The visibility of a tray app with no Tick-Tock setting (the
-    /// maintainer, 2026-12-12): what Plasma's system tray gives it, by its
-    /// Id (shown: "always"; hidden: "attention"; neither: "active", Plasma's
-    /// own rule); without Plasma's settings the shell settings list's
-    /// default, "attention".
+    /// A tray item's StatusNotifierItem Category, by its key ("" when it is
+    /// not running or has none).
+    function trayCategory(key) {
+        const t = trayItems.find(x => trayKey(x) === key)
+        return t ? (t.category || "") : ""
+    }
+    /// What a tray item with no Tick-Tock setting takes, and from where (the
+    /// maintainer, 2026-12-12 and 2026-12-13; controller.trayDefault): Plasma's
+    /// system tray first, by its Id (shown: "always"; hidden: "attention");
+    /// otherwise an app shows "always", a system item keeps Plasma's own
+    /// rule ("active"), or without Plasma's tray "attention".
+    function trayDefault(key) {
+        return controller.trayDefault(plasmaTray, key, trayCategory(key))
+    }
     function trayDefaultVisibility(key) {
-        return controller.plasmaTrayVisibility(plasmaTray, key) || "attention"
+        return trayDefault(key).visibility
     }
     /// Per tray app key: true when it peeks over full-screen apps (rule 4.15,
     /// "in full screen"; the exception to rule 4.20). Kept, not acted on yet

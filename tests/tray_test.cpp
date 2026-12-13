@@ -35,6 +35,40 @@ private Q_SLOTS:
     // The maintainer, 2026-12-12: an app with no Tick-Tock setting takes its
     // visibility from Plasma's system tray, matched on its Id.
     // The lists are an example of a desktop's tray.
+    // The maintainer, 2026-12-13: Plasma's tray first; otherwise "all
+    // non-system tray apps" show, and a system item keeps today's rules.
+    void defaultsForAppsAndSystemItems()
+    {
+        QVERIFY(trayItemIsApp(""));
+        QVERIFY(trayItemIsApp("ApplicationStatus"));
+        QVERIFY(trayItemIsApp("Communications"));
+        QVERIFY(!trayItemIsApp("SystemServices"));
+        QVERIFY(!trayItemIsApp("Hardware"));
+        const PlasmaTraySettings plasma{false, {"KeePassXC"}, {"spotify-client"}};
+        const auto is = [](TrayDefault d, TrayVisibility v, TrayDefaultSource s) { return d.visibility == v && d.source == s; };
+        // Named by Plasma's tray: as Plasma has it, apps and system items alike.
+        QVERIFY(is(trayDefaultFor(&plasma, "KeePassXC", "ApplicationStatus"), TrayVisibility::Always, TrayDefaultSource::PlasmaShown));
+        QVERIFY(is(trayDefaultFor(&plasma, "spotify-client", ""), TrayVisibility::WhenNeedsAttention, TrayDefaultSource::PlasmaHidden));
+        QVERIFY(is(trayDefaultFor(&plasma, "KeePassXC", "Hardware"), TrayVisibility::Always, TrayDefaultSource::PlasmaShown));
+        QVERIFY(is(trayDefaultFor(&plasma, "spotify-client", "SystemServices"), TrayVisibility::WhenNeedsAttention, TrayDefaultSource::PlasmaHidden));
+        // In neither list: an app shows; a system item keeps Plasma's rule.
+        QVERIFY(is(trayDefaultFor(&plasma, "Nextcloud", "Communications"), TrayVisibility::Always, TrayDefaultSource::AppShown));
+        QVERIFY(is(trayDefaultFor(&plasma, "Nextcloud", ""), TrayVisibility::Always, TrayDefaultSource::AppShown));
+        QVERIFY(is(trayDefaultFor(&plasma, "some-daemon", "SystemServices"), TrayVisibility::WhenActive, TrayDefaultSource::PlasmaRule));
+        // Show all: every item, system ones too.
+        const PlasmaTraySettings all{true, {}, {}};
+        QVERIFY(is(trayDefaultFor(&all, "some-daemon", "Hardware"), TrayVisibility::Always, TrayDefaultSource::PlasmaShown));
+        // No Plasma tray: an app shows; a system item takes the shell's default.
+        QVERIFY(is(trayDefaultFor(nullptr, "Nextcloud", "ApplicationStatus"), TrayVisibility::Always, TrayDefaultSource::AppShown));
+        QVERIFY(is(trayDefaultFor(nullptr, "some-daemon", "SystemServices"), defaultTrayVisibility, TrayDefaultSource::ShellDefault));
+        QVERIFY(trayItemShows(TrayStatus::Passive, trayDefaultFor(nullptr, "Nextcloud", "").visibility, false));
+        QVERIFY(!trayItemShows(TrayStatus::Passive, trayDefaultFor(nullptr, "some-daemon", "Hardware").visibility, false));
+        for (const auto source : {TrayDefaultSource::PlasmaShown, TrayDefaultSource::PlasmaHidden, TrayDefaultSource::AppShown,
+                                  TrayDefaultSource::PlasmaRule, TrayDefaultSource::ShellDefault}) {
+            QVERIFY(!nameOf(source).empty());
+        }
+    }
+
     void defaultsFromPlasmasTray()
     {
         const PlasmaTraySettings plasma{false,

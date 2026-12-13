@@ -88,16 +88,25 @@ Pane {
         return out
     }
 
-    /// An app with no setting shows what Plasma's system tray gives it
-    /// (Timepiece.trayDefaultVisibility); "active", Plasma's own rule, is
-    /// not one of the choices, so the box names it instead (visibility).
+    /// An app with no setting of its own shows what it inherits
+    /// (Timepiece.trayDefault); the box says what applies and why, and
+    /// picks no choice until one is made (inheritedLabel).
     function visibilityOf(key) { return timepiece.trayVisibility[key] || timepiece.trayDefaultVisibility(key) }
+    function hasOwnVisibility(key) { return timepiece.trayVisibility[key] !== undefined }
+    /// The wording for an inherited visibility (the maintainer, 2026-12-13).
+    function inheritedLabel(key) {
+        switch (timepiece.trayDefault(key).source) {
+        case "plasma-shown": return "Shown (Plasma's tray)"
+        case "plasma-hidden": return "Hidden (Plasma's tray)"
+        case "app-shown": return "Shown (default)"
+        case "plasma-rule": return "While active (Plasma's tray)"
+        default: return "When it needs attention (default)"
+        }
+    }
     function setVisibility(key, value) {
+        // A choice is kept, so it no longer follows the default.
         const m = Object.assign({}, timepiece.trayVisibility)
-        // A choice is kept, so it no longer follows Plasma's tray. With no
-        // Plasma tray settings, "attention" is the default and kept as none.
-        if (value === "attention" && Object.keys(timepiece.plasmaTray).length === 0) delete m[key]
-        else m[key] = value
+        m[key] = value
         timepiece.trayVisibility = m
     }
     function fullScreenOf(key) { return !!timepiece.trayFullScreen[key] }
@@ -322,10 +331,11 @@ Pane {
                             model: settings.visibilities
                             textRole: "label"
                             valueRole: "value"
-                            currentIndex: settings.visibilities.findIndex(v => v.value === settings.visibilityOf(row.key))
-                            // PLACEHOLDER wording (shell settings list): an
-                            // app Plasma's tray shows only while it is active.
-                            displayText: currentIndex < 0 ? "While active (Plasma's tray)" : currentText
+                            // No setting of its own: no choice picked, and
+                            // the box says what it inherits.
+                            currentIndex: settings.hasOwnVisibility(row.key)
+                                          ? settings.visibilities.findIndex(v => v.value === settings.visibilityOf(row.key)) : -1
+                            displayText: currentIndex < 0 ? settings.inheritedLabel(row.key) : currentText
                             onActivated: (index) => settings.setVisibility(row.key, settings.visibilities[index].value)
                         }
                         ComboBox {

@@ -1606,9 +1606,10 @@ int main(int argc, char **argv)
             const QVariantMap p = plasmaTray->settings();
             qCInfo(lcTimepiece).noquote() << "Plasma's system tray:"
                                 << (p.isEmpty() ? u"none"_s
-                                                : u"%1 shown, %2 hidden%3"_s.arg(p.value(u"shown"_s).toStringList().size())
+                                                : u"shown %1, hidden %2%3 (%4)"_s.arg(p.value(u"shown"_s).toStringList().size())
                                                       .arg(p.value(u"hidden"_s).toStringList().size())
-                                                      .arg(p.value(u"showAll"_s).toBool() ? u", all shown"_s : QString()));
+                                                      .arg(p.value(u"showAll"_s).toBool() ? u", all shown"_s : QString(),
+                                                           p.value(u"sources"_s).toStringList().join(u", "_s)));
             timepiece->setProperty("plasmaTray", p);
         };
         give();

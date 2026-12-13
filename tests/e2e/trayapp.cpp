@@ -125,7 +125,10 @@ int main(int argc, char **argv)
     } else {
         item.setIconByName(QStringLiteral("dialog-information"));
     }
-    item.setCategory(KStatusNotifierItem::ApplicationStatus);
+    // TICKTOCK_TEST_TRAY_CATEGORY=SystemServices: a system item, not an app
+    // (the plasmatray case: only apps show by default).
+    item.setCategory(qgetenv("TICKTOCK_TEST_TRAY_CATEGORY") == "SystemServices" ? KStatusNotifierItem::SystemServices
+                                                                                : KStatusNotifierItem::ApplicationStatus);
     // TICKTOCK_TEST_TRAY_STATUS=Passive or Active: another status than the
     // default NeedsAttention (the plasmatray case).
     const QByteArray status = qgetenv("TICKTOCK_TEST_TRAY_STATUS");

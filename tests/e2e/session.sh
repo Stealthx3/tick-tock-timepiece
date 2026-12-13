@@ -858,13 +858,13 @@ tray)
         info "tray menus read by this project's own reader"
     fi
     # A click activates the app. KStatusNotifierItem then turns NeedsAttention
-    # into Active, and by default a tray app shows only while it needs
-    # attention (rule 4.12; shell settings list), so its icon leaves the band.
+    # into Active; an app shows by default (the maintainer, 2026-12-13: "all
+    # non-system tray apps"), so its icon stays in the band, without the dot.
     "$TT_FAKE" move "$(cx "$icon")" "$(cy "$icon")" sleep 150 click left sleep 800
     check click-activates "$id" "$(prop LastTrayActivated)"
     checkmatch app-was-activated "*activated*" "$(cat "$h/trayapp.log" 2>/dev/null | tr '\n' ' ')"
     checkmatch now-active "*Test tray Active*" "$(prop TrayItems)"
-    check icon-leaves-the-band 0 "$(ask IconRect "string:$id" | cut -d, -f3)"
+    check icon-stays-in-the-band yes "$([ "$(ask IconRect "string:$id" | cut -d, -f3)" -gt 0 ] && echo yes || echo no)"
     ;;
 traypie)
     # A layout stored under the pie's old id moves to the new one.
@@ -952,41 +952,72 @@ home)
     call Snapshot "string:$h/home.png"
     ;;
 plasmatray)
-    # The maintainer, 2026-12-12: a tray app with no Tick-Tock setting shows
-    # as Plasma's system tray has it, read live from Plasma's appletsrc. The
-    # test app is passive: hidden in Plasma, it stays out of the bands; once
-    # Plasma lists it as shown (the file rewritten as Plasma writes it), it
-    # comes in; with "show all" too. Without Plasma's file it stays out.
+    # The maintainer, 2026-12-12 and 2026-12-13: a tray item with no
+    # Tick-Tock setting shows as Plasma's system tray has it, read live from
+    # Plasma's appletsrc: shown there, it shows; hidden there, only when it
+    # needs attention. In neither list, or with no Plasma tray at all, an
+    # app shows ("all non-system tray apps"), a system item keeps Plasma's
+    # own rule (while active) or, with no Plasma tray, the shell's default.
+    # Plasma's file is written as Plasma 6.6 writes it (the maintainer's
+    # workstation): the lists in the system tray applet in the panel; once
+    # also as before, in the system tray's own containment. The test item
+    # is passive throughout.
     key=timepiece-test-trayapp_ticktock-test-tray
     rc="$XDG_CONFIG_HOME/plasma-org.kde.plasma.desktop-appletsrc"
-    tray_rc() { # shownItems hiddenItems [showAllItems]
-        printf '[Containments][2]\nplugin=org.kde.panel\n\n[Containments][8]\nplugin=org.kde.plasma.private.systemtray\n\n[Containments][8][General]\nhiddenItems=%s\nshownItems=%s\n%b' \
+    tray_rc() { # shownItems hiddenItems [showAllItems]: the applet layout
+        printf '[Containments][365]\nplugin=org.kde.panel\n\n[Containments][365][Applets][370]\nplugin=org.kde.plasma.systemtray\n\n[Containments][365][Applets][370][General]\nhiddenItems=%s\nshownItems=%s\n%b' \
             "$2" "$1" "${3:+showAllItems=$3\n}" >"$rc.new"
         mv "$rc.new" "$rc"
+    }
+    tray_rc_containment() { # shownItems hiddenItems: the system tray's own containment
+        printf '[Containments][2]\nplugin=org.kde.panel\n\n[Containments][8]\nplugin=org.kde.plasma.private.systemtray\n\n[Containments][8][General]\nhiddenItems=%s\nshownItems=%s\n' \
+            "$2" "$1" >"$rc.new"
+        mv "$rc.new" "$rc"
+    }
+    band_is() { # expected BandTray: waits up to 3 s for it
+        i=0; while [ "$i" -lt 30 ] && [ "$(prop BandTray)" != "$1" ]; do sleep 0.1; i=$((i + 1)); done
+    }
+    start_tray() { # [category]
+        TICKTOCK_TEST_TRAY_STATUS=Passive TICKTOCK_TEST_TRAY_CATEGORY="${1:-}" "$TT_TRAYAPP" "$h/trayapp.log" >>"$h/trayapp-out.log" 2>&1 &
+        trayapp=$!
+        i=0
+        while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Test tray")" ]; do sleep 0.1; i=$((i + 1)); done
+        sleep 0.5
     }
     mkdir -p "$XDG_CONFIG_HOME"
     tray_rc "KeePassXC" "spotify-client,$key"
     start_app
-    TICKTOCK_TEST_TRAY_STATUS=Passive "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
-    i=0
-    while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Test tray")" ]; do sleep 0.1; i=$((i + 1)); done
-    sleep 0.5
+    start_tray
     info "tray: $(prop TrayItems)"
-    checkmatch read-at-start "*Plasma's system tray: 1 shown, 2 hidden*" "$(grep "Plasma's system tray" "$h/app.log" | head -1)"
-    check hidden-in-plasma "" "$(prop BandTray)"
+    checkmatch read-at-start "*Plasma's system tray: shown 1, hidden 2 (applet 370)*" "$(grep "Plasma's system tray" "$h/app.log" | head -1)"
+    # An app (ApplicationStatus).
+    check app-hidden-in-plasma "" "$(prop BandTray)"
     tray_rc "KeePassXC,$key" "spotify-client"
-    i=0; while [ "$i" -lt 30 ] && [ "$(prop BandTray)" != "$key" ]; do sleep 0.1; i=$((i + 1)); done
-    check shown-in-plasma "$key" "$(prop BandTray)"
-    tray_rc "" "" ""
-    i=0; while [ "$i" -lt 30 ] && [ -n "$(prop BandTray)" ]; do sleep 0.1; i=$((i + 1)); done
-    check neither-and-passive "" "$(prop BandTray)"
+    band_is "$key"; check app-shown-in-plasma "$key" "$(prop BandTray)"
+    tray_rc "" "spotify-client"
+    band_is "$key"; check app-in-neither-shows "$key" "$(prop BandTray)"
     tray_rc "" "$key" true
-    i=0; while [ "$i" -lt 30 ] && [ "$(prop BandTray)" != "$key" ]; do sleep 0.1; i=$((i + 1)); done
-    check show-all "$key" "$(prop BandTray)"
+    band_is "$key"; check app-show-all "$key" "$(prop BandTray)"
+    tray_rc_containment "" "$key"
+    band_is ""; check app-hidden-in-the-containment "" "$(prop BandTray)"
+    checkmatch logged-the-containment "*Plasma's system tray: shown 0, hidden 1 (containment 8)*" "$(grep "Plasma's system tray" "$h/app.log" | tail -n 1)"
+    tray_rc_containment "$key" ""
+    band_is "$key"; check app-shown-in-the-containment "$key" "$(prop BandTray)"
     rm -f "$rc"
-    i=0; while [ "$i" -lt 30 ] && [ -n "$(prop BandTray)" ]; do sleep 0.1; i=$((i + 1)); done
-    check no-plasma-file "" "$(prop BandTray)"
+    band_is "$key"; check app-no-plasma-file-shows "$key" "$(prop BandTray)"
+    # A system item (SystemServices): today's rules.
+    kill "$trayapp" 2>/dev/null
+    band_is ""
+    tray_rc "" ""
+    start_tray SystemServices
+    info "tray: $(prop TrayItems)"
+    check system-in-neither-passive "" "$(prop BandTray)"
+    tray_rc "$key" ""
+    band_is "$key"; check system-shown-in-plasma "$key" "$(prop BandTray)"
+    rm -f "$rc"
+    band_is ""; check system-no-plasma-file "" "$(prop BandTray)"
     check nothing-saved-as-a-setting "" "$(grep -c "$key" "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | grep -v '^0$')"
+    kill "$trayapp" 2>/dev/null
     ;;
 peek)
     # Decision 39: the test tray app is set to show in full screen. Behind a
