@@ -28,8 +28,12 @@ public:
     /// the user's config folder ($XDG_CONFIG_HOME).
     static QString defaultPath();
     /// The settings in `path` as { showAll: bool, shown: [Ids], hidden:
-    /// [Ids] }, or empty when there is no such file or it holds no system
-    /// tray. With several system trays (one per panel), an app shown in any
+    /// [Ids], sources: ["applet 370", "containment 8", …] }, or empty when
+    /// there is no such file or it holds no system tray. A system tray keeps
+    /// its lists in its applet in a panel (org.kde.plasma.systemtray, Plasma
+    /// 6.6) or in a containment of its own (org.kde.plasma.private.systemtray,
+    /// which an applet may name in SystrayContainmentId); both are read, by
+    /// number. With several system trays (one per panel), an app shown in any
     /// is shown, hidden in any is hidden, and showAll in any shows all.
     static QVariantMap read(const QString &path);
 

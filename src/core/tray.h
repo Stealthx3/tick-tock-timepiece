@@ -32,9 +32,9 @@ enum class TrayVisibility {
     WhenNeedsAttention, ///< The shell settings list's default.
     Never,
     /// Plasma's own rule for a tray item it has no setting for: shown while
-    /// its status is Active or NeedsAttention, not while Passive. Taken from
-    /// Plasma's system tray only (trayVisibilityFromPlasma); not offered in
-    /// Configure….
+    /// its status is Active or NeedsAttention, not while Passive. The
+    /// default of a system item (not an app) under Plasma's system tray
+    /// (trayDefaultFor); not offered in Configure….
     WhenActive,
 };
 inline constexpr TrayVisibility defaultTrayVisibility = TrayVisibility::WhenNeedsAttention;
@@ -64,6 +64,35 @@ struct PlasmaTraySettings {
 /// hidden, as in Plasma. Without Plasma's settings the caller keeps
 /// defaultTrayVisibility.
 TrayVisibility trayVisibilityFromPlasma(const PlasmaTraySettings &plasma, std::string_view id);
+
+/// Whether a tray item is an app, by its StatusNotifierItem Category: an
+/// ApplicationStatus or Communications item, or one with no Category (the
+/// specification's default). SystemServices and Hardware items are not.
+bool trayItemIsApp(std::string_view category);
+
+/// Where the visibility of a tray item with no Tick-Tock setting comes from.
+enum class TrayDefaultSource {
+    PlasmaShown, ///< Plasma's tray shows it (shownItems, or showAllItems).
+    PlasmaHidden, ///< Plasma's tray hides it (hiddenItems).
+    AppShown, ///< An app Plasma's tray names in neither list, or no Plasma tray.
+    PlasmaRule, ///< A system item Plasma's tray names in neither list.
+    ShellDefault, ///< A system item, no Plasma tray: the shell settings list's default.
+};
+std::string_view nameOf(TrayDefaultSource source);
+
+struct TrayDefault {
+    TrayVisibility visibility;
+    TrayDefaultSource source;
+};
+
+/// The visibility a tray item with no Tick-Tock setting takes (the
+/// maintainer, 2026-12-12 and 2026-12-13). Plasma's system tray first, by
+/// the item's Id: shown (or show all) is Always, hidden is When it needs
+/// attention. Otherwise an app (trayItemIsApp) shows Always, "all non-system
+/// tray apps"; a system item keeps Plasma's own rule (WhenActive) under
+/// Plasma's tray, else defaultTrayVisibility. `plasma` is null without
+/// Plasma's tray.
+TrayDefault trayDefaultFor(const PlasmaTraySettings *plasma, std::string_view id, std::string_view category);
 
 // ---- When and where (maintainer decision 40, 2026-11-30) -------------------
 //

@@ -82,6 +82,48 @@ TrayVisibility trayVisibilityFromPlasma(const PlasmaTraySettings &plasma, std::s
     return TrayVisibility::WhenActive;
 }
 
+bool trayItemIsApp(std::string_view category)
+{
+    return category.empty() || category == "ApplicationStatus" || category == "Communications";
+}
+
+std::string_view nameOf(TrayDefaultSource source)
+{
+    switch (source) {
+    case TrayDefaultSource::PlasmaShown:
+        return "plasma-shown";
+    case TrayDefaultSource::PlasmaHidden:
+        return "plasma-hidden";
+    case TrayDefaultSource::AppShown:
+        return "app-shown";
+    case TrayDefaultSource::PlasmaRule:
+        return "plasma-rule";
+    case TrayDefaultSource::ShellDefault:
+        return "default";
+    }
+    return "default";
+}
+
+TrayDefault trayDefaultFor(const PlasmaTraySettings *plasma, std::string_view id, std::string_view category)
+{
+    if (plasma) {
+        const TrayVisibility fromPlasma = trayVisibilityFromPlasma(*plasma, id);
+        if (fromPlasma == TrayVisibility::Always) {
+            return {TrayVisibility::Always, TrayDefaultSource::PlasmaShown};
+        }
+        if (fromPlasma == TrayVisibility::WhenNeedsAttention) {
+            return {TrayVisibility::WhenNeedsAttention, TrayDefaultSource::PlasmaHidden};
+        }
+    }
+    if (trayItemIsApp(category)) {
+        return {TrayVisibility::Always, TrayDefaultSource::AppShown};
+    }
+    if (plasma) {
+        return {TrayVisibility::WhenActive, TrayDefaultSource::PlasmaRule};
+    }
+    return {defaultTrayVisibility, TrayDefaultSource::ShellDefault};
+}
+
 namespace
 {
 constexpr std::string_view dayNames[7] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};

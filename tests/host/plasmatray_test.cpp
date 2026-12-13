@@ -15,9 +15,17 @@ using namespace Qt::StringLiterals;
 
 namespace
 {
+/// Plasma 6.5 and before: the system tray's own containment.
 QString fixture()
 {
     return QFINDTESTDATA("../data/plasma-appletsrc");
+}
+
+/// Plasma 6.6 (the maintainer's workstation, 2026-12-13): the lists in the
+/// system tray applet in the panel, no system tray containment.
+QString appletFixture()
+{
+    return QFINDTESTDATA("../data/plasma-appletsrc-applet");
 }
 
 /// Writes `text` to `path` the way KConfig does: a new file renamed over it.
@@ -45,6 +53,53 @@ private Q_SLOTS:
                  (QStringList{u"discord_status_icon_1"_s, u"KeePassXC"_s, u"KTailctl"_s, u"Nextcloud"_s}));
         QCOMPARE(p.value(u"hidden"_s).toStringList(),
                  (QStringList{u"AppRun.wrapped"_s, u"Claude_status_icon_1"_s, u"CoolerControl"_s, u"spotify-client"_s}));
+        // The panel's applet names the containment (SystrayContainmentId)
+        // and has no lists of its own.
+        QCOMPARE(p.value(u"sources"_s).toStringList().join(u", "_s), u"containment 8"_s);
+    }
+
+    void readsTheSystemTrayApplet()
+    {
+        const QVariantMap p = PlasmaTray::read(appletFixture());
+        QCOMPARE(p.value(u"showAll"_s).toBool(), false);
+        QCOMPARE(p.value(u"shown"_s).toStringList(),
+                 (QStringList{u"discord_status_icon_1"_s, u"KeePassXC"_s, u"KTailctl"_s, u"Nextcloud"_s}));
+        QCOMPARE(p.value(u"hidden"_s).toStringList(),
+                 (QStringList{u"AppRun.wrapped"_s, u"Claude_status_icon_1"_s, u"CoolerControl"_s, u"spotify-client"_s}));
+        QCOMPARE(p.value(u"sources"_s).toStringList().join(u", "_s), u"applet 370"_s);
+    }
+
+    void appletLayouts()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(u"appletsrc"_s);
+        // An applet never configured: a tray, with Plasma's rule for all.
+        replace(path, "[Containments][5]\nplugin=org.kde.panel\n\n[Containments][5][Applets][6]\nplugin=org.kde.plasma.systemtray\n");
+        QVariantMap p = PlasmaTray::read(path);
+        QCOMPARE(p.value(u"sources"_s).toStringList().join(u", "_s), u"applet 6"_s);
+        QCOMPARE(p.value(u"shown"_s).toStringList(), QStringList{});
+        // An applet naming a containment that keeps the lists, whatever
+        // that containment's plugin: followed.
+        replace(path,
+                "[Containments][5]\nplugin=org.kde.panel\n\n[Containments][5][Applets][6]\nplugin=org.kde.plasma.systemtray\n\n"
+                "[Containments][5][Applets][6][Configuration]\nSystrayContainmentId=12\n\n"
+                "[Containments][12]\nformfactor=2\n\n[Containments][12][General]\nshownItems=B\nhiddenItems=C\n");
+        p = PlasmaTray::read(path);
+        QCOMPARE(p.value(u"sources"_s).toStringList().join(u", "_s), u"containment 12"_s);
+        QCOMPARE(p.value(u"shown"_s).toStringList(), QStringList{u"B"_s});
+        QCOMPARE(p.value(u"hidden"_s).toStringList(), QStringList{u"C"_s});
+        // Both layouts in one file (two panels), combined by number.
+        replace(path,
+                "[Containments][3]\nplugin=org.kde.plasma.private.systemtray\n\n[Containments][3][General]\nshownItems=A\n\n"
+                "[Containments][365]\nplugin=org.kde.panel\n\n[Containments][365][Applets][370]\nplugin=org.kde.plasma.systemtray\n\n"
+                "[Containments][365][Applets][370][General]\nshownItems=D,A\nshowAllItems=true\n");
+        p = PlasmaTray::read(path);
+        QCOMPARE(p.value(u"sources"_s).toStringList().join(u", "_s), u"containment 3, applet 370"_s);
+        QCOMPARE(p.value(u"shown"_s).toStringList(), (QStringList{u"A"_s, u"D"_s}));
+        QVERIFY(p.value(u"showAll"_s).toBool());
+        // Another applet only: no tray.
+        replace(path, "[Containments][5]\nplugin=org.kde.panel\n\n[Containments][5][Applets][6]\nplugin=org.kde.plasma.kickoff\n");
+        QCOMPARE(PlasmaTray::read(path), QVariantMap{});
     }
 
     void noneWithoutPlasma()
