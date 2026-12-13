@@ -624,16 +624,23 @@ Item {
     function trayItemAimed() {
         const levels = pie.levels
         if (levels.length === 0 || pie.aimedIndex < 0) return ""
-        const s = levels[levels.length - 1].slices.find(x => x.index === pie.aimedIndex)
+        const s = aimedSlice()
         if (!s || !String(s.id).startsWith("tray-")) return ""
         const t = trayItems[Number(s.id.slice(5))]
         return t ? t.id : ""
     }
-    function aimedSliceId() {
+    /// The aimed slice of the newest level, or null. aimedIndex is the
+    /// item's index; `slices` are in the drawn order, which a person's
+    /// arrangement or a placement can change, so it is found by its index,
+    /// never by its place in the list.
+    function aimedSlice() {
         const levels = pie.levels
-        if (levels.length === 0 || pie.aimedIndex < 0) return ""
-        const slices = levels[levels.length - 1].slices
-        return pie.aimedIndex < slices.length ? slices[pie.aimedIndex].id : ""
+        if (levels.length === 0 || pie.aimedIndex < 0) return null
+        return levels[levels.length - 1].slices.find(x => x.index === pie.aimedIndex) ?? null
+    }
+    function aimedSliceId() {
+        const s = aimedSlice()
+        return s ? s.id : ""
     }
 
     /// The person's arrangement of the static pies, from System Settings
@@ -2263,10 +2270,13 @@ Item {
             Accessible.onPressAction: root.pressClock() // as a click (TP-15)
             z: 0.5 // bulging past the pills (rule 4.6)
             readonly property bool aiming: root.openPie === "home" && pie.aimedIndex >= 0
+            // The aimed slice's drawn centre (rule 4.1: the hand swings to
+            // the slice being chosen), the same slice the engine's hit test
+            // aims under the pointer.
             readonly property real aimAngle: {
-                if (!aiming || pie.levels.length === 0) return 0
-                const lv = pie.levels[pie.levels.length - 1]
-                return lv.slices[pie.aimedIndex].center
+                if (!aiming) return 0
+                const s = root.aimedSlice()
+                return s ? s.center : 0
             }
             x: root.drawnClock[0] - width / 2; y: root.drawnClock[1] - height / 2
             width: root.drawnClock[2]; height: root.drawnClock[3]

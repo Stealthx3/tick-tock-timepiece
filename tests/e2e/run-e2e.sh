@@ -26,6 +26,10 @@
 #   trayband   a left click on a band of tray apps only starts no carry (the
 #              input region stays The Timepiece's); Esc ends a carry
 #   statuskey  Meta+Alt+T (the KWin script) opens the status pie (TP-15)
+#   aim        at six placements, the pointer on each drawn slice of the home,
+#              Timepiece and status fans aims that slice, and the clock's hand
+#              points at it, with the drawn order not the items' (aim-scaled:
+#              the same at scale 1.25)
 #   a11y       the clock, core buttons and band icons on the accessibility bus, an
 #              icon Always show adds or removes, the status pie and the
 #              Notifications ring (phase 7.1)
@@ -47,7 +51,9 @@
 #                   <ticktock-fake-input (tick-tock-input)> <timepiece-test-window> <e2e folder>
 #                   [<timepiece-test-trayapp>]
 # TICKTOCK_TEST_SIZE=<w>x<h> sets the screen (1280x800; for looking, the checks
-# expect the default); TICKTOCK_TEST_KEEP=<dir> keeps the logs and snapshots there;
+# expect the default); TICKTOCK_TEST_SCALE=<s> is read by the cases that set
+# the output's scale (kscreen-doctor; the size is then in device pixels);
+# TICKTOCK_TEST_KEEP=<dir> keeps the logs and snapshots there;
 # TICKTOCK_WAYLAND_DEBUG=1 traces the app's Wayland requests into app.log;
 # TICKTOCK_KWIN_LOGGING=<rules> sets KWin's logging rules (kwin.log).
 set -u

@@ -1113,6 +1113,60 @@ bandedges)
         done
     done
     ;;
+aim)
+    # The aim follows the pointer (the maintainer, 2026-12-13): at each
+    # placement, corner fans included, the pointer on each drawn slice's
+    # middle (SlicePoint) aims that slice (a dimmed one aims nothing), and in the home fan the clock's
+    # hand points at that slice's drawn centre (rule 4.1). The home menu
+    # carries its own fan and corner orders, so the drawn order is not the
+    # items' order (the engine's slotOrder()); TICKTOCK_TEST_SCALE runs it at
+    # a fractional output scale.
+    if [ "${TICKTOCK_TEST_SCALE:-1}" != 1 ]; then
+        kscreen-doctor "output.1.scale.$TICKTOCK_TEST_SCALE" >"$h/kscreen.log" 2>&1
+        sleep 1.5
+    fi
+    start_app
+    info "window $(grep -m1 'window QSize' "$h/app.log" | sed 's/.*window //') at scale ${TICKTOCK_TEST_SCALE:-1}"
+    call SetHomeMenu "string:{\"format\":\"org.ticktock.menu\",\"version\":2,\"menu\":{\"id\":\"home\",\"label\":\"Home\",\"layouts\":{\"fan\":[\"item:favorites\",\"item:music\",\"item:settings\",\"item:power\",\"item:table\",\"item:context\",\"item:windows\",\"item:apps\"],\"corner\":[\"item:table\",\"item:apps\",\"item:music\",\"item:windows\",\"item:favorites\",\"item:context\",\"item:power\",\"item:settings\"]},\"items\":[{\"id\":\"apps\",\"label\":\"Apps\"},{\"id\":\"windows\",\"label\":\"Windows\"},{\"id\":\"context\",\"label\":\"Context\"},{\"id\":\"table\",\"label\":\"Table\"},{\"id\":\"power\",\"label\":\"Power actions\"},{\"id\":\"settings\",\"label\":\"Settings\"},{\"id\":\"music\",\"label\":\"Music\"},{\"id\":\"favorites\",\"label\":\"Favorites\"}]}}"
+    reordered=0
+    for place in bottom-center top-center left-bottom right-top bottom-right top-left; do
+        call SetDefaultPlacement "string:$place"
+        waitprop Placement "$place" 30 || true
+        sleep 1
+        for kind in home tray status; do
+            call OpenFan "string:$kind"
+            sleep 0.8
+            slices=$(prop Slices); order=$(prop SliceOrder); dimmed=$(prop DimmedSlices)
+            info "$place $kind: $(prop PieShape) | $slices | order $order | dimmed $dimmed"
+            [ "$kind" = home ] && [ -n "$order" ] && [ "$order" != "0,1,2,3,4,5,6,7" ] && reordered=$((reordered + 1))
+            bad=""
+            IFS='|'; set -- $slices; unset IFS
+            for label in "$@"; do
+                p=$(ask SlicePoint "string:$label")
+                [ -n "$p" ] || { bad="$bad $label:no-point"; continue; }
+                "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 250
+                a=$(prop Aim)
+                # A dimmed slice takes no aim (the engine): nothing is aimed there.
+                case "|$dimmed|" in
+                    *"|$label|"*) [ -z "$a" ] || bad="$bad $label:dimmed-but-aimed=${a%%@*}"; continue ;;
+                esac
+                case "$a" in
+                    "$label@"*) ;;
+                    *) bad="$bad $label:aimed=${a%%@*}"; continue ;;
+                esac
+                if [ "$kind" = home ]; then
+                    centre=${a#*@}; centre=${centre%|*}; hand=${a#*|}
+                    [ "$hand" = "$centre" ] || bad="$bad $label:hand=$hand,slice=$centre"
+                fi
+            done
+            check "$place-$kind-aims-under-pointer" "" "$bad"
+            "$TT_FAKE" key 1 sleep 600
+            [ "$(prop PieOpen)" = "boolean false" ] || { "$TT_FAKE" key 1 sleep 600; }
+        done
+    done
+    # The test means something only if the drawn order differed somewhere.
+    check home-drawn-order-differs yes "$([ "$reordered" -gt 0 ] && echo yes || echo no)"
+    ;;
 textaa)
     # TP-13: the recall badge's count, drawn on the translucent surface, has
     # gray anti-aliasing: no subpixel colour fringes. Measured in a Snapshot
