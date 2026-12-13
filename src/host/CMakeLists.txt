@@ -23,6 +23,7 @@ install(FILES ticktock_timepiece_host.h DESTINATION "${KDE_INSTALL_INCLUDEDIR}/T
 add_executable(tick-tock-timepiece
     main.cpp
     mediawatcher.cpp mediawatcher.h
+    playermatch.cpp playermatch.h
     windowwatcher.cpp windowwatcher.h
     trayhost.cpp trayhost.h
     dbusmenu.cpp dbusmenu.h

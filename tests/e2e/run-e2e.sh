@@ -16,6 +16,10 @@
 #              folds back; unmaximized it returns
 #   sliver     a maximized window playing media (MPRIS): the sliver; a push into
 #              the edge brings it back, and it leaves when the pointer goes
+#   flatpakplayer  a player in another process than its window (a Flatpak
+#              app's): the maximized window slivers by the player's DesktopEntry
+#              against its desktop id, else by the bus name's stem against its
+#              program; a player for no window changes nothing; each reason logged
 #   behind     a fullscreen window, then a borderless fullscreen one: the
 #              surface is unmapped; windowed again, it returns
 #   tray       a tray app asking for attention shows in a band; a click

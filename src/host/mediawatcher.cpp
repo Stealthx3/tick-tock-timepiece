@@ -39,21 +39,42 @@ MediaWatcher::MediaWatcher(QObject *parent)
     }
 }
 
-bool MediaWatcher::isPlaying(uint pid, const QString &appId) const
+QString MediaWatcher::playingIn(const WindowIdentity &window, QString *rule) const
 {
-    for (const Player &p : m_players) {
-        if (p.playing && ((pid != 0 && p.pid == pid) || (!appId.isEmpty() && p.desktopEntry == appId))) {
-            return true;
+    for (auto it = m_players.cbegin(); it != m_players.cend(); ++it) {
+        if (!it->playing) {
+            continue;
+        }
+        const QString r = playerMatch({it.key(), it->pid, it->desktopEntry, it->flatpak}, window);
+        if (!r.isEmpty()) {
+            if (rule) {
+                *rule = r;
+            }
+            return it.key();
         }
     }
-    return false;
+    return {};
+}
+
+QStringList MediaWatcher::playing() const
+{
+    QStringList out;
+    for (auto it = m_players.cbegin(); it != m_players.cend(); ++it) {
+        if (it->playing) {
+            out << it.key();
+        }
+    }
+    return out;
 }
 
 QStringList MediaWatcher::describe() const
 {
     QStringList out;
     for (auto it = m_players.cbegin(); it != m_players.cend(); ++it) {
-        out << u"%1 pid=%2 %3 entry=%4"_s.arg(it.key()).arg(it->pid).arg(it->playing ? u"playing"_s : u"not-playing"_s, it->desktopEntry);
+        out << u"%1 pid=%2 %3 entry=%4%5"_s.arg(it.key())
+                   .arg(it->pid)
+                   .arg(it->playing ? u"playing"_s : u"not-playing"_s, it->desktopEntry,
+                        it->flatpak.app.isEmpty() ? QString() : u" flatpak=%1/%2"_s.arg(it->flatpak.app, it->flatpak.instance));
     }
     return out;
 }
@@ -85,6 +106,7 @@ void MediaWatcher::addPlayer(const QString &name, const QString &owner)
     Player p;
     p.owner = owner;
     p.pid = bus.interface() ? bus.interface()->servicePid(name).value() : 0;
+    p.flatpak = flatpakOf(p.pid); // a Flatpak app's name is its D-Bus proxy's, in the same instance
     // PropertiesChanged arrives from the owner's unique name; one hook per
     // owner, however many player names it holds.
     const bool hooked = ownerInUse(owner);

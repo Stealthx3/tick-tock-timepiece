@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include <QHash>
 #include <QObject>
 #include <QPoint>
 #include <QTimer>
@@ -19,6 +20,8 @@
 #include <taskmanager/taskfilterproxymodel.h>
 #include <taskmanager/virtualdesktopinfo.h>
 #include <taskmanager/windowtasksmodel.h>
+
+#include "playermatch.h"
 
 class MediaWatcher;
 
@@ -41,7 +44,11 @@ Q_SIGNALS:
     void changed();
 
 private:
+    /// Logs why a window does or does not play media, once per change.
+    void noteMedia(const QString &title, const WindowIdentity &window, const QString &player, const QString &rule) const;
+
     MediaWatcher *m_media;
+    mutable QHash<QString, QString> m_mediaNotes;
     // A filter over the window tasks, not TasksModel: TasksModel always
     // leaves out skip-taskbar windows, and dialogs are among them (rule 4.17).
     TaskManager::WindowTasksModel m_windows;
