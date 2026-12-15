@@ -2518,43 +2518,46 @@ private Q_SLOTS:
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
-        QQmlComponent c(&m_engine);
-        c.setData(R"(
-            import QtQml
-            QtObject {
-                // tick-tock-controls' interface (docs/bindings.md there), as
-                // controls#81 has it; `exact` false drops requestExact.
-                component Level: QtObject {
-                    property string bindingId
-                    property real value: 0.5
+        // tick-tock-controls' interface (docs/bindings.md there), as
+        // controls#81 has it; without `exact`, as before it (no
+        // requestExact). Plain objects, no inline component: Qt 6.8 (Debian
+        // 13) looks an inline type up in the document's file, and setData
+        // has none.
+        const auto level = [this](const QString &id, double value, bool exact) {
+            QQmlComponent c(&m_engine);
+            c.setData(QStringLiteral(R"(
+                import QtQml
+                QtObject {
+                    property string bindingId: "%1"
+                    property real value: %2
                     property real minimum: 0
                     property real maximum: 1
                     property real step: 0.02
                     property bool available: true
                     property bool hasToggle: true
                     property bool toggled: false
-                    property int requests: 0
-                    function request(v) { requests++; value = Math.round(Math.min(maximum, Math.max(minimum, v)) / step) * step }
+                    function request(v) { value = Math.round(Math.min(maximum, Math.max(minimum, v)) / step) * step }
                     function requestSwitch(on) { toggled = on }
+                    %3
                 }
-                component ExactLevel: Level {
-                    function requestExact(v) { requests++; value = Math.min(maximum, Math.max(minimum, v)) }
-                }
-                property Level output: ExactLevel { bindingId: "output-volume" }
-                property Level input: ExactLevel { bindingId: "input-volume"; value: 0.4 }
+            )").arg(id).arg(value).arg(exact ? QStringLiteral("function requestExact(v) { value = Math.min(maximum, Math.max(minimum, v)) }") : QString()).toUtf8(), QUrl());
+            std::unique_ptr<QObject> o(c.create());
+            if (!o) {
+                qWarning() << c.errorString();
             }
-        )", QUrl(QStringLiteral("file:///levels_test.qml")));
-        std::unique_ptr<QObject> levels(c.create());
-        QVERIFY2(levels, qPrintable(c.errorString()));
-        QObject *output = levels->property("output").value<QObject *>();
-        QObject *input = levels->property("input").value<QObject *>();
+            return o;
+        };
+        const std::unique_ptr<QObject> output = level(QStringLiteral("output-volume"), 0.5, true);
+        const std::unique_ptr<QObject> input = level(QStringLiteral("input-volume"), 0.4, true);
+        const std::unique_ptr<QObject> older = level(QStringLiteral("output-volume"), 0.5, false);
+        QVERIFY(output && input && older);
         const QVariant bindingsBefore = m_view->property("bindings");
         const QVariant alwaysBefore = m_view->property("alwaysShown");
         auto restore = qScopeGuard([&] {
             m_view->setProperty("bindings", bindingsBefore);
             m_view->setProperty("alwaysShown", alwaysBefore);
         });
-        m_view->setProperty("bindings", QVariant::fromValue(QList<QObject *>{output, input}));
+        m_view->setProperty("bindings", QVariant::fromValue(QList<QObject *>{output.get(), input.get()}));
         m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume"), QStringLiteral("microphone")});
         const auto at = [&](const QString &glyph) {
             QVariant r;
@@ -2581,13 +2584,6 @@ private Q_SLOTS:
         QTRY_VERIFY(input->property("toggled").toBool());
         QVERIFY(!output->property("toggled").toBool());
         // Without requestExact (an older tick-tock-controls): whole grid steps.
-        QQmlComponent oc(&m_engine);
-        oc.setData("import QtQml\nQtObject { property string bindingId: \"output-volume\"; property real value: 0.5; property real minimum: 0;"
-                   " property real maximum: 1; property real step: 0.02; property bool available: true; property bool hasToggle: true;"
-                   " property bool toggled: false; function request(v) { value = Math.round(Math.min(maximum, Math.max(minimum, v)) / step) * step }"
-                   " function requestSwitch(on) { toggled = on } }", QUrl());
-        std::unique_ptr<QObject> older(oc.create());
-        QVERIFY(older);
         m_view->setProperty("bindings", QVariant::fromValue(QList<QObject *>{older.get()}));
         wheel(at(QStringLiteral("volume")), 120);
         QCOMPARE(older->property("value").toDouble(), 0.56);
