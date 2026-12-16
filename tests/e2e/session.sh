@@ -1487,15 +1487,19 @@ announce)
     info "dragged: $clock to $(prop ClockRect), $(prop Presence) $was $(prop Placement)"
     check bead-dragged-along "$((x - 120))" "$(cx "$(prop ClockRect)")"
     one bead-drag "'ClockRect': <'$(prop ClockRect)'>" "'MoveMs': <320>" "'MoveEasing': <'InOutCubic'>" -- "'Presence'" "'Placement'"
-    # Flicked along it (rule 4.23): it coasts, OutQuad, for its own time.
+    # Flicked along it (rule 4.23): it coasts, OutQuad, for its own time. The
+    # drag and the release are real; the release's velocity is set, since a
+    # busy machine spaces the moves out until they are no flick. 1400 px/s
+    # against 2500 px/s²: 560 ms, 392 px past the drop.
     clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
     steps=""; i=1
     while [ "$i" -le 12 ]; do steps="$steps move $((x - 14 * i)) $y sleep 10"; i=$((i + 1)); done
     mark
+    call SetReleaseVelocity double:-1400 double:0
     "$TT_FAKE" move "$x" "$y" sleep 150 down left sleep 100 $steps up left sleep 1500
     info "flicked: $clock to $(prop ClockRect), $(prop MoveMs) $(prop MoveEasing)"
-    check bead-coasts-past-the-drop yes "$([ "$(cx "$(prop ClockRect)")" -lt $((x - 190)) ] && echo yes || echo no)"
-    one bead-flick "'ClockRect': <'$(prop ClockRect)'>" "'MoveEasing': <'OutQuad'>" "'MoveMs': <$(prop MoveMs | sed 's/.* //')>" -- "'MoveMs': <0>"
+    check bead-coasts-past-the-drop "$((x - 168 - 392))" "$(cx "$(prop ClockRect)")"
+    one bead-flick "'ClockRect': <'$(prop ClockRect)'>" "'MoveEasing': <'OutQuad'>" "'MoveMs': <560>" -- "'MoveMs': <0>"
     # Every signal says how the move goes.
     check each-with-its-move "" "$(signals | grep -v "'MoveMs'.*'MoveEasing'\|'MoveEasing'.*'MoveMs'")"
     kill "$monitor" 2>/dev/null

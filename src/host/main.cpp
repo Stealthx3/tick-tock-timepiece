@@ -1226,6 +1226,12 @@ public Q_SLOTS:
         // put the hands back at the next minute (a flaky handaa).
         m_root->setProperty("nowOverride", QDateTime::fromString(iso, Qt::ISODate));
     }
+    /// The bead's next release has this velocity (px/s), once (tests): a
+    /// flick that does not depend on how fast the machine handles the moves.
+    void SetReleaseVelocity(double x, double y)
+    {
+        m_root->setProperty("releaseVelocityOverride", QPointF(x, y));
+    }
     /// Replaces the placeholder home menu (a menu document; tests). The
     /// home pie from tick-tock-home, when it runs, still comes first.
     void SetHomeMenu(const QString &json)
