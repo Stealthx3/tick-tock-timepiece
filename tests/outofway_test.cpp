@@ -236,33 +236,31 @@ private Q_SLOTS:
         QCOMPARE(o.state().placement, Placement::BottomCenter);
     }
 
-    // Each placement's own length (2026-12-16): the wide clock is longer on
-    // the top and bottom edges, and centered the icons take two bands. Every
-    // answer uses the length of the placement it is about, not of the one it
-    // is at now.
+    // Each placement's own length (2026-12-16): centered, the icons take two
+    // bands. Every answer uses the length of the placement it is about, not
+    // of the one it is at now.
     void eachPlacementItsOwnLength()
     {
         OutOfWay o = make();
-        const Parts parts{44, 104, 44, 80, 60, 130};
+        const Parts parts{44, 104, 80, 60, 130};
         o.setParts(parts);
         QCOMPARE(o.state().footprint, (Rect{960 - 80 - 52, 1030, 244, 44}));
         QCOMPARE(o.state().clock, (Point{960, 1052}));
+        // From the middle (244 long) the corner is judged at its own 234: a
+        // window reaching 8 px into that leaves it free, 18 px into 244.
+        o.setWindows({window("a", {1600, 900, 88, 180})});
+        QVERIFY(o.isFree(Placement::BottomRight));
+        o.setWindows({});
         o.setDefaultPlacement(Placement::BottomLeft);
         QCOMPARE(o.state().footprint, (Rect{6, 1030, 234, 44}));
         QCOMPARE(o.state().clock, (Point{58, 1052}));
         o.setDefaultPlacement(Placement::RightTop);
-        QCOMPARE(o.state().footprint, (Rect{1870, 6, 44, 174}));
-        QCOMPARE(o.state().clock, (Point{1892, 28}));
-        // From the side edge, the bottom right is judged at its own 234: a
-        // window 200 from the right edge covers it, though not at 174 + 6.
-        o.setWindows({window("a", {1720, 900, 60, 180})});
-        QCOMPARE(o.state().placement, Placement::RightTop);
-        QVERIFY(!o.isFree(Placement::BottomRight));
+        QCOMPARE(o.state().footprint, (Rect{1870, 6, 44, 234}));
+        QCOMPARE(o.state().clock, (Point{1892, 58}));
         // The parts change while a pie holds it: the same place, its new room.
-        o.setWindows({});
         o.setDefaultPlacement(Placement::BottomRight);
         o.setHeld(true);
-        o.setParts({44, 44, 44, 80, 60, 130});
+        o.setParts({44, 44, 80, 60, 130});
         QCOMPARE(o.state().placement, Placement::BottomRight);
         QCOMPARE(o.state().footprint, (Rect{1914 - 174, 1030, 174, 44}));
         o.setHeld(false);
@@ -271,8 +269,32 @@ private Q_SLOTS:
         o.setWindows({maximized("editor")});
         o.moveBead({1919, 500});
         o.openBead(0);
-        QCOMPARE(o.state().footprint.height, 184.0);
+        QCOMPARE(o.state().footprint.height, 244.0);
         QCOMPARE(o.state().clock, (Point{1892, 500}));
+    }
+
+    // The wide digital face's bead keeps its shape (the maintainer,
+    // 2026-12-16): a capsule lying along its edge, at 75 %, whole on screen
+    // and inside the edge's margin wherever it is let go.
+    void wideBeadLiesAlongItsEdge()
+    {
+        OutOfWay o = make();
+        o.setExtent({360, 44}, 104);
+        o.setWindows({maximized("editor")});
+        QCOMPARE(o.state().presence, Presence::Bead);
+        QCOMPARE(o.state().footprint.width, 78.0);
+        QCOMPARE(o.state().footprint.height, 33.0);
+        for (const Point to : {Point{0, 0}, Point{960, 0}, Point{1919, 300}, Point{1919, 1079}, Point{5, 700}, Point{0, 1079}, Point{400, 1079}}) {
+            o.moveBead(to);
+            QCOMPARE(o.state().presence, Presence::Bead);
+            const Rect f = o.state().footprint;
+            const bool side = isVertical(o.state().placement);
+            QCOMPARE(f.width, side ? 33.0 : 78.0);
+            QCOMPARE(f.height, side ? 78.0 : 33.0);
+            QVERIFY(f.x >= defaultMargin && f.y >= defaultMargin);
+            QVERIFY(f.right() <= 1920 - defaultMargin && f.bottom() <= 1080 - defaultMargin);
+            QCOMPARE(f.center(), o.state().clock);
+        }
     }
 
     // Rule 4.18: a click opens the default layout where the bead sits; left

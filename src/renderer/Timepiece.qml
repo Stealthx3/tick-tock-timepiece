@@ -1104,11 +1104,9 @@ Item {
     }
     readonly property real clockSize: 44 * drawScale
     /// The wide digital face spells out the time, day and date in a capsule
-    /// (plate p. 85), so its clock is longer along the edge.
-    readonly property real clockLength: vertical ? sideClockLength : flatClockLength
-    /// On the top and bottom edges, and on a side edge, wherever it is now.
-    readonly property real flatClockLength: face === "wide-digital" ? 104 * drawScale : clockSize
-    readonly property real sideClockLength: clockSize
+    /// (plate p. 85), so its clock is longer along the edge, on every edge
+    /// (the maintainer, 2026-12-16).
+    readonly property real clockLength: face === "wide-digital" ? 104 * drawScale : clockSize
     /// The outer bands' thickness (plates: about 0.6 of the clock).
     readonly property real pillThickness: 26.4 * drawScale
     /// The core pill's thickness (plates: 0.70 of the clock), raised above the bands.
@@ -1231,7 +1229,7 @@ Item {
     // What the core works out every placement's length from, in one write.
     // Only what was measured: nothing here may read what the controller
     // answers (vertical, centeredLayout, orderDirection, the presence), nor
-    // clockLength or segments, which do. It used to, and went round in a
+    // segments, which do. It used to, and went round in a
     // circle: the segments could keep the length of the edge it had just
     // left, with the clock over the buttons (the maintainer, 2026-12-16).
     Binding {
@@ -1239,7 +1237,7 @@ Item {
         property: "parts"
         value: {
             const n = root.icons.length
-            return { thickness: root.clockSize, clock: root.flatClockLength, sideClock: root.sideClockLength,
+            return { thickness: root.clockSize, clock: root.clockLength,
                      before: root.bandLength(Math.ceil(n / 2)) + root.buttonSize,
                      after: root.buttonSize + root.bandLength(Math.floor(n / 2)),
                      aligned: 2 * root.buttonSize + root.bandLength(n) }
@@ -1280,11 +1278,20 @@ Item {
 
     readonly property rect clockRect: {
         const r = segmentRect("clock", clockSize)
-        // The bead is the clock folded to its round size (rule 4.18), at
-        // 75 % (rule 4.22).
-        const d = presence === "bead" ? 0.75 * clockSize : clockSize
-        return folded ? Qt.rect(controller.clock.x - d / 2, controller.clock.y - d / 2, d, d)
-                      : Qt.rect(r.x, r.y, vertical ? clockSize : clockLength, clockSize)
+        // The bead is the clock in its own shape (round, or the wide face's
+        // capsule along the edge: the maintainer, 2026-12-16), at 75 % (rule
+        // 4.22).
+        const k = presence === "bead" ? 0.75 : 1
+        const w = k * (vertical ? clockSize : clockLength), h = k * (vertical ? clockLength : clockSize)
+        return folded ? Qt.rect(controller.clock.x - w / 2, controller.clock.y - h / 2, w, h)
+                      : Qt.rect(r.x, r.y, w, h)
+    }
+    /// Is this point on the clock itself: its disc, or the wide face's capsule?
+    function onClockPlate(x, y) {
+        const c = clockRect, rad = Math.min(c.width, c.height) / 2
+        const nx = Math.max(c.x + rad, Math.min(c.x + c.width - rad, x))
+        const ny = Math.max(c.y + rad, Math.min(c.y + c.height - rad, y))
+        return Math.hypot(x - nx, y - ny) <= rad
     }
     /// All of The Timepiece on screen, for the pie engine (Anchor::hostRect):
     /// the footprint, and the clock where it bulges past the pills.
@@ -1371,6 +1378,18 @@ Item {
     property real turnAngle: 0
     property real turnShiftX: 0
     property real turnShiftY: 0
+    /// The wide face's capsule, still lying along its old edge, reaches past
+    /// the clock's new spot in the corner: kept as far from the screen's
+    /// edges as it comes to rest, less and less as it turns.
+    readonly property point turnKeep: {
+        if (!turning || clockLength <= clockSize) return Qt.point(0, 0)
+        const r = clockRect, t = clockSize / 2, s = (clockLength - clockSize) / 2
+        const m = Math.min(r.x, r.y, width - r.x - r.width, height - r.y - r.height)
+        const a = turnAngle * Math.PI / 180, on = s * Math.abs(Math.cos(a)) + t, off = s * Math.abs(Math.sin(a)) + t
+        const hx = m + (vertical ? off : on), hy = m + (vertical ? on : off)
+        const x = controller.clock.x + turnShiftX, y = controller.clock.y + turnShiftY
+        return Qt.point(Math.max(hx, Math.min(width - hx, x)) - x, Math.max(hy, Math.min(height - hy, y)) - y)
+    }
     property bool wasVertical: controller.vertical
     property point clockWas
     property string presenceWas: ""
@@ -1803,9 +1822,12 @@ Item {
     function releaseToPie(p) {
         const stroke = Math.hypot(p.x - pressAt.x, p.y - pressAt.y) > Qt.styleHints.startDragDistance
         if (stroke) controls.pointerReleased(p.x, p.y)
-        // The engine's own way to end a press without choosing
-        // (tick-tock-pie-engine#77); before it, a release with no position.
-        else if (typeof pie.pointerCancelled === "function") pie.pointerCancelled()
+        else releaseAsClick()
+    }
+    /// The press ends with nothing chosen and its fan open: the engine's own
+    /// way (tick-tock-pie-engine#77); before it, a release with no position.
+    function releaseAsClick() {
+        if (typeof pie.pointerCancelled === "function") pie.pointerCancelled()
         else controls.pointerReleased(NaN, NaN)
     }
     function startMove(fromPress) {
@@ -2041,7 +2063,7 @@ Item {
         z: 1
         transform: [
             Rotation { origin.x: root.controller.clock.x; origin.y: root.controller.clock.y; angle: root.turnAngle },
-            Translate { x: root.turnShiftX + root.dragShiftX; y: root.turnShiftY + root.dragShiftY }
+            Translate { x: root.turnShiftX + root.turnKeep.x + root.dragShiftX; y: root.turnShiftY + root.turnKeep.y + root.dragShiftY }
         ]
         // Going behind a fullscreen app is a fade of the whole Timepiece
         // (maintainer, 2026-12-04); the host unmaps when it ends (gone).
@@ -2549,7 +2571,8 @@ Item {
         }
 
         // The clock: the pie button (rules 4.1, 4.6), in the chosen face
-        // (rule 4.3). Folded into the bead it is the round clock alone.
+        // (rule 4.3). Folded into the bead it is that face alone, reduced to
+        // what is readable there.
         Item {
             id: clock
             objectName: "clock"
@@ -2571,7 +2594,7 @@ Item {
             readonly property bool clockPieOpen: pie.open && (root.openPie === "home" || root.openPie === "tray")
             readonly property point clockCentre: Qt.point(root.clockRect.x + root.clockRect.width / 2, root.clockRect.y + root.clockRect.height / 2)
             readonly property bool aimsAtPointer: clockPieOpen && root.handFollowsPointer
-                && Math.hypot(pie.pointer.x - clockCentre.x, pie.pointer.y - clockCentre.y) > root.clockRect.width / 2
+                && !root.onClockPlate(pie.pointer.x, pie.pointer.y)
             readonly property bool aiming: aimsAtPointer || (clockPieOpen && !root.handFollowsPointer && pie.aimedIndex >= 0)
             readonly property real aimAngle: {
                 if (aimsAtPointer) {
@@ -2596,11 +2619,12 @@ Item {
             // theme's `shadow` (ThemePalette.shadow); blur and offset, as
             // fractions of the clock's size, from the theme's
             // shape.clockShadow (tick-tock-themes), else 0.22 and 0.06.
+            readonly property real thickness: Math.min(width, height)
             readonly property var shadowToken: ActiveTheme.theme.shape.clockShadow ?? null
             Rectangle {
                 id: clockShadowSource
                 anchors.fill: parent
-                radius: height / 2
+                radius: clock.thickness / 2
                 antialiasing: true
                 color: themePalette.shadow
                 visible: false
@@ -2611,19 +2635,22 @@ Item {
                 objectName: "clockShadow"
                 source: clockShadowSource
                 anchors.fill: clockShadowSource
-                anchors.topMargin: clock.height * (clock.shadowToken ? clock.shadowToken.offsetY : 0.06)
+                anchors.topMargin: clock.thickness * (clock.shadowToken ? clock.shadowToken.offsetY : 0.06)
                 anchors.bottomMargin: -anchors.topMargin
                 blurEnabled: true
                 blur: 1.0
-                blurMax: Math.max(8, Math.round(clock.height * (clock.shadowToken ? clock.shadowToken.blur : 0.22)))
+                blurMax: Math.max(8, Math.round(clock.thickness * (clock.shadowToken ? clock.shadowToken.blur : 0.22)))
                 autoPaddingEnabled: true
                 z: -1
             }
 
             ClockFace {
+                objectName: "clockFace"
                 anchors.fill: parent
                 rotation: -root.turnAngle // upright while the pills turn
-                face: root.folded ? "minimal" : root.face
+                plateAngle: root.turnAngle // its capsule turns with them
+                face: root.face
+                compact: root.folded
                 now: root.nowOverride ? root.nowOverride : root.now
                 aiming: clock.aiming
                 aimAngle: clock.aimAngle
@@ -2724,7 +2751,12 @@ Item {
                     const wasBead = root.pressing && root.pressKind === "bead"
                     if (mouse.button === Qt.LeftButton && root.pressReleased(p)) return
                     if (wasBead) { root.controller.openBead(); return } // a click: rule 4.18
-                    if (pie.open && mouse.button === Qt.LeftButton) controls.pointerReleased(p.x, p.y)
+                    if (!pie.open || mouse.button !== Qt.LeftButton) return
+                    // Let go on the clock: a click, so its pie stays open
+                    // with nothing chosen (rule 4.2). The engine's dead zone
+                    // is round; the wide face's ends reach past it.
+                    if (root.clockLength > root.clockSize && root.onClockPlate(p.x, p.y)) root.releaseAsClick()
+                    else controls.pointerReleased(p.x, p.y)
                 }
                 onCanceled: { root.fanOnClick = null; root.pressReleased(root.dragAt) }
             }
@@ -2744,10 +2776,10 @@ Item {
                 antialiasing: true
                 color: root.amber
                 readonly property real at: root.vertical ? root.controller.clock.y - root.fp.y : root.controller.clock.x - root.fp.x
-                x: root.vertical ? 0 : at - root.clockSize / 2
-                y: root.vertical ? at - root.clockSize / 2 : 0
-                width: root.vertical ? parent.width : root.clockSize
-                height: root.vertical ? root.clockSize : parent.height
+                x: root.vertical ? 0 : at - root.clockLength / 2
+                y: root.vertical ? at - root.clockLength / 2 : 0
+                width: root.vertical ? parent.width : root.clockLength
+                height: root.vertical ? root.clockLength : parent.height
             }
             // Amber where a tray app asks for attention too (rule 4.19:
             // "amber marking the clock and anything asking for attention"),
@@ -2840,9 +2872,14 @@ Item {
         objectName: "holdRing"
         visible: holdTimer.running && root.holdProgress > 0
         readonly property real rad: root.clockSize / 2 + 3
-        x: root.clockRect.x + root.clockRect.width / 2 - rad - 2
-        y: root.clockRect.y + root.clockRect.height / 2 - rad - 2
-        width: 2 * rad + 4; height: width
+        /// The straight sides' length: the wide face's capsule, else 0.
+        readonly property real sx: Math.max(0, root.clockRect.width - root.clockRect.height)
+        readonly property real sy: Math.max(0, root.clockRect.height - root.clockRect.width)
+        /// All the way round, in stroke widths (a dash pattern's unit).
+        readonly property real round: (2 * Math.PI * rad + 2 * (sx + sy)) / 3
+        x: root.clockRect.x + root.clockRect.width / 2 - width / 2
+        y: root.clockRect.y + root.clockRect.height / 2 - height / 2
+        width: 2 * rad + 4 + sx; height: 2 * rad + 4 + sy
         z: 1.4
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
@@ -2850,12 +2887,38 @@ Item {
             strokeWidth: 3
             fillColor: "transparent"
             capStyle: ShapePath.RoundCap
+            // A disc's ring; the capsule's is the dashed path below.
             PathAngleArc {
                 centerX: holdRing.width / 2; centerY: holdRing.height / 2
                 radiusX: holdRing.rad; radiusY: holdRing.rad
                 startAngle: -90
-                sweepAngle: 360 * root.holdProgress
+                sweepAngle: holdRing.sx + holdRing.sy > 0 ? 0 : 360 * root.holdProgress
             }
+        }
+        // Round the capsule from the middle of its top, as one dash.
+        ShapePath {
+            id: capsuleRing
+            readonly property real cx: holdRing.width / 2
+            readonly property real cy: holdRing.height / 2
+            readonly property real hx: holdRing.sx / 2
+            readonly property real hy: holdRing.sy / 2
+            readonly property real q: holdRing.rad
+            strokeColor: holdRing.sx + holdRing.sy > 0 ? root.attentionAmber : "transparent"
+            strokeWidth: 3
+            fillColor: "transparent"
+            capStyle: ShapePath.FlatCap
+            strokeStyle: ShapePath.DashLine
+            dashPattern: [Math.max(0.01, holdRing.round * root.holdProgress), 2 * holdRing.round]
+            startX: capsuleRing.cx; startY: capsuleRing.cy - capsuleRing.hy - capsuleRing.q
+            PathLine { x: capsuleRing.cx + capsuleRing.hx; y: capsuleRing.cy - capsuleRing.hy - capsuleRing.q }
+            PathArc { x: capsuleRing.cx + capsuleRing.hx + capsuleRing.q; y: capsuleRing.cy - capsuleRing.hy; radiusX: capsuleRing.q; radiusY: capsuleRing.q }
+            PathLine { x: capsuleRing.cx + capsuleRing.hx + capsuleRing.q; y: capsuleRing.cy + capsuleRing.hy }
+            PathArc { x: capsuleRing.cx + capsuleRing.hx; y: capsuleRing.cy + capsuleRing.hy + capsuleRing.q; radiusX: capsuleRing.q; radiusY: capsuleRing.q }
+            PathLine { x: capsuleRing.cx - capsuleRing.hx; y: capsuleRing.cy + capsuleRing.hy + capsuleRing.q }
+            PathArc { x: capsuleRing.cx - capsuleRing.hx - capsuleRing.q; y: capsuleRing.cy + capsuleRing.hy; radiusX: capsuleRing.q; radiusY: capsuleRing.q }
+            PathLine { x: capsuleRing.cx - capsuleRing.hx - capsuleRing.q; y: capsuleRing.cy - capsuleRing.hy }
+            PathArc { x: capsuleRing.cx - capsuleRing.hx; y: capsuleRing.cy - capsuleRing.hy - capsuleRing.q; radiusX: capsuleRing.q; radiusY: capsuleRing.q }
+            PathLine { x: capsuleRing.cx; y: capsuleRing.cy - capsuleRing.hy - capsuleRing.q }
         }
     }
 
@@ -3050,5 +3113,11 @@ Item {
     }
     // A new face takes its own pace at once: switching to the detailed face
     // must not wait out a minute's interval (TP-26).
-    onFaceChanged: if (ownTimer) { ownTick.interval = 1; ownTick.restart() }
+    // Its length along the edge changes at once too, the bead's as well, as
+    // when an icon comes or goes: no slide.
+    onFaceChanged: {
+        iconsSettling = true
+        iconsSettle.restart()
+        if (ownTimer) { ownTick.interval = 1; ownTick.restart() }
+    }
 }

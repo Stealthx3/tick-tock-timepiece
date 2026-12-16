@@ -119,15 +119,13 @@ struct Extent {
 
 /// What The Timepiece is made of, as lengths along its edge: everything the
 /// renderer measures, and nothing that depends on where The Timepiece is. Its
-/// length differs by placement (the wide digital clock is longer on the top
-/// and bottom edges; centered, the icons take two bands instead of one), so
-/// the core works it out for each placement: handed the length of the
+/// length differs by placement (centered, the icons take two bands instead of
+/// one), so the core works it out for each placement: handed the length of the
 /// current one only, it would judge the others by a wrong size, and the
 /// renderer would have to measure again after every move, in a circle.
 struct Parts {
     double thickness = 44; ///< Across the edge, the clock's bulge included.
-    double clock = 44; ///< The clock on the top and bottom edges.
-    double sideClock = 44; ///< The clock on a side edge.
+    double clock = 44; ///< The clock, along the edge it is on.
     double before = 0; ///< Centered: all that comes before the clock.
     double after = 0; ///< Centered: all that comes after it.
     double aligned = 0; ///< Aligned to a corner: all that follows the clock.
@@ -138,22 +136,18 @@ struct Parts {
     static Parts of(const Extent &e, double clockLength)
     {
         const double before = e.centeredClockOffset() - clockLength / 2;
-        return {e.thickness, clockLength, clockLength, before, e.length - clockLength - before, e.length - clockLength};
+        return {e.thickness, clockLength, before, e.length - clockLength - before, e.length - clockLength};
     }
-    double clockAt(Placement p) const
+    /// Laid out centered: at the centered placements, and an opened bead on
+    /// any edge.
+    Extent centered() const
     {
-        return isVertical(p) ? sideClock : clock;
-    }
-    /// Laid out centered (an opened bead is, on any edge) along p's edge.
-    Extent centeredAt(Placement p) const
-    {
-        const double c = clockAt(p);
-        return {before + c + after, thickness, before + c / 2};
+        return {before + clock + after, thickness, before + clock / 2};
     }
     /// Laid out as it is at p.
     Extent at(Placement p) const
     {
-        return isCentered(p) ? centeredAt(p) : Extent{clockAt(p) + aligned, thickness};
+        return isCentered(p) ? centered() : Extent{clock + aligned, thickness};
     }
 };
 
