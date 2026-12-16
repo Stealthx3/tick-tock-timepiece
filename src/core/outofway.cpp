@@ -101,9 +101,9 @@ void OutOfWay::moveBead(Point to)
     }
     m_current = nearest;
     // Across the edge, where a clock sits on it; along it, where it was let
-    // go, kept whole on screen.
+    // go, kept as far from the screen's other edges as from its own.
     const Point at = clockAt(nearest);
-    const double half = m_parts.clockAt(nearest) / 2 + m_config.margin;
+    const double half = m_parts.beadLength() / 2 + (1 - Parts::beadScale) / 2 * m_parts.thickness + m_config.margin;
     if (isVertical(nearest)) {
         m_beadSpot = Point{at.x, std::clamp(to.y, m_screen.y + half, m_screen.bottom() - half)};
     } else {
@@ -162,7 +162,7 @@ Rect OutOfWay::footprintAt(Placement p) const
 
 Point OutOfWay::clockAt(Placement p) const
 {
-    return clockCenter(p, m_parts.at(p), m_parts.clockAt(p), m_screen, m_config.margin);
+    return clockCenter(p, m_parts.at(p), m_parts.clock, m_screen, m_config.margin);
 }
 
 bool OutOfWay::isFree(Placement p) const
@@ -193,9 +193,13 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
         break;
     case Presence::Bead: {
         s.clock = m_beadSpot.value_or(clockAt(p));
-        // Rule 4.22: the bead is the clock at 75 % of its size.
-        const double side = 0.75 * std::min(m_parts.clockAt(p), m_parts.thickness);
-        s.footprint = {s.clock.x - side / 2, s.clock.y - side / 2, side, side};
+        // Rule 4.22: the bead is the clock at 75 % of its size, in its own
+        // shape: round, or the wide digital face's capsule along the edge,
+        // only as long as its time needs (the maintainer, 2026-12-16).
+        const double across = Parts::beadScale * m_parts.thickness, along = m_parts.beadLength();
+        const double w = isVertical(p) ? across : along;
+        const double h = isVertical(p) ? along : across;
+        s.footprint = {s.clock.x - w / 2, s.clock.y - h / 2, w, h};
         break;
     }
     case Presence::OpenBead: {
@@ -203,7 +207,7 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
         // along the side edge if the bead is on one (rule 4.18); it moves in
         // from the edge as far as it must to fit (motion studies, beadopen).
         const Point bead = m_beadSpot.value_or(clockAt(p));
-        const Extent e = m_parts.centeredAt(p);
+        const Extent e = m_parts.centered();
         const double off = e.centeredClockOffset();
         Rect f = full;
         (isVertical(p) ? f.height : f.width) = e.length;

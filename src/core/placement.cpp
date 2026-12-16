@@ -189,7 +189,7 @@ Placement nearestPlacement(Point dropped, const Parts &parts, const Rect &screen
     Placement best = allPlacements.front();
     double bestDistance = -1;
     for (Placement p : allPlacements) {
-        const Point c = clockCenter(p, parts.at(p), parts.clockAt(p), screen, margin);
+        const Point c = clockCenter(p, parts.at(p), parts.clock, screen, margin);
         const double d = std::hypot(c.x - dropped.x, c.y - dropped.y);
         const bool tie = bestDistance >= 0 && std::abs(d - bestDistance) < 0.5;
         if (bestDistance < 0 || (d < bestDistance && !tie) || (tie && edgeOf(p) == edge && edgeOf(best) != edge)) {
@@ -210,7 +210,7 @@ Edge nearestEdge(Point p, const Rect &s)
 std::vector<Placement> searchOrder(Placement from, const Parts &parts, const Rect &s, TieBreak tie, double margin)
 {
     const auto clockOn = [&](Placement p) {
-        return perimeterAt(clockCenter(p, parts.at(p), parts.clockAt(p), s, margin), edgeOf(p), s);
+        return perimeterAt(clockCenter(p, parts.at(p), parts.clock, s, margin), edgeOf(p), s);
     };
     const double perimeter = 2 * (s.width + s.height);
     const double origin = clockOn(from);

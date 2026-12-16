@@ -1565,6 +1565,79 @@ parts)
         carry top-right 20 $((sh - 40)) left-bottom
     done
     ;;
+facebeads)
+    # The maintainer, 2026-12-16: the wide digital face stands along a side
+    # edge, and every face folds into a bead of its own shape. ClockRect, the
+    # footprint and the input region agree, at TICKTOCK_TEST_SCALE.
+    if [ "${TICKTOCK_TEST_SCALE:-1}" != 1 ]; then
+        kscreen-doctor "output.1.scale.$TICKTOCK_TEST_SCALE" >"$h/kscreen.log" 2>&1
+        sleep 1.5
+    fi
+    mkdir -p "$XDG_CONFIG_HOME"
+    printf '[Timepiece]\nFace=wide-digital\nPlacement=right-top\n' >>"$XDG_CONFIG_HOME/ticktockrc"
+    start_app
+    checkmatch device-pixel-ratio "* ${TICKTOCK_TEST_SCALE:-1}" "$(prop DevicePixelRatio)"
+    # wide, tall or round, from the rectangle: the wide face is 104 by 44,
+    # its bead about 59 by 33 (as long as its time needs, by the font).
+    shape() { echo "$1" | awk -F, '{ r = $3 / $4; print (r > 1.6 && r < 2.5) ? "wide" : (r > 0.4 && r < 0.625) ? "tall" : (r > 0.97 && r < 1.03) ? "round" : "other " r }'; }
+    size=$(grep -m1 'window QSize' "$h/app.log" | sed 's/.*QSize(\([0-9]*\), \([0-9]*\)).*/\1 \2/'); sw=${size% *}; sh=${size#* }
+    check stands-on-the-right tall "$(shape "$(prop ClockRect)")"
+    thick=$(prop ClockRect | cut -d, -f3)
+    call SetDefaultPlacement string:left-bottom; waitprop Placement left-bottom
+    check stands-on-the-left tall "$(shape "$(prop ClockRect)")"
+    call SetDefaultPlacement string:top-center; waitprop Placement top-center
+    check lies-on-the-top wide "$(shape "$(prop ClockRect)")"
+    call SetDefaultPlacement string:bottom-center; waitprop Placement bottom-center
+    check lies-on-the-bottom wide "$(shape "$(prop ClockRect)")"
+    window Alpha
+    win Alpha "w.setMaximize(true, true);"
+    waitprop Presence bead; sleep 0.3
+    drag_to() { # x y: the bead, let go still
+        c=$(prop ClockRect); x=$(cx "$c"); y=$(cy "$c"); steps=""; i=1
+        while [ "$i" -le 10 ]; do steps="$steps move $((x + ($1 - x) * i / 10)) $((y + ($2 - y) * i / 10)) sleep 30"; i=$((i + 1)); done
+        "$TT_FAKE" move "$x" "$y" sleep 150 down left sleep 100 $steps sleep 250 up left sleep 600 move $((sw / 2)) $((sh / 2)) sleep 300
+    }
+    for edge in right top left bottom; do
+        case "$edge" in
+            right) tx=$((sw - 6)); ty=$((sh / 3)); want=tall ;;
+            top) tx=$((sw / 3)); ty=6; want=wide ;;
+            left) tx=6; ty=$((sh / 2)); want=tall ;;
+            bottom) tx=$((sw / 2)); ty=$((sh - 6)); want=wide ;;
+        esac
+        drag_to "$tx" "$ty"
+        rect=$(prop ClockRect)
+        info "$edge: $(prop Presence) $(prop Placement) $rect"
+        check "$edge-bead" "bead $want" "$(prop Presence) $(shape "$rect")"
+        checkmatch "$edge-on-its-edge" "$edge-*" "$(prop Placement)"
+        check "$edge-footprint" "$rect" "$(prop Footprint)"
+        check "$edge-input" "$rect" "$(prop InputRegion)"
+        check "$edge-on-screen" yes "$(echo "$rect" | awk -F, -v w="$sw" -v h="$sh" '{ print ($1 >= 0 && $2 >= 0 && $1 + $3 <= w && $2 + $4 <= h) ? "yes" : "no" }')"
+        check "$edge-three-quarters" yes "$(echo "$rect" | awk -F, -v f="$thick" '{ l = $3 < $4 ? $3 : $4; d = l - 0.75 * f; print (d < 1.5 && d > -1.5) ? "yes" : "no " l }')"
+        call Snapshot "string:$h/bead-$edge.png"
+    done
+    # As long as the widest time needs, whatever the time.
+    for at in 01:11 20:48; do
+        call SetNow "string:2026-12-16T$at:00"; sleep 0.3
+        check "steady-at-$at" "$rect" "$(prop ClockRect)"
+    done
+    # Another face while folded: its own bead at once, in the same spot.
+    at="$(cx "$rect"),$(cy "$rect")"
+    for face in minimal classic detailed digital; do
+        setting Timepiece Face "$face"
+        sleep 0.6
+        rect=$(prop ClockRect)
+        check "$face-bead" "bead round $face" "$(prop Presence) $(shape "$rect") $(prop Face)"
+        off=$(echo "$at,$(cx "$rect"),$(cy "$rect")" | awk -F, '{ d = ($1 - $3) ^ 2 + ($2 - $4) ^ 2; print d <= 2 ? "same" : "moved" }')
+        check "$face-same-spot" same "$off"
+    done
+    setting Timepiece Face wide-digital
+    sleep 0.6
+    check wide-again wide "$(shape "$(prop ClockRect)")"
+    # A click near its end opens it: the whole capsule is the bead.
+    rect=$(prop ClockRect)
+    "$TT_FAKE" move $(($(px "$rect") + 8)) "$(cy "$rect")" sleep 200 down left sleep 60 up left sleep 600
+    check end-click-opens "open-bead wide" "$(prop Presence) $(shape "$(prop ClockRect)")"
+    ;;
 motion)
     # The audit of 2026-12-13 ("Some of the Dodge animations are currently
     # missing or render from weird places"): each presence transition is

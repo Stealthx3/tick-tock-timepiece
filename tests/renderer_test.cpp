@@ -9,6 +9,7 @@
 #include <QAccessible>
 #include <QDir>
 #include <QFile>
+#include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QJSValue>
 #include <QJsonArray>
@@ -2145,7 +2146,39 @@ private Q_SLOTS:
         m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
         QVERIFY(m_view->property("turning").toBool());
         QTRY_VERIFY(!m_view->property("turning").toBool());
+        // The wide digital face's capsule turns with the pills, whole on
+        // screen all the way, its text gone while it stands askew.
+        m_view->setProperty("face", QStringLiteral("wide-digital"));
+        QTest::qWait(100);
+        QQuickItem *clock = findItem(m_view, QStringLiteral("clock"));
+        QQuickItem *text = findItem(m_view, QStringLiteral("wideFace"));
+        QVERIFY(clock && text);
+        m_view->setProperty("motionScale", 1.0);
+        for (const QString place : {QStringLiteral("right-bottom"), QStringLiteral("bottom-center"), QStringLiteral("left-top"), QStringLiteral("top-right")}) {
+            m_controller->setProperty("defaultPlacement", place);
+            QVERIFY2(m_view->property("turning").toBool(), qPrintable(place));
+            int frames = 0, askew = 0;
+            QTest::qWait(1); // the new layout is placed before the next frame, not at the signal
+            while (m_view->property("turning").toBool()) {
+                const qreal t = std::min(clock->width(), clock->height()) / 2;
+                for (const QPointF end : {QPointF(t, t), QPointF(clock->width() - t, clock->height() - t)}) {
+                    const QPointF p = clock->mapToItem(m_view, end);
+                    QVERIFY2(p.x() >= t && p.y() >= t && p.x() <= m_view->width() - t && p.y() <= m_view->height() - t,
+                             qPrintable(QStringLiteral("%1 at %2 degrees: %3,%4").arg(place).arg(angle()).arg(p.x()).arg(p.y())));
+                }
+                if (const double a = qAbs(angle()); a > 35 && a < 55) {
+                    ++askew;
+                    QVERIFY2(text->opacity() < 0.35, qPrintable(QString::number(text->opacity())));
+                }
+                ++frames;
+                QTest::qWait(8);
+            }
+            QVERIFY(frames > 20 && askew > 0);
+            QCOMPARE(text->opacity(), 1.0);
+            QCOMPARE(m_view->property("turnKeep").toPointF(), QPointF());
+        }
         m_view->setProperty("motionScale", 0.0);
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
     }
 
     // tick-tock-pie-engine#57, docs/looks.md "Closing": the pie is closed at
@@ -3680,6 +3713,226 @@ private Q_SLOTS:
                     QString::fromLocal8Bit(out) + QStringLiteral("-face-") + face + QStringLiteral(".png")));
             }
         }
+    }
+
+    // Each face's bead is its own (the maintainer, 2026-12-16), and the wide
+    // digital face is a capsule along every edge: 104 by 44 with its long
+    // side along the edge, and as the bead 33 across (rule 4.22's 75 %) and
+    // as long as its time needs. A face chosen while folded changes the bead
+    // at once.
+    void beadFollowsTheFace()
+    {
+        QQuickItem *face = findItem(m_view, QStringLiteral("clockFace"));
+        QVERIFY(face);
+        // In the clock's own size: 44 here is clockSize, whatever the screen's.
+        const qreal unit = m_view->property("clockSize").toDouble() / 44;
+        const auto is = [&](qreal width, qreal height) {
+            const QSizeF s = m_view->property("clockRect").toRectF().size() / unit;
+            if (std::abs(s.width() - width) < 0.01 && std::abs(s.height() - height) < 0.01) {
+                return true;
+            }
+            qWarning() << "the clock is" << s << "for" << width << height;
+            return false;
+        };
+        m_view->setProperty("face", QStringLiteral("wide-digital"));
+        for (const QString place : {QStringLiteral("bottom-center"), QStringLiteral("top-left"), QStringLiteral("left-top"),
+                                    QStringLiteral("left-bottom"), QStringLiteral("right-top"), QStringLiteral("right-bottom")}) {
+            m_controller->setProperty("defaultPlacement", place);
+            const bool side = place.startsWith(u"left") || place.startsWith(u"right");
+            QVERIFY(side ? is(44, 104) : is(104, 44));
+            QVERIFY(m_controller->property("footprint").toRectF().contains(m_view->property("clockRect").toRectF()));
+        }
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+        QMetaObject::invokeMethod(m_controller, "setWindows",
+                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+        // As long as the widest time of the day needs: shorter than 75 % of
+        // the clock (78), long enough to stand its time up, and the same
+        // whatever the time.
+        const qreal length = m_view->property("beadLength").toDouble() / unit;
+        QVERIFY2(length >= 57 && length < 70, qPrintable(QString::number(length)));
+        for (const QTime t : {QTime(1, 11), QTime(0, 0), QTime(20, 48), QTime(23, 59)}) {
+            m_view->setProperty("nowOverride", QDateTime(QDate(2026, 12, 16), t));
+            QCOMPARE(m_view->property("beadLength").toDouble() / unit, length);
+            QVERIFY(is(length, 33));
+        }
+        for (const QPointF to : {QPointF(640, 790), QPointF(1275, 300), QPointF(640, 5), QPointF(5, 400)}) {
+            QMetaObject::invokeMethod(m_controller, "moveBead", Q_ARG(qreal, to.x()), Q_ARG(qreal, to.y()));
+            const bool side = to.y() == 300 || to.y() == 400;
+            QVERIFY(side ? is(33, length) : is(length, 33));
+            const QRectF r = m_view->property("clockRect").toRectF();
+            QCOMPARE(m_controller->property("footprint").toRectF(), r);
+            QCOMPARE(m_view->property("inputRegion").toRectF(), r);
+            for (const QString other : {QStringLiteral("minimal"), QStringLiteral("classic"), QStringLiteral("detailed"), QStringLiteral("digital")}) {
+                m_view->setProperty("face", other);
+                QVERIFY(is(33, 33));
+                QCOMPARE(face->property("face").toString(), other);
+                QVERIFY(face->property("compact").toBool());
+                QCOMPARE(m_view->property("clockRect").toRectF().center(), r.center());
+            }
+            m_view->setProperty("face", QStringLiteral("wide-digital"));
+            QTRY_COMPARE(m_view->property("drawnClockRect").toRectF(), r);
+        }
+    }
+
+    // Every text of every face lies inside its plate with a margin (the
+    // maintainer's report of 2026-12-16: the wide face cut off on a side
+    // edge): on the bottom and both side edges, placed and as the bead, at
+    // the usual, the smallest and the largest zoom, for the widest times,
+    // dates and day names. Measured by the glyphs' ink, against the disc or
+    // the capsule; in the digital faces against the amber arc's inside. Also
+    // run at a ratio of 1.25 (CMakeLists.txt).
+    void textInsideThePlate()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQuickItem *face = findItem(m_view, QStringLiteral("clockFace"));
+        QVERIFY(face);
+        // The widest short day names of every language Qt knows.
+        QFont bold;
+        bold.setBold(true);
+        bold.setPixelSize(100);
+        const QFontMetricsF metrics(bold);
+        struct Day { QLocale locale; int day; qreal width; };
+        std::vector<Day> days;
+        for (const QLocale &l : QLocale::matchingLocales(QLocale::AnyLanguage, QLocale::AnyScript, QLocale::AnyTerritory)) {
+            for (int d = 1; d <= 7; ++d) {
+                days.push_back({l, d, metrics.horizontalAdvance(l.dayName(d, QLocale::ShortFormat).toUpper())});
+            }
+        }
+        std::sort(days.begin(), days.end(), [](const Day &a, const Day &b) { return a.width > b.width; });
+        QVERIFY(days.size() > 100);
+        qInfo() << "widest day:" << days.front().locale.name() << days.front().locale.dayName(days.front().day, QLocale::ShortFormat);
+        struct Now { QLocale locale; QDateTime time; };
+        QList<Now> times;
+        for (const Day &d : {days.front(), Day{QLocale(QLocale::English), 3, 0}, Day{QLocale(QLocale::German), 7, 0}}) {
+            QDate date(2026, 12, 20); // a Sunday, two digits
+            date = date.addDays(d.day % 7);
+            for (const QTime t : {QTime(0, 0), QTime(4, 44), QTime(20, 8), QTime(23, 59)}) {
+                times.append({d.locale, QDateTime(date, t)});
+            }
+        }
+        const std::function<void(QQuickItem *, QList<QQuickItem *> &)> texts = [&](QQuickItem *item, QList<QQuickItem *> &out) {
+            if (!item->isVisible() || item->opacity() == 0) {
+                return;
+            }
+            if (item->inherits("QQuickText") && !item->property("text").toString().isEmpty()) {
+                out.append(item);
+            }
+            for (QQuickItem *child : item->childItems()) {
+                texts(child, out);
+            }
+        };
+        const qreal minZoom = m_view->property("minZoom").toDouble(), maxZoom = m_view->property("maxZoom").toDouble();
+        QStringList bad;
+        int seen = 0;
+        for (const QString name : {QStringLiteral("minimal"), QStringLiteral("classic"), QStringLiteral("detailed"),
+                                   QStringLiteral("digital"), QStringLiteral("wide-digital")}) {
+            m_view->setProperty("face", name);
+            for (const QString place : {QStringLiteral("bottom-center"), QStringLiteral("left-bottom"), QStringLiteral("right-top")}) {
+                for (const bool bead : {false, true}) {
+                    QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
+                    m_controller->setProperty("defaultPlacement", place);
+                    if (bead) {
+                        QMetaObject::invokeMethod(m_controller, "setWindows",
+                                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
+                        const QPointF to = place.startsWith(u"left") ? QPointF(2, 400) : place.startsWith(u"right") ? QPointF(1278, 400) : QPointF(640, 798);
+                        QMetaObject::invokeMethod(m_controller, "moveBead", Q_ARG(qreal, to.x()), Q_ARG(qreal, to.y()));
+                    }
+                    for (const qreal zoom : {1.0, 1.24, minZoom, maxZoom}) {
+                        m_view->setProperty("zoom", zoom);
+                        QTRY_COMPARE(m_view->property("drawnClockRect").toRectF(), m_view->property("clockRect").toRectF());
+                        const QString where = QStringLiteral("%1 %2 %3 zoom %4").arg(name, place, bead ? QStringLiteral("bead") : QStringLiteral("placed")).arg(zoom);
+                        for (const Now &now : std::as_const(times)) {
+                            face->setProperty("locale", now.locale);
+                            m_view->setProperty("nowOverride", now.time);
+                            QVERIFY(QQuickTest::qWaitForPolish(w));
+                            const qreal thick = std::min(face->width(), face->height()), unit = thick / 44;
+                            // The plate's outline, moved in by a margin.
+                            qreal margin = (name == u"wide-digital" ? 2.5 : 1) * unit;
+                            if (name == u"digital") {
+                                margin = face->property("arcInset").toDouble() + face->property("arcWidth").toDouble() / 2; // clear of the arc
+                            }
+                            const qreal rad = thick / 2;
+                            QList<QQuickItem *> found;
+                            texts(face, found);
+                            QList<QRectF> inks;
+                            for (QQuickItem *t : std::as_const(found)) {
+                                ++seen;
+                                const QString text = t->property("text").toString();
+                                QRectF ink = QFontMetricsF(t->property("font").value<QFont>()).tightBoundingRect(text);
+                                ink.translate(0, t->baselineOffset());
+                                ink = t->mapRectToItem(face, ink);
+                                for (const QPointF p : {ink.topLeft(), ink.topRight(), ink.bottomLeft(), ink.bottomRight()}) {
+                                    const QPointF core(qBound(rad, p.x(), face->width() - rad), qBound(rad, p.y(), face->height() - rad));
+                                    if (QLineF(p, core).length() > rad - margin) {
+                                        bad << QStringLiteral("%1: \"%2\" %3 past the plate's margin").arg(where, text).arg(QLineF(p, core).length() - rad + margin, 0, 'f', 1);
+                                        break;
+                                    }
+                                }
+                                for (const QRectF &other : std::as_const(inks)) {
+                                    if (name.endsWith(u"digital") && other.intersects(ink)) {
+                                        bad << QStringLiteral("%1: \"%2\" over another text").arg(where, text);
+                                    }
+                                }
+                                inks.append(ink);
+                            }
+                            // The day really is in that language.
+                            if (name == u"wide-digital" && !bead) {
+                                const QString day = now.locale.dayName(now.time.date().dayOfWeek(), QLocale::ShortFormat).toUpper();
+                                if (std::none_of(found.cbegin(), found.cend(), [&](QQuickItem *t) { return t->property("text").toString() == day; })) {
+                                    bad << QStringLiteral("%1: no \"%2\"").arg(where, day);
+                                }
+                            }
+                            if (name.endsWith(u"digital") && found.isEmpty()) {
+                                bad << where + QStringLiteral(": no text at all");
+                            }
+                        }
+                    }
+                    m_view->setProperty("zoom", 1.0);
+                }
+            }
+        }
+        bad.removeDuplicates();
+        QVERIFY2(bad.isEmpty(), qPrintable(QString::number(bad.size()) + QStringLiteral(" at ratio ") + QString::number(w->effectiveDevicePixelRatio()) + u'\n' + bad.mid(0, 40).join(u'\n')));
+        QVERIFY(seen > 500);
+    }
+
+    // The wide clock's ends are the clock too, on every edge: a click there
+    // opens the home pie, which stays open with nothing chosen, and the aim
+    // hand keeps the time until the pointer leaves the capsule.
+    void wideClockEndsAreTheClock()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QSignalSpy activated(m_view, SIGNAL(activated(QString, QVariant, QString, QVariant)));
+        QQuickItem *clock = m_view->findChild<QQuickItem *>(QStringLiteral("clock"));
+        m_view->setProperty("face", QStringLiteral("wide-digital"));
+        for (const QString place : {QStringLiteral("bottom-center"), QStringLiteral("right-top"), QStringLiteral("left-bottom")}) {
+            m_controller->setProperty("defaultPlacement", place);
+            QTRY_COMPARE(m_view->property("drawnClockRect").toRectF(), m_view->property("clockRect").toRectF());
+            QVERIFY(QQuickTest::qWaitForPolish(w));
+            const QRectF r = m_view->property("clockRect").toRectF();
+            const bool side = r.height() > r.width();
+            for (const int end : {-1, 1}) {
+                const QPoint p = (r.center() + (side ? QPointF(0, end * 46) : QPointF(end * 46, 0))).toPoint();
+                QTest::mouseMove(w, p);
+                QTest::mouseClick(w, Qt::LeftButton, {}, p);
+                QVERIFY2(pie->property("open").toBool(), qPrintable(place));
+                QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
+                QCOMPARE(activated.size(), 0);
+                QTest::mouseMove(w, p + QPoint(side ? 1 : 0, side ? 0 : 1));
+                QVERIFY2(!clock->property("aimsAtPointer").toBool(), qPrintable(place));
+                // Off the capsule, into the fan.
+                const QPoint out = place == u"bottom-center" ? QPoint(0, -120) : place == u"right-top" ? QPoint(-120, 0) : QPoint(120, 0);
+                QTest::mouseMove(w, r.center().toPoint() + out);
+                QVERIFY2(clock->property("aimsAtPointer").toBool(), qPrintable(place));
+                QMetaObject::invokeMethod(pie, "dismiss");
+                QTRY_VERIFY(!pie->property("open").toBool());
+            }
+        }
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
     }
 
     // The hands turn about their own middle at any size, antialiased.

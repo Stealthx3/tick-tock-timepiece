@@ -1066,7 +1066,7 @@ Questions the design documents do not answer; each has a marked placeholder in c
 18. **Radio items in a tray app's menu** are flip slices of their own. DBusMenu does not name a radio group, so they are not one slice with its options in a ring (rule 2.27).
 19. **Always show and the per-app visibility setting:** Always show counts as "always", except when the app is set to "never".
 20. **Which band right-click opens what:** a band holding a status glyph opens the status pie (rule 4.13). A band of tray icons only opens the Tray pie on a right-click (rule 4.15). A tray icon's own right-click opens its app's pie (rule 4.14).
-22. **The wide digital face on a side edge** keeps the round clock's length along the edge, and its capsule is wider than the pills there. No plate shows that case.
+22. **The wide digital face on a side edge:** decided by the maintainer on 2026-12-16 (docs/status/2026-12-16-face-beads.md): a capsule standing along the edge. No plate shows it yet.
 
 25. **The dial near the edge:** tick-tock-controls moves it just far enough to stay whole on screen (its open point 11). From the status band it covers The Timepiece's bands while open, drawn over them.
 26. **Night light off in System Settings:** the flip shows off, and turning it on does nothing. Nor does it lift another program's inhibition. Turning night light itself on would mean changing KWin's settings, which is not done here.
