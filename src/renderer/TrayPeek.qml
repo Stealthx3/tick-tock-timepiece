@@ -128,14 +128,22 @@ Item {
                 id: image
                 anchors.centerIn: parent
                 width: 24 * peek.timepiece.drawScale; height: width
-                source: entry.icon ? "image://icon/" + entry.icon : ""
+                source: entry.icon && !themed.valid ? "image://icon/" + entry.icon : ""
                 sourceSize: Qt.size(width, height)
                 visible: status === Image.Ready
+            }
+            ThemeIcon { // as in the band
+                id: themed
+                anchors.centerIn: parent
+                width: image.width; height: width
+                name: peek.timepiece.ownPicture(entry.icon) ? "" : entry.icon
+                color: peek.themeColors.hubLabel
+                visible: valid
             }
             Text {
                 renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
                 anchors.centerIn: parent
-                visible: !image.visible
+                visible: !image.visible && !themed.visible
                 text: entry.glyph
                 color: peek.themeColors.hubLabel
             }
