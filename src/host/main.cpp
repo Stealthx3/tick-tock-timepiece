@@ -38,6 +38,7 @@
 #include "microphonestatus.h"
 #endif
 #include "outputorder.h"
+#include "plasmatime.h"
 #include "plasmatray.h"
 #include "trayhost.h"
 #include "windowwatcher.h"
@@ -94,6 +95,7 @@
 #ifdef Q_OS_LINUX
 #include <sys/prctl.h>
 #endif
+#include <atomic>
 #include <functional>
 #include <utility>
 
@@ -545,6 +547,9 @@ class TimepieceHost : public QObject
     /// surface's entrance; unfold: 1 shown, 0 folded into the clock).
     Q_PROPERTY(QString Frame READ frame)
     Q_PROPERTY(bool Morphing READ morphing)
+    /// How many frames The Timepiece has drawn since it started (tests: what
+    /// it costs while nothing happens).
+    Q_PROPERTY(int FramesDrawn READ framesDrawn)
     Q_PROPERTY(QString StatusBandRect READ statusBandRect)
     Q_PROPERTY(QString RecallRect READ recallRect)
     /// The overview button (tests): where it is, whether tick-tock-windows
@@ -620,6 +625,8 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString TrayMenuReader READ trayMenuReader CONSTANT)
     /// The time the clock shows, "HH:mm" (tests).
     Q_PROPERTY(QString ClockTime READ clockTime)
+    /// The same as the clock writes it, 12 or 24 hours ("9:05 AM"; tests).
+    Q_PROPERTY(QString ClockText READ clockText)
     /// The tray settings window is showing (Configure…, rule 4.15).
     Q_PROPERTY(bool TraySettingsOpen READ traySettingsOpen)
     /// "key=visibility[ full-screen]" per tray app with settings, "; "-separated.
@@ -701,6 +708,8 @@ public:
         // even when Qt Quick's hover has not caught up (it can lag after the
         // clock is resized under the pointer by a zoom).
         m_window->installEventFilter(this);
+        // On the render thread; only counted there.
+        connect(m_window, &QQuickWindow::frameSwapped, this, [this] { ++m_framesDrawn; }, Qt::DirectConnection);
         // Any focus loss while the clock holds the keyboard gives it back for
         // good, until the pointer leaves the clock and comes back.
         connect(m_keys.get(), &QWindow::activeChanged, this, [this] {
@@ -809,8 +818,19 @@ public:
     {
         return rectString(m_root->property("overviewRect").toRectF());
     }
+    int framesDrawn() const
+    {
+        return m_framesDrawn;
+    }
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        // Whether anyone can see the surface: not while it is unmapped, nor
+        // while the compositor asks for no frames (the screen is off).
+        if (watched == m_window && (event->type() == QEvent::Expose || event->type() == QEvent::Hide)) {
+            QTimer::singleShot(0, this, [this] {
+                m_root->setProperty("exposed", m_window->isExposed());
+            });
+        }
         // The keyboard moving to our own key surface is not a deactivation:
         // Qt Quick would cancel a press in progress (a drag, a pie's stroke,
         // rule 4.2) on the main surface.
@@ -972,6 +992,10 @@ public:
     QString moveModifierName() const
     {
         return m_root->property("moveModifier").toInt() == int(Qt::AltModifier) ? u"alt"_s : u"meta"_s;
+    }
+    QString clockText() const
+    {
+        return m_root->property("timeText").toString();
     }
     QString clockTime() const
     {
@@ -1564,6 +1588,7 @@ private:
     QElapsedTimer m_announced; ///< Since the last announcement.
     WindowWatcher *m_watcher;
     TrayHost *m_tray;
+    std::atomic_int m_framesDrawn = 0;
     QString m_presenceLine; ///< The last presence logged.
     QString m_lastActivated;
     QDBusServiceWatcher *m_notifications = nullptr;
@@ -1772,6 +1797,18 @@ int main(int argc, char **argv)
         };
         give();
         QObject::connect(plasmaTray, &PlasmaTray::changed, timepiece, give);
+    }
+    // The time as Plasma writes it, 12 or 24 hours (the maintainer,
+    // 2026-12-16): its digital clock's own choice, else the region's, live.
+    {
+        auto *plasmaTime = new PlasmaTime(&app);
+        const auto give = [timepiece, plasmaTime] {
+            timepiece->setProperty("timeLocale", plasmaTime->locale());
+            timepiece->setProperty("hourChoice", plasmaTime->choice());
+            qCInfo(lcTimepiece).noquote() << "the time's format:" << plasmaTime->locale().name() << "hours:" << plasmaTime->choice();
+        };
+        give();
+        QObject::connect(plasmaTime, &PlasmaTime::changed, timepiece, give);
     }
     if (parser.isSet(rebead)) {
         controller->setProperty("rebeadDelay", parser.value(rebead).toInt());

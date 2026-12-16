@@ -119,6 +119,11 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_plasmatray_test PRIVATE Qt6::Test KF6::ConfigCore)
     add_test(NAME tick-tock-timepiece.host.plasma-tray COMMAND timepiece_plasmatray_test)
     set_tests_properties(tick-tock-timepiece.host.plasma-tray PROPERTIES ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/plasmatray-config")
+    add_executable(timepiece_plasmatime_test host/plasmatime_test.cpp
+        ${PROJECT_SOURCE_DIR}/src/host/plasmatime.cpp ${PROJECT_SOURCE_DIR}/src/host/plasmatray.cpp)
+    target_include_directories(timepiece_plasmatime_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_plasmatime_test PRIVATE Qt6::Test KF6::ConfigCore)
+    add_test(NAME tick-tock-timepiece.host.plasma-time COMMAND timepiece_plasmatime_test)
     add_executable(timepiece_playermatch_test host/playermatch_test.cpp ${PROJECT_SOURCE_DIR}/src/host/playermatch.cpp)
     target_include_directories(timepiece_playermatch_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
     target_link_libraries(timepiece_playermatch_test PRIVATE Qt6::Test)
@@ -223,7 +228,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         message(STATUS "tick-tock-timepiece: the e2e case tray needs KF6StatusNotifierItem and Qt Widgets; left out")
     endif()
     if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
-        list(APPEND _cases traypie drag modifierdrag statuskey aim motion announce parts facebeads)
+        list(APPEND _cases traypie drag modifierdrag statuskey aim motion announce parts facebeads timeformat idle)
     endif()
     # The clock's home pie from the real tick-tock-home (integration decision
     # 42), when the build is given one: TICKTOCK_HOME_EXECUTABLE (its build's

@@ -58,7 +58,25 @@ Item {
     /// For tests (SetNow): the time the clock shows instead of `now`, which
     /// the host binds to Plasma's clock; null: `now`.
     property var nowOverride: null
+    readonly property date shownNow: nowOverride ? nowOverride : now
+    /// How the time is written (the maintainer, 2026-12-16: "follow Plasma").
+    /// The host gives the region Plasma formats the time for, and the choice
+    /// of 12 or 24 hours made in Plasma's digital clock; standalone it is the
+    /// process's own locale.
+    property alias timeLocale: clockFormat.locale
+    property alias hourChoice: clockFormat.choice
+    readonly property TimeFormat timeFormat: TimeFormat { id: clockFormat }
+    /// The time as text: what the screen reader says.
+    readonly property string timeText: timeFormat.text(shownNow.getHours(), shownNow.getMinutes())
     property bool ownTimer: true
+    /// Whether the surface can be seen at all (the host: not while it is
+    /// unmapped or the screen is off).
+    property bool exposed: true
+    /// Whether the time is needed to the second: for the detailed face's
+    /// second hand, while anyone can see it. Otherwise the minute is enough,
+    /// and the clock draws nothing in between.
+    readonly property bool secondsSeen: face === "detailed" && exposed && presence !== "behind"
+        && !(presence === "sliver" && !controller.revealed)
 
     /// Status glyphs that can show. Volume, Network, Bluetooth and Battery
     /// show while their hardware exists (the maintainer, 2026-12-13;
@@ -1115,11 +1133,10 @@ Item {
     /// widest time of the day in the face's format, not the time it is. In
     /// the capsule's units, 44 across, as ClockFace lays it out.
     readonly property real wideBeadUnits: {
-        const two = n => (n < 10 ? "0" : "") + n
         let hours = 0, minutes = 0
         if (timeMetrics.height <= 0) return 78 // (read, so that another font measures again)
-        for (let i = 0; i < 24; ++i) hours = Math.max(hours, timeMetrics.advanceWidth(two(i)))
-        for (let i = 0; i < 60; ++i) minutes = Math.max(minutes, timeMetrics.advanceWidth(two(i)))
+        for (let i = 0; i < 24; ++i) hours = Math.max(hours, timeMetrics.advanceWidth(timeFormat.hours(i)))
+        for (let i = 0; i < 60; ++i) minutes = Math.max(minutes, timeMetrics.advanceWidth(timeFormat.two(i)))
         // Its digits are 22 high (ClockFace), with 11 at each end. Standing,
         // hours over minutes with the bar need 76.
         return Math.max(76, Math.min(104, 22 + 22 * (hours + timeMetrics.advanceWidth(":") + minutes) / 100))
@@ -2649,7 +2666,7 @@ Item {
             // and folded into the bead it says so.
             Accessible.role: Accessible.Button
             Accessible.name: root.presence === "bead" || root.presence === "open-bead" ? "The Timepiece, folded" : "Clock, opens the home pie"
-            Accessible.description: Qt.formatTime(root.now, "HH:mm")
+            Accessible.description: root.timeText
             Accessible.onPressAction: root.pressClock() // as a click (TP-15)
             z: 0.5 // bulging past the pills (rule 4.6)
             // The aim hand (rule 4.1) on a pie opened from the clock, which
@@ -2722,7 +2739,8 @@ Item {
                 fold: root.poseNow("bead")[0]
                 weights: root.poseNow("faces")
                 beadUnits: root.wideBeadUnits
-                now: root.nowOverride ? root.nowOverride : root.now
+                now: root.shownNow
+                format: root.timeFormat
                 aiming: clock.aiming
                 aimAngle: clock.aimAngle
                 aimTracks: clock.aimsAtPointer
@@ -3133,14 +3151,14 @@ Item {
         onTriggered: {
             root.now = new Date()
             // The next minute, or the next second for the detailed face's second hand.
-            interval = root.face === "detailed" ? 1000 - (Date.now() % 1000) + 5 : 60000 - (Date.now() % 60000) + 20
+            interval = root.secondsSeen ? 1000 - (Date.now() % 1000) + 5 : 60000 - (Date.now() % 60000) + 20
         }
     }
-    // A new face takes its own pace at once: switching to the detailed face
-    // must not wait out a minute's interval (TP-26).
+    // The second hand takes its pace at once, not after a minute's interval
+    // (TP-26).
+    onSecondsSeenChanged: if (ownTimer) { ownTick.interval = 1; ownTick.restart() }
     onFaceChanged: {
         faceSettling = true
         faceSettle.restart()
-        if (ownTimer) { ownTick.interval = 1; ownTick.restart() }
     }
 }
