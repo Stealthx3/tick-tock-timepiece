@@ -2282,9 +2282,7 @@ Item {
                 /// How far its icons are gathered into the clock (1: in place).
                 readonly property real gathered: Math.min(1, (root.vertical ? r.height : r.width) / Math.max(1, root.bandLength(bandIcons.length)))
                 readonly property bool holdsStatus: root.hasStatus(bandIcons)
-                /// Built and shown once: icons created after this arrive (fade in).
-                property bool built: false
-                Component.onCompleted: Qt.callLater(() => { built = true })
+                Component.onCompleted: if (modelData === "before") body.beforeBand = band; else body.afterBand = band
                 objectName: "band-" + modelData
                 // For screen readers (phase 7.1): a group naming what it holds.
                 Accessible.role: Accessible.Grouping
@@ -2341,178 +2339,208 @@ Item {
                     }
                     onCanceled: root.pressReleased(root.dragAt)
                 }
-                Grid {
-                    anchors.centerIn: parent
-                    scale: band.gathered
-                    columns: root.vertical ? 1 : band.bandIcons.length
-                    Repeater {
-                        // Kept by key (BandIconModel): a change to one icon,
-                        // or one that comes or goes, leaves the others'
-                        // delegates, their hover and their animations alone.
-                        model: BandIconModel { items: band.bandIcons }
-                        delegate: Item {
-                            id: icon
-                            required property var entry
-                            objectName: "icon-" + entry.id
-                            // A status icon reads its state; a tray app says when it needs attention.
-                            Accessible.role: Accessible.Button
-                            Accessible.name: entry.label
-                            Accessible.description: entry.kind === "status" ? root.indicatorState(entry.id)
-                                                    : entry.attention ? "Needs attention" : ""
-                            // A screen reader's press does what a click does (TP-15).
-                            Accessible.onPressAction: root.pressIcon(entry)
-                            rotation: -root.turnAngle // upright while the pills turn
-                            // An icon that comes into a band already shown
-                            // fades in; the others stay as they are.
-                            // PLACEHOLDER: no motion study covers an icon
-                            // arriving (open point); 240 ms, as the hover
-                            // outline's 120 ms shown doubled.
-                            NumberAnimation on opacity {
-                                id: arrive
-                                running: false
-                                from: 0; to: 1
-                                duration: 240 * root.motionScale
+            }
+        }
+
+        // The icons, one set for both bands, kept by key (BandIconModel): a
+        // change to one, or one that comes or goes, leaves the others' items,
+        // their hover and their animations alone. Centered, the icons are
+        // split evenly (rule 4.8), so one that goes can send another across
+        // the clock: it only moves to the other band, it is not a new one.
+        property Item beforeBand: null
+        property Item afterBand: null
+        /// The icons of the start are there: those created after it arrive.
+        property bool iconsShown: false
+        Component.onCompleted: Qt.callLater(() => { iconsShown = true })
+        Repeater {
+            model: BandIconModel { items: root.icons }
+            delegate: Item {
+                id: slot
+                required property var entry
+                required property int index
+                readonly property bool before: index < root.splitAt
+                readonly property Item band: before ? body.beforeBand : body.afterBand
+                readonly property int place: before ? index : index - root.splitAt
+                readonly property int places: before ? root.splitAt : root.icons.length - root.splitAt
+                readonly property real gathered: band ? band.gathered : 1
+                /// Its middle in the band: a row centred there, on whole
+                /// pixels (as anchors.centerIn does), gathered to its middle.
+                function half(v) { const w = Math.floor(v); return w % 2 ? (w + 1) / 2 : w / 2 }
+                readonly property point middle: {
+                    if (!band) return Qt.point(0, 0)
+                    const size = root.iconSize, row = places * size
+                    const along = half(root.vertical ? band.height : band.width) - half(row) + row / 2
+                                  + (place + 0.5 - places / 2) * size * gathered
+                    const across = half(root.vertical ? band.width : band.height) - half(size) + size / 2
+                    return root.vertical ? Qt.point(across, along) : Qt.point(along, across)
+                }
+                Item {
+                    id: icon
+                    readonly property var entry: slot.entry
+                    objectName: "icon-" + entry.id
+                    // Drawn in its band (its place, its hover and, for screen
+                    // readers, its group), and in the band's order there.
+                    parent: slot.band || slot
+                    z: slot.index / 1000
+                    x: slot.middle.x - width / 2; y: slot.middle.y - height / 2
+                    scale: slot.gathered
+                    // A status icon reads its state; a tray app says when it needs attention.
+                    Accessible.role: Accessible.Button
+                    Accessible.name: entry.label
+                    Accessible.description: entry.kind === "status" ? root.indicatorState(entry.id)
+                                            : entry.attention ? "Needs attention" : ""
+                    // A screen reader's press does what a click does (TP-15).
+                    Accessible.onPressAction: root.pressIcon(entry)
+                    rotation: -root.turnAngle // upright while the pills turn
+                    // An icon that comes while the bands are shown
+                    // fades in; the others stay as they are.
+                    // PLACEHOLDER: no motion study covers an icon
+                    // arriving (open point); 240 ms, as the hover
+                    // outline's 120 ms shown doubled.
+                    NumberAnimation on opacity {
+                        id: arrive
+                        running: false
+                        from: 0; to: 1
+                        duration: 240 * root.motionScale
+                    }
+                    Component.onCompleted: if (body.iconsShown) arrive.start()
+                    width: root.iconSize; height: root.iconSize
+                    // In use (the microphone, rule 4.12): an amber disc
+                    // under a dark glyph (plate p. 103).
+                    Rectangle {
+                        antialiasing: true
+                        objectName: "live"
+                        visible: !!icon.entry.live
+                        anchors.centerIn: parent
+                        width: root.iconSize; height: root.iconSize; radius: width / 2
+                        color: root.attentionAmber
+                    }
+                    Image {
+                        smooth: true; mipmap: true
+                        id: image
+                        anchors.centerIn: parent
+                        width: root.pictureSize; height: width
+                        sourceSize: Qt.size(width, height)
+                        // The host provides "image://icon/<name>" (the icon theme).
+                        source: icon.entry.icon && !themed.valid ? "image://icon/" + icon.entry.icon : ""
+                        visible: status === Image.Ready
+                    }
+                    // An icon the app names, not one it draws itself: the theme's
+                    // own for the app where it has one (Ember's app icons).
+                    ThemeIcon {
+                        id: themed
+                        anchors.centerIn: parent
+                        width: root.pictureSize; height: width
+                        name: root.ownPicture(icon.entry.icon) ? "" : (icon.entry.icon || "")
+                        color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
+                        visible: valid
+                    }
+                    // The artbook's line icons (tick-tock-themes' tt-<key>).
+                    ThemeIcon {
+                        id: line
+                        anchors.centerIn: parent
+                        objectName: "glyph"
+                        width: root.glyphSize; height: width
+                        name: root.bandIcon(icon.entry)
+                        color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
+                        visible: !image.visible && !themed.visible && name !== "" && valid
+                    }
+                    Text {
+                        renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
+                        anchors.centerIn: parent
+                        visible: !image.visible && !themed.visible && !line.visible
+                        text: icon.entry.glyph
+                        color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
+                        font.pixelSize: Math.round(14 * root.drawScale)
+                    }
+                    // A tray app asking for attention: its icon with an amber dot (rule 4.12).
+                    Rectangle {
+                        antialiasing: true
+                        visible: icon.entry.attention
+                        width: 7 * root.drawScale; height: width; radius: width / 2
+                        anchors.right: parent.right; anchors.top: parent.top
+                        anchors.margins: 2
+                        color: root.attentionAmber
+                    }
+                    // Hovering a tray icon lights an amber outline round it
+                    // (motion study "A tray app's pie": 120 ms, shown doubled).
+                    Rectangle {
+                        antialiasing: true
+                        objectName: "hoverOutline"
+                        anchors.fill: parent
+                        radius: width / 2
+                        color: "transparent"
+                        border.color: root.attentionAmber
+                        border.width: 1.5 * root.drawScale
+                        opacity: iconArea.containsMouse ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 240 * root.motionScale } }
+                    }
+                    // The number of connected Bluetooth devices.
+                    Text {
+                        renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
+                        objectName: "count"
+                        visible: icon.entry.id === "bluetooth" && !!root.bluetooth && root.bluetooth.powered && root.bluetooth.connected.length > 0
+                        anchors.right: parent.right; anchors.bottom: parent.bottom
+                        text: visible ? root.bluetooth.connected.length : ""
+                        color: root.attentionAmber
+                        font.pixelSize: Math.round(10 * root.drawScale); font.bold: true
+                    }
+                    // An indicator opens its own pie (openIndicator); a
+                    // press with the move modifier still moves.
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: icon.entry.kind === "status" && root.shown
+                        readonly property bool level: icon.entry.id === "volume" || icon.entry.id === "microphone"
+                        acceptedButtons: level ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
+                        onWheel: (wheel) => {
+                            wheel.accepted = level && root.scrollLevel(icon.entry.id, wheel.angleDelta.x, wheel.angleDelta.y, wheel.inverted)
+                        }
+                        onPressed: (mouse) => {
+                            root.controller.noteActivity()
+                            if (mouse.button === Qt.MiddleButton) {
+                                root.toggleMute(icon.entry.id)
+                                return
                             }
-                            Component.onCompleted: if (band.built) arrive.start()
-                            width: root.iconSize; height: root.iconSize
-                            // In use (the microphone, rule 4.12): an amber disc
-                            // under a dark glyph (plate p. 103).
-                            Rectangle {
-                                antialiasing: true
-                                objectName: "live"
-                                visible: !!icon.entry.live
-                                anchors.centerIn: parent
-                                width: root.iconSize; height: root.iconSize; radius: width / 2
-                                color: root.attentionAmber
-                            }
-                            Image {
-                                smooth: true; mipmap: true
-                                id: image
-                                anchors.centerIn: parent
-                                width: root.pictureSize; height: width
-                                sourceSize: Qt.size(width, height)
-                                // The host provides "image://icon/<name>" (the icon theme).
-                                source: icon.entry.icon && !themed.valid ? "image://icon/" + icon.entry.icon : ""
-                                visible: status === Image.Ready
-                            }
-                            // An icon the app names, not one it draws itself: the theme's
-                            // own for the app where it has one (Ember's app icons).
-                            ThemeIcon {
-                                id: themed
-                                anchors.centerIn: parent
-                                width: root.pictureSize; height: width
-                                name: root.ownPicture(icon.entry.icon) ? "" : (icon.entry.icon || "")
-                                color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
-                                visible: valid
-                            }
-                            // The artbook's line icons (tick-tock-themes' tt-<key>).
-                            ThemeIcon {
-                                id: line
-                                anchors.centerIn: parent
-                                objectName: "glyph"
-                                width: root.glyphSize; height: width
-                                name: root.bandIcon(icon.entry)
-                                color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
-                                visible: !image.visible && !themed.visible && name !== "" && valid
-                            }
-                            Text {
-                                renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
-                                anchors.centerIn: parent
-                                visible: !image.visible && !themed.visible && !line.visible
-                                text: icon.entry.glyph
-                                color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
-                                font.pixelSize: Math.round(14 * root.drawScale)
-                            }
-                            // A tray app asking for attention: its icon with an amber dot (rule 4.12).
-                            Rectangle {
-                                antialiasing: true
-                                visible: icon.entry.attention
-                                width: 7 * root.drawScale; height: width; radius: width / 2
-                                anchors.right: parent.right; anchors.top: parent.top
-                                anchors.margins: 2
-                                color: root.attentionAmber
-                            }
-                            // Hovering a tray icon lights an amber outline round it
-                            // (motion study "A tray app's pie": 120 ms, shown doubled).
-                            Rectangle {
-                                antialiasing: true
-                                objectName: "hoverOutline"
-                                anchors.fill: parent
-                                radius: width / 2
-                                color: "transparent"
-                                border.color: root.attentionAmber
-                                border.width: 1.5 * root.drawScale
-                                opacity: iconArea.containsMouse ? 1 : 0
-                                Behavior on opacity { NumberAnimation { duration: 240 * root.motionScale } }
-                            }
-                            // The number of connected Bluetooth devices.
-                            Text {
-                                renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
-                                objectName: "count"
-                                visible: icon.entry.id === "bluetooth" && !!root.bluetooth && root.bluetooth.powered && root.bluetooth.connected.length > 0
-                                anchors.right: parent.right; anchors.bottom: parent.bottom
-                                text: visible ? root.bluetooth.connected.length : ""
-                                color: root.attentionAmber
-                                font.pixelSize: Math.round(10 * root.drawScale); font.bold: true
-                            }
-                            // An indicator opens its own pie (openIndicator); a
-                            // press with the move modifier still moves.
-                            MouseArea {
-                                anchors.fill: parent
-                                enabled: icon.entry.kind === "status" && root.shown
-                                readonly property bool level: icon.entry.id === "volume" || icon.entry.id === "microphone"
-                                acceptedButtons: level ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
-                                onWheel: (wheel) => {
-                                    wheel.accepted = level && root.scrollLevel(icon.entry.id, wheel.angleDelta.x, wheel.angleDelta.y, wheel.inverted)
-                                }
-                                onPressed: (mouse) => {
-                                    root.controller.noteActivity()
-                                    if (mouse.button === Qt.MiddleButton) {
-                                        root.toggleMute(icon.entry.id)
-                                        return
-                                    }
-                                    const r = mapToItem(root, 0, 0, width, height)
-                                    const id = icon.entry.id
-                                    root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y))
-                                    if (mouse.modifiers & root.moveModifier) root.fanOnClick = { kind: "ind:" + id, from: r }
-                                    else root.openIndicator(id, true, r)
-                                }
-                                onPositionChanged: (mouse) => {
-                                    const p = mapToItem(root, mouse.x, mouse.y)
-                                    if (!root.pressMoved(p, mouse.modifiers) && pie.open) controls.pointerMoved(p.x, p.y)
-                                }
-                                onReleased: (mouse) => {
-                                    if (mouse.button === Qt.MiddleButton) return
-                                    const p = mapToItem(root, mouse.x, mouse.y)
-                                    if (root.pressReleased(p)) return
-                                    if (pie.open) root.releaseToPie(p)
-                                }
-                                onCanceled: root.pressReleased(root.dragAt)
-                            }
-                            // Tray apps (rule 4.14): a click activates the app; a
-                            // right-click opens its own menu as a fan from the icon.
-                            MouseArea {
-                                id: iconArea
-                                anchors.fill: parent
-                                enabled: icon.entry.kind === "tray" && root.shown
-                                hoverEnabled: true
-                                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                onPressed: (mouse) => {
-                                    root.controller.noteActivity()
-                                    const r = mapToItem(root, 0, 0, width, height)
-                                    if (mouse.button === Qt.RightButton || icon.entry.itemIsMenu) {
-                                        root.openFan("app:" + icon.entry.id, mouse.button === Qt.RightButton, r)
-                                    } else if (root.tray) {
-                                        const g = mapToGlobal(mouse.x, mouse.y)
-                                        root.tray.activate(icon.entry.id, Math.round(g.x), Math.round(g.y))
-                                        root.trayActivated(icon.entry.id)
-                                    }
-                                }
-                                onPressedChanged: root.trayIconPressed = pressed
-                                onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerMoved(p.x, p.y) } }
-                                onReleased: (mouse) => { if (pie.open && mouse.button === Qt.RightButton) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerReleased(p.x, p.y) } }
+                            const r = mapToItem(root, 0, 0, width, height)
+                            const id = icon.entry.id
+                            root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y))
+                            if (mouse.modifiers & root.moveModifier) root.fanOnClick = { kind: "ind:" + id, from: r }
+                            else root.openIndicator(id, true, r)
+                        }
+                        onPositionChanged: (mouse) => {
+                            const p = mapToItem(root, mouse.x, mouse.y)
+                            if (!root.pressMoved(p, mouse.modifiers) && pie.open) controls.pointerMoved(p.x, p.y)
+                        }
+                        onReleased: (mouse) => {
+                            if (mouse.button === Qt.MiddleButton) return
+                            const p = mapToItem(root, mouse.x, mouse.y)
+                            if (root.pressReleased(p)) return
+                            if (pie.open) root.releaseToPie(p)
+                        }
+                        onCanceled: root.pressReleased(root.dragAt)
+                    }
+                    // Tray apps (rule 4.14): a click activates the app; a
+                    // right-click opens its own menu as a fan from the icon.
+                    MouseArea {
+                        id: iconArea
+                        anchors.fill: parent
+                        enabled: icon.entry.kind === "tray" && root.shown
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onPressed: (mouse) => {
+                            root.controller.noteActivity()
+                            const r = mapToItem(root, 0, 0, width, height)
+                            if (mouse.button === Qt.RightButton || icon.entry.itemIsMenu) {
+                                root.openFan("app:" + icon.entry.id, mouse.button === Qt.RightButton, r)
+                            } else if (root.tray) {
+                                const g = mapToGlobal(mouse.x, mouse.y)
+                                root.tray.activate(icon.entry.id, Math.round(g.x), Math.round(g.y))
+                                root.trayActivated(icon.entry.id)
                             }
                         }
+                        onPressedChanged: root.trayIconPressed = pressed
+                        onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerMoved(p.x, p.y) } }
+                        onReleased: (mouse) => { if (pie.open && mouse.button === Qt.RightButton) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerReleased(p.x, p.y) } }
                     }
                 }
             }

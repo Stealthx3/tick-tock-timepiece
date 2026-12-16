@@ -1155,6 +1155,87 @@ private Q_SLOTS:
         }
     }
 
+    // Centered, the icons are split evenly between the bands (rule 4.8), so
+    // when one goes another may have to cross the clock. It is the same icon
+    // in a new place: its item stays, and it never fades in as if it had just
+    // come (the animation gaps of 2026-12-16, "5-tray-leaves"). The same when
+    // a dodge to a corner puts all of them in one band, and on the way back.
+    void iconsCrossTheClock()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        const QStringList ids{QStringLiteral("volume"), QStringLiteral("network"), QStringLiteral("bluetooth"), QStringLiteral("battery")};
+        m_view->setProperty("alwaysShown", ids);
+        const auto item = [&](const QString &id) { return findItem(w->contentItem(), QStringLiteral("icon-") + id); };
+        const auto shown = [&] {
+            QVariantList out;
+            for (const QString &id : ids) {
+                QVariant rect;
+                QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, rect), Q_ARG(QVariant, id));
+                out << rect;
+            }
+            return out;
+        };
+        // Where the layout says each icon is, it is drawn (within the whole
+        // pixel its row is centred on), in the band it belongs to.
+        const auto inPlace = [&] {
+            const QVariantList rects = shown();
+            for (int i = 0; i < ids.size(); ++i) {
+                QQuickItem *icon = item(ids.at(i));
+                if (!icon || QLineF(icon->mapRectToItem(m_view, QRectF(0, 0, icon->width(), icon->height())).center(), rects.at(i).toRectF().center()).length() > 1.5) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        QTRY_VERIFY(inPlace());
+        QTest::qWait(50);
+        QList<QPointer<QQuickItem>> held;
+        for (const QString &id : ids) {
+            held << QPointer<QQuickItem>(item(id));
+            QTRY_COMPARE(held.last()->opacity(), 1.0);
+        }
+        const auto bandOf = [&](int i) {
+            QQuickItem *in = item(ids.at(i));
+            while (in && !in->objectName().startsWith(u"band-")) {
+                in = in->parentItem();
+            }
+            return in ? in->objectName() : QString();
+        };
+        QCOMPARE(bandOf(2), QStringLiteral("band-before")); // five icons with the tray app: three before the clock
+        m_view->setProperty("motionScale", 3.0);
+        const auto stay = [&](const char *what) {
+            for (int frame = 0; frame < 40; ++frame) {
+                for (const QPointer<QQuickItem> &icon : held) {
+                    QVERIFY2(icon, qPrintable(QStringLiteral("%1: an icon that stayed was made anew").arg(QLatin1String(what))));
+                    QVERIFY2(icon->opacity() == 1.0, qPrintable(QStringLiteral("%1: %2 fades").arg(QLatin1String(what), icon->objectName())));
+                }
+                QTest::qWait(10);
+            }
+            m_view->setProperty("motionScale", 0.0);
+            QTRY_VERIFY2(inPlace(), what);
+            m_view->setProperty("motionScale", 3.0);
+        };
+        const QVariant apps = tray->property("items");
+        tray->setProperty("items", QVariantList{});
+        QTRY_COMPARE(bandOf(2), QStringLiteral("band-after")); // two and two
+        stay("a tray icon left");
+        tray->setProperty("items", apps);
+        QTRY_COMPARE(bandOf(2), QStringLiteral("band-before"));
+        stay("a tray icon came");
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-right"));
+        QTRY_COMPARE(bandOf(0), QStringLiteral("band-after")); // aligned: one band
+        stay("to a corner");
+        m_controller->setProperty("defaultPlacement", QStringLiteral("right-top"));
+        stay("to a side edge");
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+        QTRY_COMPARE(bandOf(0), QStringLiteral("band-before"));
+        stay("back to the middle");
+        m_view->setProperty("motionScale", 0.0);
+        m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume")});
+    }
+
     // Going behind a fullscreen app fades; gone (the host unmaps) only then.
     void fadesBehind()
     {
