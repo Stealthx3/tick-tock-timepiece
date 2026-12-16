@@ -4019,6 +4019,11 @@ private Q_SLOTS:
         QTRY_VERIFY(field("from") && field("to"));
         QCOMPARE(field("from")->property("text").toString(), QStringLiteral("9:00 AM"));
         QCOMPARE(field("to")->property("text").toString(), QStringLiteral("5:30 PM"));
+        const auto whole = [&](const char *end) { // in any style's padding
+            QQuickItem *f = field(end);
+            return f->property("contentWidth").toDouble() <= f->width() - f->property("leftPadding").toDouble() - f->property("rightPadding").toDouble();
+        };
+        QVERIFY(whole("from") && whole("to"));
         const auto type = [&](const char *end, const char *text) {
             QVERIFY(QQuickTest::qWaitForPolish(sw));
             QQuickItem *f = field(end);
@@ -4032,6 +4037,7 @@ private Q_SLOTS:
         type("to", "10:15 pm");
         QTRY_COMPARE(schedule(), QStringLiteral("Mon 09:00-22:15"));
         QTRY_COMPARE(field("to")->property("text").toString(), QStringLiteral("10:15 PM"));
+        QTRY_VERIFY(whole("to"));
         // No time: the old one stays, and shows again.
         type("to", "later");
         QTRY_COMPARE(field("to")->property("text").toString(), QStringLiteral("10:15 PM"));

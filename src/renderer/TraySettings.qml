@@ -195,7 +195,9 @@ Pane {
         color: settings.ink
         background: null
         horizontalAlignment: Text.AlignHCenter
-        implicitWidth: Math.max(52, contentWidth + 16)
+        // Its own, not the style's: Breeze's cut the first digit off.
+        leftPadding: 8; rightPadding: 8
+        implicitWidth: Math.max(52, Math.ceil(contentWidth) + leftPadding + rightPadding + 2)
         onEditingFinished: {
             const time = format.twelveHour ? format.toStored(text) : text
             if (time !== "" && time !== stored) chosen(time)
