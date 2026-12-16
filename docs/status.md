@@ -2,6 +2,46 @@
 
 Per-PR entries are in docs/status/, newest first by file name.
 
+## Start here: handover of 2026-12-16
+
+For the next session on The Timepiece. Everything up to #173 is merged; no pull request is open. Open points and interface needs are further down, under those headings; this section has what is next and what is easy to get wrong.
+
+### Next: study 5 of the animations plan (round 32)
+
+The maintainer approved eight motion studies on 2026-12-16; number 5 is The Timepiece's. Its times and curves are on the animations thread's study page: ask the integration session for it before building. With effects off everything happens at once, as today.
+
+1. **A tray icon leaves.** Today it is gone, and the band is shorter, in the next frame. Proposed in the audit: the leaving icon fades (240 ms, as icons arrive) and the others slide together.
+   - `BandIconModel` (`src/renderer/bandiconmodel.*`) removes a gone icon's row at once, so nothing is left to fade. The row has to stay until its fade is over, take no clicks and not be read by a screen reader meanwhile, and come back to life if the same key returns before that.
+   - The band's length and each icon's place come from the icon list, in one step with no motion (LW-35). The centered bands share the icons evenly (rule 4.8), so one icon leaving can move another across the clock, and the clock's bands change length on both sides.
+   - Since #167 all icons are one set for both bands, and an icon that stays is never made anew: the audit's other find, Bluetooth fading in as if new, is fixed by that (renderer `iconsCrossTheClock`). To be confirmed on screen.
+2. **The clock's ring and hint under the pointer** appear and go in one step; the icons beside them fade. The audit proposes the icons' 240 ms and notes that the studies light the overview button's and the icons' rings in 120 ms.
+   - The ring is the plate's border in `ClockFace.qml` (`hovered`): amber and 2 wide, but on the digital bead 1 wide in the text's colour, as its minutes lie at the rim. The hint is `clockTip` in `Timepiece.qml`, after 600 ms.
+
+### Also open
+
+- Not explained: `renderer.timepiece` once stood still for an hour in a container (2026-12-16, 11 s of CPU used), and not in the runs since. If it happens again, take its stacks before ending it.
+- Not tried on NVIDIA, nor with a real screen turned off (#169).
+- For the artbook: the standing wide face, the five beads, and AM and PM. The maintainer decided all three from pictures; no plate shows them.
+- The "In full screen" switch in Tray settings has the control style's colours; plate p. 98's is amber when on.
+
+### How the clock is put together
+
+- **Where it is and how long its parts are:** the core's `Parts` (`src/core/placement.h`), one property on the controller, written as a whole and never worked out from the controller's own answers. That was the binding loop of #163.
+- **Every change of place or shape** is one transition, `pose` in `Timepiece.qml`: the outline, how far it is folded (`bead`) and which face shows (`faces`). `ClockFace.qml` draws from those numbers (`fold`, `weights`) and starts no transition of its own for them, so plate and contents agree in every frame. The table of every animation against the five faces is in `docs/status/2026-12-16-face-motion.md`.
+- **The time** is written by one object, `TimeFormat.qml`, for the faces, the bead's length, the screen reader and the schedules. `src/host/plasmatime.*` follows Plasma's files.
+- **What costs frames:** nothing may run while nothing happens. Seconds are followed only where the second hand can be seen (`secondsSeen`); e2e `idle` counts the frames.
+- **Controls in Tray settings** are drawn whole here. Plasma gives the host Breeze's control style, and a style's own text does not survive a background of ours.
+
+### Testing: what is easy to get wrong
+
+- A whole run takes about 20 to 30 minutes. Compositing cases need a render device; in a container also `--cap-add SYS_NICE`, or KWin does not start.
+- The e2e cases run without motion unless they set `TT_MOTION_ARGS`; a fault in an animation does not show without it.
+- Anything that writes the time depends on the machine's region: give the test its own (`timeLocale`, `SetNow`, e2e `timeformat`).
+- The shell's job without Plasma runs the renderer test on Arch's newest Qt; this project's own CI does not run it. Try a change to pointer tests there too.
+- In a test, never move the pointer twice to the same pixel and expect a move (#173).
+- KWin's virtual screen cannot be turned off; `idle` pauses the nested KWin instead.
+- Useful D-Bus properties for tests: `Frame`, `FramesDrawn`, `ClockRect`, `Footprint`, `ClockText`; methods `SetNow`, `SetReleaseVelocity`, `Snapshot`.
+
 ## The icons in a band are kept by key (2026-12-10, branch `fix/band-icons-keyed`, after #139)
 
 - The icons' Repeater had the icon list itself as its model. Every status tick, tray change or rule rebuilt every icon in the band, which dropped their hover and animation state and cost frames.
