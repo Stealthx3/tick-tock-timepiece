@@ -88,6 +88,11 @@ if(TICKTOCK_BUILD_RENDERER AND _have_engine_qml)
     endif()
     set_tests_properties(tick-tock-timepiece.renderer.timepiece PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-data;XDG_STATE_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-state")
+    # The faces' texts inside their plates, at a ratio of 1.25 too (2026-12-16).
+    add_test(NAME tick-tock-timepiece.renderer.text-inside-125
+        COMMAND tick-tock-timepiece.renderer.timepiece textInsideThePlate beadFollowsTheFace)
+    set_tests_properties(tick-tock-timepiece.renderer.text-inside-125 PROPERTIES
+        ENVIRONMENT "QT_SCALE_FACTOR=1.25;QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-config-125;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-data-125;XDG_STATE_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-state-125")
 elseif(TICKTOCK_BUILD_RENDERER)
     message(STATUS "tick-tock-timepiece: the renderer test needs the org.ticktock.pieengine, org.ticktock.controls and org.ticktock.input QML modules and the input matrix; skipped")
 endif()
@@ -218,7 +223,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         message(STATUS "tick-tock-timepiece: the e2e case tray needs KF6StatusNotifierItem and Qt Widgets; left out")
     endif()
     if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
-        list(APPEND _cases traypie drag modifierdrag statuskey aim motion announce parts)
+        list(APPEND _cases traypie drag modifierdrag statuskey aim motion announce parts facebeads)
     endif()
     # The clock's home pie from the real tick-tock-home (integration decision
     # 42), when the build is given one: TICKTOCK_HOME_EXECUTABLE (its build's
@@ -312,6 +317,16 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
                 ${_fake_input} $<TARGET_FILE:timepiece-test-window>
                 "${CMAKE_CURRENT_SOURCE_DIR}/e2e" ${_trayapp})
         set_tests_properties(tick-tock-timepiece.e2e.parts-125 PROPERTIES LABELS e2e TIMEOUT 180
+            ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=1708x960;TICKTOCK_TEST_SCALE=1.25")
+    endif()
+    if(facebeads IN_LIST _cases AND _kscreen_doctor)
+        # And the beads of the faces.
+        add_test(NAME tick-tock-timepiece.e2e.facebeads-125
+            COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run-e2e.sh" facebeads
+                $<TARGET_FILE:tick-tock-timepiece> "${_qml_path}"
+                ${_fake_input} $<TARGET_FILE:timepiece-test-window>
+                "${CMAKE_CURRENT_SOURCE_DIR}/e2e" ${_trayapp})
+        set_tests_properties(tick-tock-timepiece.e2e.facebeads-125 PROPERTIES LABELS e2e TIMEOUT 180
             ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=1708x960;TICKTOCK_TEST_SCALE=1.25")
     endif()
     if(crash IN_LIST _cases)

@@ -273,19 +273,19 @@ QVariantMap TimepieceController::parts() const
 {
     return {{QStringLiteral("thickness"), m_parts.thickness},
             {QStringLiteral("clock"), m_parts.clock},
-            {QStringLiteral("sideClock"), m_parts.sideClock},
             {QStringLiteral("before"), m_parts.before},
             {QStringLiteral("after"), m_parts.after},
-            {QStringLiteral("aligned"), m_parts.aligned}};
+            {QStringLiteral("aligned"), m_parts.aligned},
+            {QStringLiteral("bead"), m_parts.bead}};
 }
 void TimepieceController::setParts(const QVariantMap &parts)
 {
     const Parts p{parts.value(QStringLiteral("thickness")).toDouble(),
                   parts.value(QStringLiteral("clock")).toDouble(),
-                  parts.value(QStringLiteral("sideClock")).toDouble(),
                   parts.value(QStringLiteral("before")).toDouble(),
                   parts.value(QStringLiteral("after")).toDouble(),
-                  parts.value(QStringLiteral("aligned")).toDouble()};
+                  parts.value(QStringLiteral("aligned")).toDouble(),
+                  parts.value(QStringLiteral("bead")).toDouble()};
     if (p == m_parts) {
         return;
     }

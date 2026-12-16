@@ -1106,11 +1106,27 @@ Item {
     }
     readonly property real clockSize: 44 * drawScale
     /// The wide digital face spells out the time, day and date in a capsule
-    /// (plate p. 85), so its clock is longer along the edge.
-    readonly property real clockLength: vertical ? sideClockLength : flatClockLength
-    /// On the top and bottom edges, and on a side edge, wherever it is now.
-    readonly property real flatClockLength: face === "wide-digital" ? 104 * drawScale : clockSize
-    readonly property real sideClockLength: clockSize
+    /// (plate p. 85), so its clock is longer along the edge, on every edge
+    /// (the maintainer, 2026-12-16).
+    readonly property real clockLength: face === "wide-digital" ? 104 * drawScale : clockSize
+    /// The bead's length along the edge: 75 % of the clock (rule 4.22), but
+    /// the wide digital face's bead only as long as its time needs (the
+    /// maintainer's exception, 2026-12-16), lying or standing. Steady: by the
+    /// widest time of the day in the face's format, not the time it is. In
+    /// the capsule's units, 44 across, as ClockFace lays it out.
+    readonly property real beadUnits: {
+        if (face !== "wide-digital") return 44
+        const two = n => (n < 10 ? "0" : "") + n
+        let hours = 0, minutes = 0
+        if (timeMetrics.height <= 0) return 78 // (read, so that another font measures again)
+        for (let i = 0; i < 24; ++i) hours = Math.max(hours, timeMetrics.advanceWidth(two(i)))
+        for (let i = 0; i < 60; ++i) minutes = Math.max(minutes, timeMetrics.advanceWidth(two(i)))
+        // Its digits are 22 high (ClockFace), with 11 at each end. Standing,
+        // hours over minutes with the bar need 76.
+        return Math.max(76, Math.min(104, 22 + 22 * (hours + timeMetrics.advanceWidth(":") + minutes) / 100))
+    }
+    readonly property real beadLength: 0.75 * clockSize * beadUnits / 44
+    FontMetrics { id: timeMetrics; font.pixelSize: 100 }
     /// The outer bands' thickness (plates: about 0.6 of the clock).
     readonly property real pillThickness: 26.4 * drawScale
     /// The core pill's thickness (plates: 0.70 of the clock), raised above the bands.
@@ -1233,7 +1249,7 @@ Item {
     // What the core works out every placement's length from, in one write.
     // Only what was measured: nothing here may read what the controller
     // answers (vertical, centeredLayout, orderDirection, the presence), nor
-    // clockLength or segments, which do. It used to, and went round in a
+    // segments, which do. It used to, and went round in a
     // circle: the segments could keep the length of the edge it had just
     // left, with the clock over the buttons (the maintainer, 2026-12-16).
     Binding {
@@ -1241,10 +1257,11 @@ Item {
         property: "parts"
         value: {
             const n = root.icons.length
-            return { thickness: root.clockSize, clock: root.flatClockLength, sideClock: root.sideClockLength,
+            return { thickness: root.clockSize, clock: root.clockLength,
                      before: root.bandLength(Math.ceil(n / 2)) + root.buttonSize,
                      after: root.buttonSize + root.bandLength(Math.floor(n / 2)),
-                     aligned: 2 * root.buttonSize + root.bandLength(n) }
+                     aligned: 2 * root.buttonSize + root.bandLength(n),
+                     bead: root.beadLength }
         }
     }
     Binding { target: root.controller; property: "pillThickness"; value: root.pillThickness }
@@ -1282,11 +1299,21 @@ Item {
 
     readonly property rect clockRect: {
         const r = segmentRect("clock", clockSize)
-        // The bead is the clock folded to its round size (rule 4.18), at
-        // 75 % (rule 4.22).
-        const d = presence === "bead" ? 0.75 * clockSize : clockSize
-        return folded ? Qt.rect(controller.clock.x - d / 2, controller.clock.y - d / 2, d, d)
-                      : Qt.rect(r.x, r.y, vertical ? clockSize : clockLength, clockSize)
+        // The bead is the clock in its own shape (round, or the wide face's
+        // capsule along the edge: the maintainer, 2026-12-16), at 75 % (rule
+        // 4.22; its length is beadLength).
+        const bead = presence === "bead"
+        const along = bead ? beadLength : clockLength, across = bead ? 0.75 * clockSize : clockSize
+        const w = vertical ? across : along, h = vertical ? along : across
+        return folded ? Qt.rect(controller.clock.x - w / 2, controller.clock.y - h / 2, w, h)
+                      : Qt.rect(r.x, r.y, w, h)
+    }
+    /// Is this point on the clock itself: its disc, or the wide face's capsule?
+    function onClockPlate(x, y) {
+        const c = clockRect, rad = Math.min(c.width, c.height) / 2
+        const nx = Math.max(c.x + rad, Math.min(c.x + c.width - rad, x))
+        const ny = Math.max(c.y + rad, Math.min(c.y + c.height - rad, y))
+        return Math.hypot(x - nx, y - ny) <= rad
     }
     /// All of The Timepiece on screen, for the pie engine (Anchor::hostRect):
     /// the footprint, and the clock where it bulges past the pills.
@@ -1373,6 +1400,18 @@ Item {
     property real turnAngle: 0
     property real turnShiftX: 0
     property real turnShiftY: 0
+    /// The wide face's capsule, still lying along its old edge, reaches past
+    /// the clock's new spot in the corner: kept as far from the screen's
+    /// edges as it comes to rest, less and less as it turns.
+    readonly property point turnKeep: {
+        if (!turning || clockLength <= clockSize) return Qt.point(0, 0)
+        const r = clockRect, t = clockSize / 2, s = (clockLength - clockSize) / 2
+        const m = Math.min(r.x, r.y, width - r.x - r.width, height - r.y - r.height)
+        const a = turnAngle * Math.PI / 180, on = s * Math.abs(Math.cos(a)) + t, off = s * Math.abs(Math.sin(a)) + t
+        const hx = m + (vertical ? off : on), hy = m + (vertical ? on : off)
+        const x = controller.clock.x + turnShiftX, y = controller.clock.y + turnShiftY
+        return Qt.point(Math.max(hx, Math.min(width - hx, x)) - x, Math.max(hy, Math.min(height - hy, y)) - y)
+    }
     property bool wasVertical: controller.vertical
     property point clockWas
     property string presenceWas: ""
@@ -1805,9 +1844,12 @@ Item {
     function releaseToPie(p) {
         const stroke = Math.hypot(p.x - pressAt.x, p.y - pressAt.y) > Qt.styleHints.startDragDistance
         if (stroke) controls.pointerReleased(p.x, p.y)
-        // The engine's own way to end a press without choosing
-        // (tick-tock-pie-engine#77); before it, a release with no position.
-        else if (typeof pie.pointerCancelled === "function") pie.pointerCancelled()
+        else releaseAsClick()
+    }
+    /// The press ends with nothing chosen and its fan open: the engine's own
+    /// way (tick-tock-pie-engine#77); before it, a release with no position.
+    function releaseAsClick() {
+        if (typeof pie.pointerCancelled === "function") pie.pointerCancelled()
         else controls.pointerReleased(NaN, NaN)
     }
     function startMove(fromPress) {
@@ -2043,7 +2085,7 @@ Item {
         z: 1
         transform: [
             Rotation { origin.x: root.controller.clock.x; origin.y: root.controller.clock.y; angle: root.turnAngle },
-            Translate { x: root.turnShiftX + root.dragShiftX; y: root.turnShiftY + root.dragShiftY }
+            Translate { x: root.turnShiftX + root.turnKeep.x + root.dragShiftX; y: root.turnShiftY + root.turnKeep.y + root.dragShiftY }
         ]
         // Going behind a fullscreen app is a fade of the whole Timepiece
         // (maintainer, 2026-12-04); the host unmaps when it ends (gone).
@@ -2231,9 +2273,7 @@ Item {
                 /// How far its icons are gathered into the clock (1: in place).
                 readonly property real gathered: Math.min(1, (root.vertical ? r.height : r.width) / Math.max(1, root.bandLength(bandIcons.length)))
                 readonly property bool holdsStatus: root.hasStatus(bandIcons)
-                /// Built and shown once: icons created after this arrive (fade in).
-                property bool built: false
-                Component.onCompleted: Qt.callLater(() => { built = true })
+                Component.onCompleted: if (modelData === "before") body.beforeBand = band; else body.afterBand = band
                 objectName: "band-" + modelData
                 // For screen readers (phase 7.1): a group naming what it holds.
                 Accessible.role: Accessible.Grouping
@@ -2290,178 +2330,208 @@ Item {
                     }
                     onCanceled: root.pressReleased(root.dragAt)
                 }
-                Grid {
-                    anchors.centerIn: parent
-                    scale: band.gathered
-                    columns: root.vertical ? 1 : band.bandIcons.length
-                    Repeater {
-                        // Kept by key (BandIconModel): a change to one icon,
-                        // or one that comes or goes, leaves the others'
-                        // delegates, their hover and their animations alone.
-                        model: BandIconModel { items: band.bandIcons }
-                        delegate: Item {
-                            id: icon
-                            required property var entry
-                            objectName: "icon-" + entry.id
-                            // A status icon reads its state; a tray app says when it needs attention.
-                            Accessible.role: Accessible.Button
-                            Accessible.name: entry.label
-                            Accessible.description: entry.kind === "status" ? root.indicatorState(entry.id)
-                                                    : entry.attention ? "Needs attention" : ""
-                            // A screen reader's press does what a click does (TP-15).
-                            Accessible.onPressAction: root.pressIcon(entry)
-                            rotation: -root.turnAngle // upright while the pills turn
-                            // An icon that comes into a band already shown
-                            // fades in; the others stay as they are.
-                            // PLACEHOLDER: no motion study covers an icon
-                            // arriving (open point); 240 ms, as the hover
-                            // outline's 120 ms shown doubled.
-                            NumberAnimation on opacity {
-                                id: arrive
-                                running: false
-                                from: 0; to: 1
-                                duration: 240 * root.motionScale
+            }
+        }
+
+        // The icons, one set for both bands, kept by key (BandIconModel): a
+        // change to one, or one that comes or goes, leaves the others' items,
+        // their hover and their animations alone. Centered, the icons are
+        // split evenly (rule 4.8), so one that goes can send another across
+        // the clock: it only moves to the other band, it is not a new one.
+        property Item beforeBand: null
+        property Item afterBand: null
+        /// The icons of the start are there: those created after it arrive.
+        property bool iconsShown: false
+        Component.onCompleted: Qt.callLater(() => { iconsShown = true })
+        Repeater {
+            model: BandIconModel { items: root.icons }
+            delegate: Item {
+                id: slot
+                required property var entry
+                required property int index
+                readonly property bool before: index < root.splitAt
+                readonly property Item band: before ? body.beforeBand : body.afterBand
+                readonly property int place: before ? index : index - root.splitAt
+                readonly property int places: before ? root.splitAt : root.icons.length - root.splitAt
+                readonly property real gathered: band ? band.gathered : 1
+                /// Its middle in the band: a row centred there, on whole
+                /// pixels (as anchors.centerIn does), gathered to its middle.
+                function half(v) { const w = Math.floor(v); return w % 2 ? (w + 1) / 2 : w / 2 }
+                readonly property point middle: {
+                    if (!band) return Qt.point(0, 0)
+                    const size = root.iconSize, row = places * size
+                    const along = half(root.vertical ? band.height : band.width) - half(row) + row / 2
+                                  + (place + 0.5 - places / 2) * size * gathered
+                    const across = half(root.vertical ? band.width : band.height) - half(size) + size / 2
+                    return root.vertical ? Qt.point(across, along) : Qt.point(along, across)
+                }
+                Item {
+                    id: icon
+                    readonly property var entry: slot.entry
+                    objectName: "icon-" + entry.id
+                    // Drawn in its band (its place, its hover and, for screen
+                    // readers, its group), and in the band's order there.
+                    parent: slot.band || slot
+                    z: slot.index / 1000
+                    x: slot.middle.x - width / 2; y: slot.middle.y - height / 2
+                    scale: slot.gathered
+                    // A status icon reads its state; a tray app says when it needs attention.
+                    Accessible.role: Accessible.Button
+                    Accessible.name: entry.label
+                    Accessible.description: entry.kind === "status" ? root.indicatorState(entry.id)
+                                            : entry.attention ? "Needs attention" : ""
+                    // A screen reader's press does what a click does (TP-15).
+                    Accessible.onPressAction: root.pressIcon(entry)
+                    rotation: -root.turnAngle // upright while the pills turn
+                    // An icon that comes while the bands are shown
+                    // fades in; the others stay as they are.
+                    // PLACEHOLDER: no motion study covers an icon
+                    // arriving (open point); 240 ms, as the hover
+                    // outline's 120 ms shown doubled.
+                    NumberAnimation on opacity {
+                        id: arrive
+                        running: false
+                        from: 0; to: 1
+                        duration: 240 * root.motionScale
+                    }
+                    Component.onCompleted: if (body.iconsShown) arrive.start()
+                    width: root.iconSize; height: root.iconSize
+                    // In use (the microphone, rule 4.12): an amber disc
+                    // under a dark glyph (plate p. 103).
+                    Rectangle {
+                        antialiasing: true
+                        objectName: "live"
+                        visible: !!icon.entry.live
+                        anchors.centerIn: parent
+                        width: root.iconSize; height: root.iconSize; radius: width / 2
+                        color: root.attentionAmber
+                    }
+                    Image {
+                        smooth: true; mipmap: true
+                        id: image
+                        anchors.centerIn: parent
+                        width: root.pictureSize; height: width
+                        sourceSize: Qt.size(width, height)
+                        // The host provides "image://icon/<name>" (the icon theme).
+                        source: icon.entry.icon && !themed.valid ? "image://icon/" + icon.entry.icon : ""
+                        visible: status === Image.Ready
+                    }
+                    // An icon the app names, not one it draws itself: the theme's
+                    // own for the app where it has one (Ember's app icons).
+                    ThemeIcon {
+                        id: themed
+                        anchors.centerIn: parent
+                        width: root.pictureSize; height: width
+                        name: root.ownPicture(icon.entry.icon) ? "" : (icon.entry.icon || "")
+                        color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
+                        visible: valid
+                    }
+                    // The artbook's line icons (tick-tock-themes' tt-<key>).
+                    ThemeIcon {
+                        id: line
+                        anchors.centerIn: parent
+                        objectName: "glyph"
+                        width: root.glyphSize; height: width
+                        name: root.bandIcon(icon.entry)
+                        color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
+                        visible: !image.visible && !themed.visible && name !== "" && valid
+                    }
+                    Text {
+                        renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
+                        anchors.centerIn: parent
+                        visible: !image.visible && !themed.visible && !line.visible
+                        text: icon.entry.glyph
+                        color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
+                        font.pixelSize: Math.round(14 * root.drawScale)
+                    }
+                    // A tray app asking for attention: its icon with an amber dot (rule 4.12).
+                    Rectangle {
+                        antialiasing: true
+                        visible: icon.entry.attention
+                        width: 7 * root.drawScale; height: width; radius: width / 2
+                        anchors.right: parent.right; anchors.top: parent.top
+                        anchors.margins: 2
+                        color: root.attentionAmber
+                    }
+                    // Hovering a tray icon lights an amber outline round it
+                    // (motion study "A tray app's pie": 120 ms, shown doubled).
+                    Rectangle {
+                        antialiasing: true
+                        objectName: "hoverOutline"
+                        anchors.fill: parent
+                        radius: width / 2
+                        color: "transparent"
+                        border.color: root.attentionAmber
+                        border.width: 1.5 * root.drawScale
+                        opacity: iconArea.containsMouse ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 240 * root.motionScale } }
+                    }
+                    // The number of connected Bluetooth devices.
+                    Text {
+                        renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
+                        objectName: "count"
+                        visible: icon.entry.id === "bluetooth" && !!root.bluetooth && root.bluetooth.powered && root.bluetooth.connected.length > 0
+                        anchors.right: parent.right; anchors.bottom: parent.bottom
+                        text: visible ? root.bluetooth.connected.length : ""
+                        color: root.attentionAmber
+                        font.pixelSize: Math.round(10 * root.drawScale); font.bold: true
+                    }
+                    // An indicator opens its own pie (openIndicator); a
+                    // press with the move modifier still moves.
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: icon.entry.kind === "status" && root.shown
+                        readonly property bool level: icon.entry.id === "volume" || icon.entry.id === "microphone"
+                        acceptedButtons: level ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
+                        onWheel: (wheel) => {
+                            wheel.accepted = level && root.scrollLevel(icon.entry.id, wheel.angleDelta.x, wheel.angleDelta.y, wheel.inverted)
+                        }
+                        onPressed: (mouse) => {
+                            root.controller.noteActivity()
+                            if (mouse.button === Qt.MiddleButton) {
+                                root.toggleMute(icon.entry.id)
+                                return
                             }
-                            Component.onCompleted: if (band.built) arrive.start()
-                            width: root.iconSize; height: root.iconSize
-                            // In use (the microphone, rule 4.12): an amber disc
-                            // under a dark glyph (plate p. 103).
-                            Rectangle {
-                                antialiasing: true
-                                objectName: "live"
-                                visible: !!icon.entry.live
-                                anchors.centerIn: parent
-                                width: root.iconSize; height: root.iconSize; radius: width / 2
-                                color: root.attentionAmber
-                            }
-                            Image {
-                                smooth: true; mipmap: true
-                                id: image
-                                anchors.centerIn: parent
-                                width: root.pictureSize; height: width
-                                sourceSize: Qt.size(width, height)
-                                // The host provides "image://icon/<name>" (the icon theme).
-                                source: icon.entry.icon && !themed.valid ? "image://icon/" + icon.entry.icon : ""
-                                visible: status === Image.Ready
-                            }
-                            // An icon the app names, not one it draws itself: the theme's
-                            // own for the app where it has one (Ember's app icons).
-                            ThemeIcon {
-                                id: themed
-                                anchors.centerIn: parent
-                                width: root.pictureSize; height: width
-                                name: root.ownPicture(icon.entry.icon) ? "" : (icon.entry.icon || "")
-                                color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
-                                visible: valid
-                            }
-                            // The artbook's line icons (tick-tock-themes' tt-<key>).
-                            ThemeIcon {
-                                id: line
-                                anchors.centerIn: parent
-                                objectName: "glyph"
-                                width: root.glyphSize; height: width
-                                name: root.bandIcon(icon.entry)
-                                color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
-                                visible: !image.visible && !themed.visible && name !== "" && valid
-                            }
-                            Text {
-                                renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
-                                anchors.centerIn: parent
-                                visible: !image.visible && !themed.visible && !line.visible
-                                text: icon.entry.glyph
-                                color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
-                                font.pixelSize: Math.round(14 * root.drawScale)
-                            }
-                            // A tray app asking for attention: its icon with an amber dot (rule 4.12).
-                            Rectangle {
-                                antialiasing: true
-                                visible: icon.entry.attention
-                                width: 7 * root.drawScale; height: width; radius: width / 2
-                                anchors.right: parent.right; anchors.top: parent.top
-                                anchors.margins: 2
-                                color: root.attentionAmber
-                            }
-                            // Hovering a tray icon lights an amber outline round it
-                            // (motion study "A tray app's pie": 120 ms, shown doubled).
-                            Rectangle {
-                                antialiasing: true
-                                objectName: "hoverOutline"
-                                anchors.fill: parent
-                                radius: width / 2
-                                color: "transparent"
-                                border.color: root.attentionAmber
-                                border.width: 1.5 * root.drawScale
-                                opacity: iconArea.containsMouse ? 1 : 0
-                                Behavior on opacity { NumberAnimation { duration: 240 * root.motionScale } }
-                            }
-                            // The number of connected Bluetooth devices.
-                            Text {
-                                renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
-                                objectName: "count"
-                                visible: icon.entry.id === "bluetooth" && !!root.bluetooth && root.bluetooth.powered && root.bluetooth.connected.length > 0
-                                anchors.right: parent.right; anchors.bottom: parent.bottom
-                                text: visible ? root.bluetooth.connected.length : ""
-                                color: root.attentionAmber
-                                font.pixelSize: Math.round(10 * root.drawScale); font.bold: true
-                            }
-                            // An indicator opens its own pie (openIndicator); a
-                            // press with the move modifier still moves.
-                            MouseArea {
-                                anchors.fill: parent
-                                enabled: icon.entry.kind === "status" && root.shown
-                                readonly property bool level: icon.entry.id === "volume" || icon.entry.id === "microphone"
-                                acceptedButtons: level ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
-                                onWheel: (wheel) => {
-                                    wheel.accepted = level && root.scrollLevel(icon.entry.id, wheel.angleDelta.x, wheel.angleDelta.y, wheel.inverted)
-                                }
-                                onPressed: (mouse) => {
-                                    root.controller.noteActivity()
-                                    if (mouse.button === Qt.MiddleButton) {
-                                        root.toggleMute(icon.entry.id)
-                                        return
-                                    }
-                                    const r = mapToItem(root, 0, 0, width, height)
-                                    const id = icon.entry.id
-                                    root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y))
-                                    if (mouse.modifiers & root.moveModifier) root.fanOnClick = { kind: "ind:" + id, from: r }
-                                    else root.openIndicator(id, true, r)
-                                }
-                                onPositionChanged: (mouse) => {
-                                    const p = mapToItem(root, mouse.x, mouse.y)
-                                    if (!root.pressMoved(p, mouse.modifiers) && pie.open) controls.pointerMoved(p.x, p.y)
-                                }
-                                onReleased: (mouse) => {
-                                    if (mouse.button === Qt.MiddleButton) return
-                                    const p = mapToItem(root, mouse.x, mouse.y)
-                                    if (root.pressReleased(p)) return
-                                    if (pie.open) root.releaseToPie(p)
-                                }
-                                onCanceled: root.pressReleased(root.dragAt)
-                            }
-                            // Tray apps (rule 4.14): a click activates the app; a
-                            // right-click opens its own menu as a fan from the icon.
-                            MouseArea {
-                                id: iconArea
-                                anchors.fill: parent
-                                enabled: icon.entry.kind === "tray" && root.shown
-                                hoverEnabled: true
-                                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                onPressed: (mouse) => {
-                                    root.controller.noteActivity()
-                                    const r = mapToItem(root, 0, 0, width, height)
-                                    if (mouse.button === Qt.RightButton || icon.entry.itemIsMenu) {
-                                        root.openFan("app:" + icon.entry.id, mouse.button === Qt.RightButton, r)
-                                    } else if (root.tray) {
-                                        const g = mapToGlobal(mouse.x, mouse.y)
-                                        root.tray.activate(icon.entry.id, Math.round(g.x), Math.round(g.y))
-                                        root.trayActivated(icon.entry.id)
-                                    }
-                                }
-                                onPressedChanged: root.trayIconPressed = pressed
-                                onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerMoved(p.x, p.y) } }
-                                onReleased: (mouse) => { if (pie.open && mouse.button === Qt.RightButton) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerReleased(p.x, p.y) } }
+                            const r = mapToItem(root, 0, 0, width, height)
+                            const id = icon.entry.id
+                            root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y))
+                            if (mouse.modifiers & root.moveModifier) root.fanOnClick = { kind: "ind:" + id, from: r }
+                            else root.openIndicator(id, true, r)
+                        }
+                        onPositionChanged: (mouse) => {
+                            const p = mapToItem(root, mouse.x, mouse.y)
+                            if (!root.pressMoved(p, mouse.modifiers) && pie.open) controls.pointerMoved(p.x, p.y)
+                        }
+                        onReleased: (mouse) => {
+                            if (mouse.button === Qt.MiddleButton) return
+                            const p = mapToItem(root, mouse.x, mouse.y)
+                            if (root.pressReleased(p)) return
+                            if (pie.open) root.releaseToPie(p)
+                        }
+                        onCanceled: root.pressReleased(root.dragAt)
+                    }
+                    // Tray apps (rule 4.14): a click activates the app; a
+                    // right-click opens its own menu as a fan from the icon.
+                    MouseArea {
+                        id: iconArea
+                        anchors.fill: parent
+                        enabled: icon.entry.kind === "tray" && root.shown
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onPressed: (mouse) => {
+                            root.controller.noteActivity()
+                            const r = mapToItem(root, 0, 0, width, height)
+                            if (mouse.button === Qt.RightButton || icon.entry.itemIsMenu) {
+                                root.openFan("app:" + icon.entry.id, mouse.button === Qt.RightButton, r)
+                            } else if (root.tray) {
+                                const g = mapToGlobal(mouse.x, mouse.y)
+                                root.tray.activate(icon.entry.id, Math.round(g.x), Math.round(g.y))
+                                root.trayActivated(icon.entry.id)
                             }
                         }
+                        onPressedChanged: root.trayIconPressed = pressed
+                        onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerMoved(p.x, p.y) } }
+                        onReleased: (mouse) => { if (pie.open && mouse.button === Qt.RightButton) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerReleased(p.x, p.y) } }
                     }
                 }
             }
@@ -2561,7 +2631,8 @@ Item {
         }
 
         // The clock: the pie button (rules 4.1, 4.6), in the chosen face
-        // (rule 4.3). Folded into the bead it is the round clock alone.
+        // (rule 4.3). Folded into the bead it is that face alone, reduced to
+        // what is readable there.
         Item {
             id: clock
             objectName: "clock"
@@ -2583,7 +2654,7 @@ Item {
             readonly property bool clockPieOpen: pie.open && (root.openPie === "home" || root.openPie === "tray")
             readonly property point clockCentre: Qt.point(root.clockRect.x + root.clockRect.width / 2, root.clockRect.y + root.clockRect.height / 2)
             readonly property bool aimsAtPointer: clockPieOpen && root.handFollowsPointer
-                && Math.hypot(pie.pointer.x - clockCentre.x, pie.pointer.y - clockCentre.y) > root.clockRect.width / 2
+                && !root.onClockPlate(pie.pointer.x, pie.pointer.y)
             readonly property bool aiming: aimsAtPointer || (clockPieOpen && !root.handFollowsPointer && pie.aimedIndex >= 0)
             readonly property real aimAngle: {
                 if (aimsAtPointer) {
@@ -2608,11 +2679,12 @@ Item {
             // theme's `shadow` (ThemePalette.shadow); blur and offset, as
             // fractions of the clock's size, from the theme's
             // shape.clockShadow (tick-tock-themes), else 0.22 and 0.06.
+            readonly property real thickness: Math.min(width, height)
             readonly property var shadowToken: ActiveTheme.theme.shape.clockShadow ?? null
             Rectangle {
                 id: clockShadowSource
                 anchors.fill: parent
-                radius: height / 2
+                radius: clock.thickness / 2
                 antialiasing: true
                 color: themePalette.shadow
                 visible: false
@@ -2623,19 +2695,23 @@ Item {
                 objectName: "clockShadow"
                 source: clockShadowSource
                 anchors.fill: clockShadowSource
-                anchors.topMargin: clock.height * (clock.shadowToken ? clock.shadowToken.offsetY : 0.06)
+                anchors.topMargin: clock.thickness * (clock.shadowToken ? clock.shadowToken.offsetY : 0.06)
                 anchors.bottomMargin: -anchors.topMargin
                 blurEnabled: true
                 blur: 1.0
-                blurMax: Math.max(8, Math.round(clock.height * (clock.shadowToken ? clock.shadowToken.blur : 0.22)))
+                blurMax: Math.max(8, Math.round(clock.thickness * (clock.shadowToken ? clock.shadowToken.blur : 0.22)))
                 autoPaddingEnabled: true
                 z: -1
             }
 
             ClockFace {
+                objectName: "clockFace"
                 anchors.fill: parent
                 rotation: -root.turnAngle // upright while the pills turn
-                face: root.folded ? "minimal" : root.face
+                plateAngle: root.turnAngle // its capsule turns with them
+                face: root.face
+                compact: root.folded
+                beadUnits: root.beadUnits
                 now: root.nowOverride ? root.nowOverride : root.now
                 aiming: clock.aiming
                 aimAngle: clock.aimAngle
@@ -2736,7 +2812,12 @@ Item {
                     const wasBead = root.pressing && root.pressKind === "bead"
                     if (mouse.button === Qt.LeftButton && root.pressReleased(p)) return
                     if (wasBead) { root.controller.openBead(); return } // a click: rule 4.18
-                    if (pie.open && mouse.button === Qt.LeftButton) controls.pointerReleased(p.x, p.y)
+                    if (!pie.open || mouse.button !== Qt.LeftButton) return
+                    // Let go on the clock: a click, so its pie stays open
+                    // with nothing chosen (rule 4.2). The engine's dead zone
+                    // is round; the wide face's ends reach past it.
+                    if (root.clockLength > root.clockSize && root.onClockPlate(p.x, p.y)) root.releaseAsClick()
+                    else controls.pointerReleased(p.x, p.y)
                 }
                 onCanceled: { root.fanOnClick = null; root.pressReleased(root.dragAt) }
             }
@@ -2756,10 +2837,10 @@ Item {
                 antialiasing: true
                 color: root.amber
                 readonly property real at: root.vertical ? root.controller.clock.y - root.fp.y : root.controller.clock.x - root.fp.x
-                x: root.vertical ? 0 : at - root.clockSize / 2
-                y: root.vertical ? at - root.clockSize / 2 : 0
-                width: root.vertical ? parent.width : root.clockSize
-                height: root.vertical ? root.clockSize : parent.height
+                x: root.vertical ? 0 : at - root.clockLength / 2
+                y: root.vertical ? at - root.clockLength / 2 : 0
+                width: root.vertical ? parent.width : root.clockLength
+                height: root.vertical ? root.clockLength : parent.height
             }
             // Amber where a tray app asks for attention too (rule 4.19:
             // "amber marking the clock and anything asking for attention"),
@@ -2852,9 +2933,14 @@ Item {
         objectName: "holdRing"
         visible: holdTimer.running && root.holdProgress > 0
         readonly property real rad: root.clockSize / 2 + 3
-        x: root.clockRect.x + root.clockRect.width / 2 - rad - 2
-        y: root.clockRect.y + root.clockRect.height / 2 - rad - 2
-        width: 2 * rad + 4; height: width
+        /// The straight sides' length: the wide face's capsule, else 0.
+        readonly property real sx: Math.max(0, root.clockRect.width - root.clockRect.height)
+        readonly property real sy: Math.max(0, root.clockRect.height - root.clockRect.width)
+        /// All the way round, in stroke widths (a dash pattern's unit).
+        readonly property real round: (2 * Math.PI * rad + 2 * (sx + sy)) / 3
+        x: root.clockRect.x + root.clockRect.width / 2 - width / 2
+        y: root.clockRect.y + root.clockRect.height / 2 - height / 2
+        width: 2 * rad + 4 + sx; height: 2 * rad + 4 + sy
         z: 1.4
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
@@ -2862,12 +2948,38 @@ Item {
             strokeWidth: 3
             fillColor: "transparent"
             capStyle: ShapePath.RoundCap
+            // A disc's ring; the capsule's is the dashed path below.
             PathAngleArc {
                 centerX: holdRing.width / 2; centerY: holdRing.height / 2
                 radiusX: holdRing.rad; radiusY: holdRing.rad
                 startAngle: -90
-                sweepAngle: 360 * root.holdProgress
+                sweepAngle: holdRing.sx + holdRing.sy > 0 ? 0 : 360 * root.holdProgress
             }
+        }
+        // Round the capsule from the middle of its top, as one dash.
+        ShapePath {
+            id: capsuleRing
+            readonly property real cx: holdRing.width / 2
+            readonly property real cy: holdRing.height / 2
+            readonly property real hx: holdRing.sx / 2
+            readonly property real hy: holdRing.sy / 2
+            readonly property real q: holdRing.rad
+            strokeColor: holdRing.sx + holdRing.sy > 0 ? root.attentionAmber : "transparent"
+            strokeWidth: 3
+            fillColor: "transparent"
+            capStyle: ShapePath.FlatCap
+            strokeStyle: ShapePath.DashLine
+            dashPattern: [Math.max(0.01, holdRing.round * root.holdProgress), 2 * holdRing.round]
+            startX: capsuleRing.cx; startY: capsuleRing.cy - capsuleRing.hy - capsuleRing.q
+            PathLine { x: capsuleRing.cx + capsuleRing.hx; y: capsuleRing.cy - capsuleRing.hy - capsuleRing.q }
+            PathArc { x: capsuleRing.cx + capsuleRing.hx + capsuleRing.q; y: capsuleRing.cy - capsuleRing.hy; radiusX: capsuleRing.q; radiusY: capsuleRing.q }
+            PathLine { x: capsuleRing.cx + capsuleRing.hx + capsuleRing.q; y: capsuleRing.cy + capsuleRing.hy }
+            PathArc { x: capsuleRing.cx + capsuleRing.hx; y: capsuleRing.cy + capsuleRing.hy + capsuleRing.q; radiusX: capsuleRing.q; radiusY: capsuleRing.q }
+            PathLine { x: capsuleRing.cx - capsuleRing.hx; y: capsuleRing.cy + capsuleRing.hy + capsuleRing.q }
+            PathArc { x: capsuleRing.cx - capsuleRing.hx - capsuleRing.q; y: capsuleRing.cy + capsuleRing.hy; radiusX: capsuleRing.q; radiusY: capsuleRing.q }
+            PathLine { x: capsuleRing.cx - capsuleRing.hx - capsuleRing.q; y: capsuleRing.cy - capsuleRing.hy }
+            PathArc { x: capsuleRing.cx - capsuleRing.hx; y: capsuleRing.cy - capsuleRing.hy - capsuleRing.q; radiusX: capsuleRing.q; radiusY: capsuleRing.q }
+            PathLine { x: capsuleRing.cx; y: capsuleRing.cy - capsuleRing.hy - capsuleRing.q }
         }
     }
 
@@ -3062,5 +3174,11 @@ Item {
     }
     // A new face takes its own pace at once: switching to the detailed face
     // must not wait out a minute's interval (TP-26).
-    onFaceChanged: if (ownTimer) { ownTick.interval = 1; ownTick.restart() }
+    // Its length along the edge changes at once too, the bead's as well, as
+    // when an icon comes or goes: no slide.
+    onFaceChanged: {
+        iconsSettling = true
+        iconsSettle.restart()
+        if (ownTimer) { ownTick.interval = 1; ownTick.restart() }
+    }
 }
