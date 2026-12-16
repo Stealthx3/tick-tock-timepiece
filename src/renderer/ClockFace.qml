@@ -85,7 +85,11 @@ Item {
     /// swings from one to the other (rule 4.1), and follows a pointer at once.
     property real handAngle: aiming ? aimAngle : minuteAngle
     Behavior on handAngle {
-        enabled: !faceRoot.aimTracks
+        id: swing
+        // Not for a step too small to see: with a second hand the minutes
+        // move 0.1 degrees a second, and a swing for each kept the face
+        // drawing for nearly half of every second.
+        enabled: !faceRoot.aimTracks && Math.abs((swing.targetValue - faceRoot.handAngle + 540) % 360 - 180) > 0.5
         RotationAnimation { duration: faceRoot.handMs; direction: RotationAnimation.Shortest }
     }
     /// The digital faces' minutes folded into the aim pointer (1) while their
