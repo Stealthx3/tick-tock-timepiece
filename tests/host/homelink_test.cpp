@@ -65,6 +65,34 @@ public Q_SLOTS:
     }
 };
 
+// tick-tock-home for a fan that shows the music control (HostMenu).
+class MusicHome : public FullHome
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ticktock.Home")
+public:
+    QString stayed;
+public Q_SLOTS:
+    QString HostMenu()
+    {
+        return u"{\"host\":true}"_s;
+    }
+    QString ActivateStaying(const QString &path)
+    {
+        stayed = path;
+        if (path == u"gone"_s) {
+            sendErrorReply(QDBusError::InvalidArgs, u"no such choice"_s);
+        }
+        return path == u"music"_s ? u"Elisa did not start"_s : QString();
+    }
+    void change()
+    {
+        QDBusMessage m = QDBusMessage::createSignal(u"/Home"_s, u"org.ticktock.Home"_s, u"MenuItemChanged"_s);
+        m << u"music"_s << u"{}"_s;
+        QDBusConnection(u"music"_s).send(m);
+    }
+};
+
 // tick-tock-home with the keyed summon (tick-tock-home-search#16).
 class KeyedHome : public QObject
 {
@@ -206,6 +234,50 @@ private Q_SLOTS:
         QVERIFY(link.available()); // InvalidArgs: this call failed, the method is still there
         stop(u"full"_s);
         QTRY_VERIFY(!link.menuAvailable());
+        thread.quit();
+        thread.wait();
+    }
+
+    void aFanWithTheMusicControl()
+    {
+        HomeLink link(nullptr, QDBusConnection::sessionBus());
+        MusicHome home;
+        Server server;
+        server.object = &home;
+        QThread thread;
+        home.moveToThread(&thread);
+        server.moveToThread(&thread);
+        thread.start();
+        QMetaObject::invokeMethod(&server, "start", Qt::BlockingQueuedConnection, Q_ARG(QString, u"music"_s));
+        QTRY_VERIFY(link.menuAvailable() && link.hostMenuAvailable());
+        // Until the fan can show it: the plain menu, its leaves run as before.
+        QVERIFY(link.menu().contains(u"org.ticktock.menu"_s));
+        link.activate(u"power/lock"_s);
+        QTRY_COMPARE(home.activated, u"power/lock"_s);
+        QVERIFY(home.stayed.isEmpty());
+        link.setShowsMusic(true);
+        QCOMPARE(link.menu(), u"{\"host\":true}"_s);
+        // Every leaf of that menu is answered: worked, did not, not there.
+        QSignalSpy ran(&link, &HomeLink::ran);
+        link.activate(u"table"_s);
+        QTRY_COMPARE(ran.size(), 1);
+        QCOMPARE(ran.at(0), (QVariantList{u"table"_s, QString()}));
+        link.activate(u"music"_s);
+        QTRY_COMPARE(ran.size(), 2);
+        QCOMPARE(ran.at(1), (QVariantList{u"music"_s, u"Elisa did not start"_s}));
+        link.activate(u"gone"_s);
+        QTRY_COMPARE(ran.size(), 3);
+        QVERIFY(!ran.at(2).at(1).toString().isEmpty());
+        QSignalSpy changed(&link, &HomeLink::itemChanged);
+        QMetaObject::invokeMethod(&home, "change", Qt::QueuedConnection);
+        QTRY_COMPARE(changed.size(), 1);
+        QCOMPARE(changed.at(0), (QVariantList{u"music"_s, u"{}"_s}));
+        // Home goes while it is asked: answered all the same.
+        stop(u"music"_s);
+        link.activate(u"table"_s);
+        QTRY_COMPARE(ran.size(), 4);
+        QVERIFY(!ran.at(3).at(1).toString().isEmpty());
+        QTRY_VERIFY(!link.hostMenuAvailable());
         thread.quit();
         thread.wait();
     }

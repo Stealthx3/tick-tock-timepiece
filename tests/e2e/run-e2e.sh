@@ -62,6 +62,10 @@
 #   a11y       the clock, core buttons and band icons on the accessibility bus, an
 #              icon Always show adds or removes, the status pie and the
 #              Notifications ring (phase 7.1)
+#   homemusic  with the real tick-tock-home: Music in the fan from the clock
+#              starts the default music app, or says that it can't; is the
+#              music control once a player opens under the open fan, whole on
+#              screen at all ten placements; and the fan again when it goes
 #   traypie    a right-click on the clock opens the Timepiece pie (seven slices);
 #              Clock face, Digital changes the face; Move, Top center moves it
 #   bandedges  at 1366x768 (TICKTOCK_TEST_SIZE), five placements and three

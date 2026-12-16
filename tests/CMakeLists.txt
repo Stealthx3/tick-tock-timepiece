@@ -240,7 +240,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         set(_home_app ${TICKTOCK_HOME_EXECUTABLE})
     endif()
     if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE AND _home_app)
-        list(APPEND _cases home)
+        list(APPEND _cases home homemusic)
     else()
         message(STATUS "tick-tock-timepiece: the e2e case home needs tick-tock-home (TICKTOCK_HOME_EXECUTABLE) and org.ticktock.input; left out")
     endif()
@@ -345,7 +345,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         else()
             set(_qml_path_home "${_qml_path}")
         endif()
-        set_tests_properties(tick-tock-timepiece.e2e.home PROPERTIES
+        set_tests_properties(tick-tock-timepiece.e2e.home tick-tock-timepiece.e2e.homemusic PROPERTIES
             ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_HOME_APP=${_home_app};TICKTOCK_HOME_QMLPATH=${_qml_path_home}")
     endif()
 else()

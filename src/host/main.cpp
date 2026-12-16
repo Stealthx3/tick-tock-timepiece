@@ -28,6 +28,7 @@
 #include "formlayouts.h"
 #endif
 #include "homelink.h"
+#include "homemusic.h"
 #include "windowslink.h"
 #include "mediawatcher.h"
 #include "statusbindings.h"
@@ -563,6 +564,10 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString Size READ sizeName)
     Q_PROPERTY(QString IconOrder READ iconOrder)
     Q_PROPERTY(QString FanLevel READ fanLevel)
+    /// What the open music control covers, its pills and orbits included, as
+    /// "left top right bottom", in the surface's coordinates; "" without one
+    /// (tests).
+    Q_PROPERTY(QString MusicArea READ musicArea)
     /// How many fans have opened since the start (tests).
     Q_PROPERTY(int FansOpened READ fansOpened)
     /// The clock holds the keyboard (the pointer over it; tests).
@@ -583,6 +588,8 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString DefaultPlacement READ defaultPlacement)
     Q_PROPERTY(QString LastTrayActivated READ lastTrayActivated)
     Q_PROPERTY(QString HubLabel READ hubLabel)
+    /// The hub's name and the line under it, "name: line" (tests).
+    Q_PROPERTY(QString HubText READ hubText)
     /// The aimed slice of the newest level, "<label>@<drawn centre>" ("-@-"
     /// with none), and the clock's aim hand, "<angle>" while it aims, else
     /// "-": "label@c|hand" (tests).
@@ -842,6 +849,21 @@ public:
             .arg(qRound(l.value(u"y"_s).toDouble()))
             .arg(qRound(l.value(u"radius"_s).toDouble()));
     }
+    QString musicArea() const
+    {
+        const auto *music = m_controls ? m_controls->property("music").value<QObject *>() : nullptr;
+        const double zoom = music ? music->property("zoom").toDouble() : 0;
+        if (zoom <= 0) {
+            return {};
+        }
+        const double scale = m_controls->property("shownZoom").toDouble() / zoom;
+        const QPointF c = m_controls->property("shownCenter").toPointF();
+        const QRectF room = music->property("room").toRectF();
+        return u"%1 %2 %3 %4"_s.arg(c.x() + room.left() * scale, 0, 'f', 1)
+            .arg(c.y() + room.top() * scale, 0, 'f', 1)
+            .arg(c.x() + room.right() * scale, 0, 'f', 1)
+            .arg(c.y() + room.bottom() * scale, 0, 'f', 1);
+    }
     bool overviewAvailable() const
     {
         const auto *w = m_root->property("windows").value<QObject *>();
@@ -1056,6 +1078,10 @@ public:
     QString lastTrayActivated() const
     {
         return m_lastTrayActivated;
+    }
+    QString hubText() const
+    {
+        return m_pie->property("hubLabel").toString() + u": "_s + m_pie->property("hubDescription").toString();
     }
     QString hubLabel() const
     {
@@ -1969,6 +1995,10 @@ int main(int argc, char **argv)
         static KConfigWatcher::Ptr parcWatcher = KConfigWatcher::create(parc);
         QObject::connect(parcWatcher.data(), &KConfigWatcher::configChanged, timepiece, applyParc);
     }
+
+    // Music in the home fan, as in tick-tock-home's pie (homemusic.h). After
+    // the bindings, which it adds to.
+    HomeMusic homeMusic(&engine, timepiece, &home);
 
     auto host = std::make_unique<TimepieceHost>(window, &media, &watcher, &tray);
 
