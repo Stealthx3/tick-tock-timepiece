@@ -2592,6 +2592,31 @@ private Q_SLOTS:
         QCOMPARE(input->property("value").toDouble(), 0.45);
     }
 
+    // A flicked bead coasts for flickMs, its drag shift and its pose alike,
+    // also when that is as long as a dodge's slide (600 ms): published as
+    // MoveMs, it must be the one that is drawn.
+    void flickKeepsItsOwnTime()
+    {
+        auto restore = qScopeGuard([&, scale = m_view->property("motionScale")] {
+            m_view->setProperty("flickMs", 0);
+            m_view->setProperty("motionScale", scale);
+        });
+        m_view->setProperty("motionScale", 1.0);
+        const auto ms = [&] {
+            QVariant r;
+            QMetaObject::invokeMethod(m_view, "presenceMs", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("bead")), Q_ARG(QVariant, QStringLiteral("bead")));
+            return r.toInt();
+        };
+        const int slide = m_view->property("slideMs").toInt();
+        QCOMPARE(slide, 600);
+        QTRY_VERIFY(m_view->property("moveMs").toInt() > 0); // the glyphs have settled in
+        for (const int flick : {450, slide, 900}) {
+            m_view->setProperty("flickMs", flick);
+            QCOMPARE(ms(), flick);
+            QCOMPARE(m_view->property("moveMs").toInt(), flick); // the drag shift's
+        }
+    }
+
     void trayVisibility()
     {
         // A passive system item (an app would show by default anyway):

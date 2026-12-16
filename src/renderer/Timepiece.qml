@@ -1445,7 +1445,8 @@ Item {
     /// zoom, icons coming and going) keep moveMs. Behind a fullscreen app
     /// nothing is seen: no move at all.
     function presenceMs(from, to) {
-        if (moveMs !== slideMs) return moveMs
+        // A flick keeps its own time, even when it coasts as long as a slide.
+        if (flickMs > 0 || moveMs !== slideMs) return moveMs
         if (from === "behind" || to === "behind") return 0
         if (to === "bead") return from === "open-bead" ? foldMs : beadMs
         if (from === "bead" && to === "open-bead") return beadOpenMs

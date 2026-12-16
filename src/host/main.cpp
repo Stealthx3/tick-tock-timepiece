@@ -58,6 +58,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QHash>
 #include <QProcess>
@@ -520,8 +521,10 @@ class TimepieceHost : public QObject
     /// The move in progress or just started (notifications#72): its
     /// duration in ms, the effects speed applied (0: at once), and its
     /// easing ("InOutCubic", or "OutQuad" for a flicked bead). Presence,
-    /// Placement, MoveMs and MoveEasing are announced with
-    /// org.freedesktop.DBus.Properties.PropertiesChanged when they change.
+    /// Placement, Footprint, ClockRect, RecallRect, MoveMs and MoveEasing
+    /// are announced with org.freedesktop.DBus.Properties.PropertiesChanged:
+    /// at most one signal per frame, what changed since the last one, and
+    /// always the move's MoveMs and MoveEasing with it (notifications#73).
     Q_PROPERTY(int MoveMs READ moveMs)
     Q_PROPERTY(QString MoveEasing READ moveEasing)
     Q_PROPERTY(QString Reason READ reason)
@@ -674,11 +677,15 @@ public:
         connect(m_controller, SIGNAL(changed()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(inputRegionChanged()), this, SLOT(applyInputRegion()));
         connect(m_controller, SIGNAL(changed()), this, SLOT(applyPresence()));
-        // Presence, placement and the move announced as they change, so
-        // others (notifications#72) follow without polling.
-        connect(m_controller, SIGNAL(changed()), this, SLOT(announceMotion()));
-        connect(m_root, SIGNAL(lastMoveMsChanged()), this, SLOT(announceMotion()));
-        connect(m_root, SIGNAL(lastMoveEasingChanged()), this, SLOT(announceMotion()));
+        // Presence, placement, the rectangles and the move announced as they
+        // change, so others (notifications#72, #73) follow without polling.
+        m_announce.setSingleShot(true);
+        m_announce.setTimerType(Qt::PreciseTimer);
+        connect(&m_announce, &QTimer::timeout, this, &TimepieceHost::announceMotion);
+        connect(m_controller, SIGNAL(changed()), this, SLOT(scheduleAnnounce())); // Footprint too
+        for (const char *changed : {SIGNAL(clockRectChanged()), SIGNAL(recallRectChanged()), SIGNAL(lastMoveMsChanged()), SIGNAL(lastMoveEasingChanged())}) {
+            connect(m_root, changed, this, SLOT(scheduleAnnounce()));
+        }
         connect(m_root, SIGNAL(pieOpenChanged()), this, SLOT(applyKeyboard()));
         connect(m_root, SIGNAL(wantsClockKeyboardChanged()), this, SLOT(applyKeyboard()));
         connect(m_root, SIGNAL(pressingChanged()), this, SLOT(applyKeyboard()));
@@ -1256,6 +1263,19 @@ public Q_SLOTS:
     }
 
 private Q_SLOTS:
+    /// Announces once per frame at most: at the end of this event loop pass
+    /// (by then the move has started, so its MoveMs goes with the rectangles
+    /// it is for), or a frame after the last signal.
+    void scheduleAnnounce()
+    {
+        if (m_announce.isActive()) {
+            return;
+        }
+        const QScreen *screen = m_window->screen();
+        const double hz = screen && screen->refreshRate() > 0 ? screen->refreshRate() : 60;
+        const int frame = qCeil(1000 / hz);
+        m_announce.start(m_announced.isValid() ? int(qBound(qint64(0), qint64(frame - m_announced.elapsed()), qint64(frame))) : 0);
+    }
     void announceMotion()
     {
         QVariantMap changed;
@@ -1267,11 +1287,17 @@ private Q_SLOTS:
         };
         note(u"Presence"_s, presence(), m_lastPresence);
         note(u"Placement"_s, placement(), m_lastPlacement);
+        note(u"Footprint"_s, footprint(), m_lastFootprint);
+        note(u"ClockRect"_s, clockRect(), m_lastClockRect);
+        note(u"RecallRect"_s, recallRect(), m_lastRecallRect);
         note(u"MoveMs"_s, moveMs(), m_lastMoveMs);
         note(u"MoveEasing"_s, moveEasing(), m_lastMoveEasing);
         if (changed.isEmpty()) {
             return;
         }
+        changed.insert(u"MoveMs"_s, moveMs());
+        changed.insert(u"MoveEasing"_s, moveEasing());
+        m_announced.start();
         QDBusMessage signal = QDBusMessage::createSignal(u"/Timepiece"_s, u"org.freedesktop.DBus.Properties"_s, u"PropertiesChanged"_s);
         signal << u"org.ticktock.Timepiece"_s << changed << QStringList();
         QDBusConnection::sessionBus().send(signal);
@@ -1500,7 +1526,9 @@ private:
     QObject *m_pie;
     QObject *m_controls;
     MediaWatcher *m_media;
-    QVariant m_lastPresence, m_lastPlacement, m_lastMoveMs, m_lastMoveEasing; ///< As last announced.
+    QVariant m_lastPresence, m_lastPlacement, m_lastFootprint, m_lastClockRect, m_lastRecallRect, m_lastMoveMs, m_lastMoveEasing; ///< As last announced.
+    QTimer m_announce; ///< Coalesces the changes of one frame (scheduleAnnounce).
+    QElapsedTimer m_announced; ///< Since the last announcement.
     WindowWatcher *m_watcher;
     TrayHost *m_tray;
     QString m_presenceLine; ///< The last presence logged.

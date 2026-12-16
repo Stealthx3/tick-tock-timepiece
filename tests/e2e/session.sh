@@ -1417,6 +1417,89 @@ aim)
     # The test means something only if the drawn order differed somewhere.
     check home-drawn-order-differs yes "$([ "$reordered" -gt 0 ] && echo yes || echo no)"
     ;;
+announce)
+    # notifications#73: the rectangles are announced when they change on
+    # their own too (icons coming and going, a zoom, the bead dragged along
+    # its edge), in one PropertiesChanged per frame at most, each with the
+    # move it belongs to (MoveMs, MoveEasing), so a listener needs no
+    # polling. Read as they go out, one signal a line.
+    window Alpha
+    gdbus monitor --session --dest org.ticktock.Timepiece --object-path /Timepiece >"$h/signals.log" 2>&1 &
+    monitor=$!
+    TT_MOTION_ARGS="--motion 1" start_app
+    clear_spot Alpha 60
+    waitprop Placement bottom-center
+    sleep 2
+    signals() { grep 'PropertiesChanged' "$h/signals.log"; }
+    mark() { seen=$(signals | wc -l); }
+    since() { signals | tail -n "+$((seen + 1))"; }
+    # one name has... -- lacks...: one signal since the mark has all of these
+    # and none of those.
+    one() {
+        name="$1"; shift
+        left=$(since); without=""
+        for want in "$@"; do
+            [ "$want" = -- ] && { without=1; continue; }
+            if [ -n "$without" ]; then left=$(printf '%s\n' "$left" | grep -vF -- "$want")
+            else left=$(printf '%s\n' "$left" | grep -F -- "$want"); fi
+        done
+        if [ -n "$left" ]; then echo "check $name ok $(printf '%s\n' "$left" | head -n 1)" >>"$r"
+        else echo "check $name FAIL no one signal with: $* in: $(since | tr '\n' ' ')" >>"$r"; fi
+    }
+    # An icon comes, then goes: the band's length, at once, nothing else moved.
+    mark; before=$(prop Footprint)
+    setting Timepiece AlwaysShow "battery,volume"
+    sleep 1
+    check icon-changes-the-footprint yes "$([ "$(prop Footprint)" != "$before" ] && echo yes || echo no)"
+    one icon-comes "'Footprint': <'$(prop Footprint)'>" "'MoveMs': <0>" -- "'Presence'" "'Placement'"
+    mark
+    setting Timepiece AlwaysShow --delete
+    sleep 1
+    one icon-goes "'Footprint': <'$before'>" "'MoveMs': <0>" -- "'Presence'" "'Placement'"
+    # A zoom: the clock and the recall button, with no change of place.
+    mark
+    call SetZoom double:1.2
+    sleep 1
+    one zoom "'ClockRect': <'$(prop ClockRect)'>" "'RecallRect': <'$(prop RecallRect)'>" "'Footprint': <'$(prop Footprint)'>" "'MoveMs': <0>" -- "'Presence'" "'Placement'"
+    # A burst of changes: at most one signal per frame, the last one true.
+    mark; t0=$(date +%s%N)
+    z=0; calls=""
+    while [ "$z" -lt 60 ]; do call SetZoom "double:1.$((10 + z))" & calls="$calls $!"; z=$((z + 1)); done
+    for c in $calls; do wait "$c"; done
+    ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+    call SetZoom double:1
+    sleep 1
+    sent=$(since | wc -l)
+    info "burst: 60 zooms in $ms ms, $sent signals"
+    check burst-is-coalesced yes "$([ "$sent" -ge 1 ] && [ "$sent" -le $((ms / 16 + 3)) ] && [ "$sent" -lt 50 ] && echo yes || echo "no: $sent in $ms ms")"
+    checkmatch burst-ends-true "*'ClockRect': <'$(prop ClockRect)'>*" "$(since | tail -n 1)"
+    # The bead: its place and the move's own time in the same signal.
+    mark
+    win Alpha "w.setMaximize(true, true);"
+    waitprop Presence bead; sleep 1
+    one bead "'Presence': <'bead'>" "'ClockRect': <'$(prop ClockRect)'>" "'MoveMs': <320>" "'MoveEasing': <'InOutCubic'>"
+    # Dragged along its edge and let go still: only its place changes.
+    clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock"); was=$(prop Placement)
+    steps=""; i=1
+    while [ "$i" -le 10 ]; do steps="$steps move $((x - 12 * i)) $y sleep 30"; i=$((i + 1)); done
+    mark
+    "$TT_FAKE" move "$x" "$y" sleep 150 down left sleep 100 $steps sleep 200 up left sleep 800
+    info "dragged: $clock to $(prop ClockRect), $(prop Presence) $was $(prop Placement)"
+    check bead-dragged-along "$((x - 120))" "$(cx "$(prop ClockRect)")"
+    one bead-drag "'ClockRect': <'$(prop ClockRect)'>" "'MoveMs': <320>" "'MoveEasing': <'InOutCubic'>" -- "'Presence'" "'Placement'"
+    # Flicked along it (rule 4.23): it coasts, OutQuad, for its own time.
+    clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+    steps=""; i=1
+    while [ "$i" -le 12 ]; do steps="$steps move $((x - 14 * i)) $y sleep 10"; i=$((i + 1)); done
+    mark
+    "$TT_FAKE" move "$x" "$y" sleep 150 down left sleep 100 $steps up left sleep 1500
+    info "flicked: $clock to $(prop ClockRect), $(prop MoveMs) $(prop MoveEasing)"
+    check bead-coasts-past-the-drop yes "$([ "$(cx "$(prop ClockRect)")" -lt $((x - 190)) ] && echo yes || echo no)"
+    one bead-flick "'ClockRect': <'$(prop ClockRect)'>" "'MoveEasing': <'OutQuad'>" "'MoveMs': <$(prop MoveMs | sed 's/.* //')>" -- "'MoveMs': <0>"
+    # Every signal says how the move goes.
+    check each-with-its-move "" "$(signals | grep -v "'MoveMs'.*'MoveEasing'\|'MoveEasing'.*'MoveMs'")"
+    kill "$monitor" 2>/dev/null
+    ;;
 motion)
     # The audit of 2026-12-13 ("Some of the Dodge animations are currently
     # missing or render from weird places"): each presence transition is
@@ -1557,7 +1640,7 @@ motion)
     moved unsliver "$c"
     info "unsliver: presence $(prop Presence)"
     kill "$monitor" 2>/dev/null
-    checkmatch properties-changed-announced "*MoveMs*Presence*" "$(grep -A12 'PropertiesChanged' "$h/props.log" | grep -o '"MoveMs"\|"Presence"' | sort -u | tr '\n' ' ')"
+    checkmatch properties-changed-announced "*MoveMs*Presence*" "$(grep -o '"MoveMs"\|"Presence"' "$h/props.log" | sort -u | tr '\n' ' ')"
     ;;
 textaa)
     # TP-13: the recall badge's count, drawn on the translucent surface, has
