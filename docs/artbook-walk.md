@@ -19,7 +19,7 @@ Release 1 plan task 7.5. Plates `ct-*` (artbook mockups-v2) against renderer sna
 | rule 4.22 | done | The bead is the clock at 75 % of its size, shrinking in the same transition as the fold; hovering brings back full opacity, not size. |
 | rule 4.23 | done | A flick carries the bead on, slowing evenly, to the nearest edge, on screen. Threshold and friction are placeholders. |
 | ct-bead | decided (rule 4.18) | Faint clock bead and drag match; hover does not bloom the Timepiece: rule 4.18 says it stays faint until hovered and a click opens it, so the rule wins over the plate. |
-| rules 4.18 and 4.22, the bead's face and shape | decided (the maintainer, 2026-12-16) | Every face folds into its own bead at 75 %, reduced to what is readable there, instead of one minimal bead. Wide digital's bead is a capsule along its edge: this replaces "the bead is round" for that face only. |
+| rules 4.18 and 4.22, the bead's face and shape | decided (the maintainer, 2026-12-16) | Every face folds into its own bead at 75 %, reduced to what is readable there, instead of one minimal bead. Wide digital's bead is a capsule along its edge: this replaces "the bead is round" for that face only. It is 75 % across but only as long as its time needs, an exception to rule 4.22's length. |
 | ct-faces, wide digital on a side edge | decided (the maintainer, 2026-12-16) | It stands as a capsule along the edge, upright text stacked: hours over minutes, the minutes bar, the day in amber, the date. No plate draws it; the spacing is a placeholder. |
 | ct-sliver | matches | Thin line on its edge with amber marks. |
 | ct-behind | matches | Unmapped behind fullscreen (tested by e2e behind). |

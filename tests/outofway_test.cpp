@@ -274,27 +274,33 @@ private Q_SLOTS:
     }
 
     // The wide digital face's bead keeps its shape (the maintainer,
-    // 2026-12-16): a capsule lying along its edge, at 75 %, whole on screen
-    // and inside the edge's margin wherever it is let go.
+    // 2026-12-16): a capsule lying along its edge, 75 % across and as long as
+    // the renderer says (its time), whole on screen and as far from the other
+    // edges as from its own wherever it is let go.
     void wideBeadLiesAlongItsEdge()
     {
         OutOfWay o = make();
-        o.setExtent({360, 44}, 104);
+        o.setParts({44, 104, 128, 128, 256, 59});
         o.setWindows({maximized("editor")});
         QCOMPARE(o.state().presence, Presence::Bead);
-        QCOMPARE(o.state().footprint.width, 78.0);
+        QCOMPARE(o.state().footprint.width, 59.0);
         QCOMPARE(o.state().footprint.height, 33.0);
         for (const Point to : {Point{0, 0}, Point{960, 0}, Point{1919, 300}, Point{1919, 1079}, Point{5, 700}, Point{0, 1079}, Point{400, 1079}}) {
             o.moveBead(to);
             QCOMPARE(o.state().presence, Presence::Bead);
             const Rect f = o.state().footprint;
             const bool side = isVertical(o.state().placement);
-            QCOMPARE(f.width, side ? 33.0 : 78.0);
-            QCOMPARE(f.height, side ? 78.0 : 33.0);
-            QVERIFY(f.x >= defaultMargin && f.y >= defaultMargin);
-            QVERIFY(f.right() <= 1920 - defaultMargin && f.bottom() <= 1080 - defaultMargin);
+            QCOMPARE(f.width, side ? 33.0 : 59.0);
+            QCOMPARE(f.height, side ? 59.0 : 33.0);
+            const double gap = defaultMargin + 5.5; // what 75 % leaves across the edge
+            QVERIFY(f.x >= gap - 1e-9 && f.y >= gap - 1e-9);
+            QVERIFY(f.right() <= 1920 - gap + 1e-9 && f.bottom() <= 1080 - gap + 1e-9);
             QCOMPARE(f.center(), o.state().clock);
         }
+        // With no length of its own it is 75 % of the clock.
+        o.setParts({44, 44, 128, 128, 256});
+        QCOMPARE(o.state().footprint.width, 33.0);
+        QCOMPARE(o.state().footprint.height, 33.0);
     }
 
     // Rule 4.18: a click opens the default layout where the bead sits; left

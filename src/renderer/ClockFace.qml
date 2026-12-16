@@ -36,6 +36,8 @@ Item {
     property bool hovered: false
     /// Folded into the bead: only what is readable at its size.
     property bool compact: false
+    /// The wide face's bead: how long it is, where its thickness is 44.
+    property real beadUnits: 78
     /// While The Timepiece turns a corner, the pills' angle still to go: the
     /// wide face's capsule turns with them, its text staying upright.
     property real plateAngle: 0
@@ -209,22 +211,24 @@ Item {
     // the minutes as an amber bar under the time; in the bead the time and the
     // bar. On a side edge the hours stand over the minutes, with the bar, the
     // day and the date under them (PLACEHOLDER layout: no plate shows it).
-    // Laid out in the capsule's own units, 104 by 44, so it fits at any size.
+    // Laid out in the capsule's own units, 44 across and 104 long (the bead as
+    // long as its time needs, beadUnits), so it fits at any size.
     Item {
         id: wideFace
         objectName: "wideFace"
         readonly property real along: Math.max(faceRoot.width, faceRoot.height)
-        readonly property real u: Math.min(faceRoot.size / 44, along / 104)
+        readonly property real units: faceRoot.compact ? faceRoot.beadUnits : 104
+        readonly property real u: Math.min(faceRoot.size / 44, along / units)
         // Half way round a corner the capsule lies the other way.
         readonly property bool tall: (faceRoot.height > faceRoot.width) !== (Math.abs(faceRoot.plateAngle) > 45)
         anchors.centerIn: parent
-        width: (tall ? 44 : 104) * u; height: (tall ? 104 : 44) * u
+        width: (tall ? 44 : units) * u; height: (tall ? units : 44) * u
         visible: faceRoot.wide && opacity > 0
         // The text goes from lying to standing while it is out of sight: at 45
         // degrees round a corner, and where the bead settling onto another
         // edge is as wide as it is tall.
         opacity: Math.max(0, Math.min(1, 2 * Math.abs(Math.cos(faceRoot.plateAngle * Math.PI / 90)) - 1))
-                 * Math.max(0, Math.min(1, (along / Math.max(1, faceRoot.size) - 1.3) / 0.6))
+                 * Math.max(0, Math.min(1, (along / Math.max(1, faceRoot.size) - 1.3) / 0.4))
 
         component Digits: FitText {
             /// The middle of its box's digits, in the capsule's units.
@@ -277,7 +281,7 @@ Item {
         }
         MinutesBar {
             visible: !wideFace.tall
-            x: (faceRoot.compact ? 25 : 14.56) * wideFace.u; y: (faceRoot.compact ? 35 : 33.44) * wideFace.u
+            x: (faceRoot.compact ? wideFace.units / 2 - 27 : 14.56) * wideFace.u; y: (faceRoot.compact ? 35 : 33.44) * wideFace.u
             width: (faceRoot.compact ? 54 : 52) * wideFace.u
         }
         // Lying, in the bead: the time alone, larger.
@@ -288,7 +292,7 @@ Item {
             middle: 20
             text: faceRoot.timeText
             size: 22 * wideFace.u
-            maxWidth: 66 * wideFace.u
+            maxWidth: (wideFace.units - 20) * wideFace.u
         }
 
         // Standing: the hours over the minutes, then the bar, the day and the
@@ -297,7 +301,7 @@ Item {
             objectName: "tallHours"
             visible: wideFace.tall
             anchors.horizontalCenter: parent.horizontalCenter
-            middle: faceRoot.compact ? 35 : 24
+            middle: faceRoot.compact ? wideFace.units / 2 - 17 : 24
             text: faceRoot.two(faceRoot.now.getHours())
             size: (faceRoot.compact ? 25 : 22) * wideFace.u
             maxWidth: 34 * wideFace.u
@@ -306,7 +310,7 @@ Item {
             objectName: "tallMinutes"
             visible: wideFace.tall
             anchors.horizontalCenter: parent.horizontalCenter
-            middle: faceRoot.compact ? 60 : 45
+            middle: faceRoot.compact ? wideFace.units / 2 + 8 : 45
             text: faceRoot.two(faceRoot.now.getMinutes())
             size: (faceRoot.compact ? 25 : 22) * wideFace.u
             maxWidth: 34 * wideFace.u
@@ -314,7 +318,7 @@ Item {
         MinutesBar {
             visible: wideFace.tall
             anchors.horizontalCenter: parent.horizontalCenter
-            y: (faceRoot.compact ? 75 : 57.5) * wideFace.u
+            y: (faceRoot.compact ? wideFace.units / 2 + 23 : 57.5) * wideFace.u
             width: 26 * wideFace.u
         }
         Digits {

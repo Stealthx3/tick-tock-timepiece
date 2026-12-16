@@ -9,8 +9,9 @@ Two requests of the maintainer, 2026-12-16, seen with the wide digital face at r
   - minimal and classic: as placed;
   - detailed: hour ticks, long and light at the quarters, and the second hand; without the minute ticks, the numerals and the date, which run together at that size;
   - digital: the time in the amber minutes arc, without the date;
-  - wide digital: a capsule along its edge (78 by 33) with the time and the minutes bar, stacked on a side edge. This replaces "the bead is round" in rule 4.18 for this face only.
-- **What assumed a round clock or bead** now takes the capsule: the bead's rectangle, footprint and input region, the shadow, the hold ring, the sliver's amber mark and the aim ("the pointer is on the clock"). Drag, flick and the open bead needed no change: they use the clock's length, which is now the same on every edge.
+  - wide digital: a capsule along its edge with the time and the minutes bar, stacked on a side edge. It is 75 % across, and only as long as its time needs (about 59 by 33). The length is measured from the widest time of the day, so it does not change with the minutes.
+- **The maintainer's decisions, 2026-12-16,** from the pictures: "the bead is round" (rule 4.18) does not hold for wide digital; its bead's length is an exception to rule 4.22's 75 % (its thickness is not); the digital bead keeps its time on one line.
+- **What assumed a round clock or bead** now takes the capsule: the bead's rectangle, footprint and input region, the shadow, the hold ring, the sliver's amber mark and the aim ("the pointer is on the clock"). The open bead needed no change. A dragged or flicked bead stops as far from a corner as it lies from its own edge.
 - **Found on the way:**
   - a click near an end of the wide clock did not leave the home pie open, on the bottom edge too: the engine's dead zone is round;
   - at the smallest zoom the digital face's arc ran into its digits;
@@ -25,9 +26,8 @@ Two requests of the maintainer, 2026-12-16, seen with the wide digital face at r
 ## Open points
 
 - For the artbook: rules 4.18 and 4.22 and a plate for the standing wide face and the five beads. The standing layout's spacing is a PLACEHOLDER.
-- The wide bead could be shorter, as long as its time needs (59 instead of 78), and the digital bead could stack its time in two lines. Both are drawn beside the chosen ones for the maintainer.
 
 ## Interface needs
 
-- **For tick-tock-notifications:** their sizes come from the height of `ClockRect` (`NotificationCenter::applyMetrics`, `m_anchor.clock.h`). Standing on a side edge, the wide clock is 104 high and 44 thick, so their pills there are drawn at 565 by 102 instead of 260 by 54. They need the clock's thickness, `min(width, height)`. Measured in their `edges` case with `Face=wide-digital`: with that one change all ten placements are right again. Their `follow`, `followbead`, `edges`, `bead` and `recallzoom` pass against this branch, with the usual face and with the wide one, before and after the change; none of them checks the size.
-- `ClockRect` and `Footprint` of the bead are no longer always square: with the wide face 78 by 33, or 33 by 78 on a side edge.
+- **For tick-tock-notifications** (done there in notifications#77)**:** their sizes came from the height of `ClockRect` (`NotificationCenter::applyMetrics`, `m_anchor.clock.h`). Standing on a side edge, the wide clock is 104 high and 44 thick, so their pills there are drawn at 565 by 102 instead of 260 by 54. They need the clock's thickness, `min(width, height)`. Measured in their `edges` case with `Face=wide-digital`: with that one change all ten placements are right again. Their `follow`, `followbead`, `edges`, `bead` and `recallzoom` pass against this branch, with the usual face and with the wide one, before and after the change; none of them checks the size.
+- `ClockRect` and `Footprint` of the bead are no longer always square: with the wide face about 59 by 33, or 33 by 59 on a side edge.
