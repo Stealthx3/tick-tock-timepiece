@@ -1565,6 +1565,34 @@ parts)
         carry top-right 20 $((sh - 40)) left-bottom
     done
     ;;
+timeformat)
+    # The maintainer, 2026-12-16: the digital faces "follow Plasma", 12 or 24
+    # hours. Both of Plasma's files are written as it writes them, renamed
+    # into place, while The Timepiece runs.
+    unset LC_ALL LC_TIME; export LANG=C.UTF-8
+    mkdir -p "$XDG_CONFIG_HOME"
+    region() { printf '[Formats]\nLANG=%s\n%b' "$1" "${2:+LC_TIME=$2\n}" >"$XDG_CONFIG_HOME/lrc.new"; mv "$XDG_CONFIG_HOME/lrc.new" "$XDG_CONFIG_HOME/plasma-localerc"; }
+    applet() { # use24hFormat, or nothing: a digital clock never configured
+        rc="$XDG_CONFIG_HOME/plasma-org.kde.plasma.desktop-appletsrc"
+        printf '[Containments][2]\nplugin=org.kde.panel\n\n[Containments][2][Applets][20]\nplugin=org.kde.plasma.digitalclock\n%b' \
+            "${1:+\n[Containments][2][Applets][20][Configuration][Appearance]\nuse24hFormat=$1\n}" >"$rc.new"
+        mv "$rc.new" "$rc"; }
+    printf '[Timepiece]\nFace=wide-digital\nPlacement=bottom-center\n' >>"$XDG_CONFIG_HOME/ticktockrc"
+    region en_US.UTF-8; applet
+    start_app
+    at() { # name expected: the same morning and evening
+        call SetNow string:2026-12-16T09:05:00; waitprop ClockText "${2%%|*}"; check "$1-morning" "${2%%|*}" "$(prop ClockText)"
+        call Snapshot "string:$h/$1.png"
+        call SetNow string:2026-12-16T22:58:00; waitprop ClockText "${2#*|}"; check "$1-evening" "${2#*|}" "$(prop ClockText)"
+    }
+    at region-12 "9:05 AM|10:58 PM"
+    region en_US.UTF-8 de_DE.UTF-8; at lc-time-wins "09:05|22:58"
+    region en_US.UTF-8; at lc-time-taken-out "9:05 AM|10:58 PM"
+    applet 2; at clock-says-24 "09:05|22:58"
+    applet 1; at clock-says-region "9:05 AM|10:58 PM"
+    region de_DE.UTF-8; at region-24 "09:05|22:58"
+    applet 0; at clock-says-12 "9:05 AM|10:58 PM"
+    ;;
 facebeads)
     # The maintainer, 2026-12-16: the wide digital face stands along a side
     # edge, and every face folds into a bead of its own shape. ClockRect, the

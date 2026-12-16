@@ -65,8 +65,9 @@ Item {
     /// While The Timepiece turns a corner, the pills' angle still to go: the
     /// wide face's capsule turns with them, its text staying upright.
     property real plateAngle: 0
-    /// The language of the day's name.
-    property var locale: Qt.locale()
+    /// How the time is written, 12 or 24 hours, and the language of the
+    /// day's name.
+    property TimeFormat format: TimeFormat {}
     // The hand's amber: the theme's accentFill (tick-tock-themes#102; TP-24).
     property color amber: themePalette.accentFill
     property int handMs: 400
@@ -77,9 +78,11 @@ Item {
     readonly property real unit: size / 44
     readonly property real minuteAngle: now.getMinutes() * 6 + now.getSeconds() * 0.1
     readonly property real hourAngle: (now.getHours() % 12) * 30 + now.getMinutes() * 0.5
-    function two(n) { return n < 10 ? "0" + n : "" + n }
-    readonly property string timeText: two(now.getHours()) + ":" + two(now.getMinutes())
-    readonly property string dayText: now.toLocaleDateString(locale, "ddd").toUpperCase()
+    readonly property string timeText: format.digits(now.getHours(), now.getMinutes())
+    /// Before or after noon, with 12 hours: small and muted on the digital
+    /// faces, and not in their beads (the maintainer, 2026-12-16).
+    readonly property string periodText: format.period(now.getHours())
+    readonly property string dayText: now.toLocaleDateString(format.locale, "ddd").toUpperCase()
 
     /// The amber hand's or pointer's direction: the minutes, or the aim. It
     /// swings from one to the other (rule 4.1), and follows a pointer at once.
@@ -118,9 +121,20 @@ Item {
         id: fit
         property real size: 10
         property real maxWidth: Infinity
+        /// How wide it is at `size`.
+        readonly property real natural: metrics.advanceWidth * size / metrics.font.pixelSize
         renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
-        font.pixelSize: Math.max(1, Math.floor(size * Math.min(1, maxWidth / Math.max(1, metrics.advanceWidth * size / metrics.font.pixelSize))))
+        font.pixelSize: Math.max(1, Math.floor(size * Math.min(1, maxWidth / Math.max(1, natural))))
         TextMetrics { id: metrics; font.family: fit.font.family; font.bold: fit.font.bold; font.pixelSize: 100; text: fit.text }
+    }
+
+    /// AM or PM in the region's words. Some languages' are sentences, long
+    /// past what a clock can show: those that would need to shrink below
+    /// 70 % are left out here (PLACEHOLDER), and the screen reader says them.
+    component Period: FitText {
+        readonly property bool readable: text !== "" && natural * 0.7 <= maxWidth
+        text: faceRoot.periodText
+        color: themePalette.placeholderText
     }
 
     // The active theme's colours (tick-tock-themes' ThemePalette).
@@ -265,6 +279,18 @@ Item {
         font.bold: true
         color: themePalette.placeholderText
     }
+    // Over the digits, as the day is under them and as large (PLACEHOLDER
+    // place: in the day's own line all of it would shrink past reading).
+    Period {
+        objectName: "digitalPeriod"
+        opacity: faceRoot.later(faceRoot.digitalShown) * faceRoot.later(1 - faceRoot.fold)
+        visible: readable && opacity > 0 && faceRoot.size >= 30
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: faceRoot.height / 2 - faceRoot.size * 0.16 - baselineOffset
+        size: Math.max(5, faceRoot.size * 0.11)
+        maxWidth: faceRoot.size * 0.44
+        font.bold: true
+    }
     Shape {
         objectName: "minutesArc"
         anchors.fill: parent
@@ -311,6 +337,8 @@ Item {
                  * Math.max(0, Math.min(1, 2 * Math.abs(Math.cos(faceRoot.plateAngle * Math.PI / 90)) - 1))
                  * Math.max(0, Math.min(1, (along / Math.max(1, faceRoot.size) - 1.3) / 0.4))
         readonly property real fold: faceRoot.fold
+        /// The room AM or PM takes beside the lying time; none in the bead.
+        readonly property real periodWidth: flatPeriod.readable ? (flatPeriod.width + 2 * u) * (1 - fold) : 0
         /// The end of the minutes on the bar, where the aim pointer leaves.
         readonly property point lead: {
             const bar = tall ? tallBar : flatBar
@@ -343,19 +371,32 @@ Item {
             id: flatTime
             objectName: "wideTime"
             visible: !wideFace.tall
-            x: faceRoot.mix((wideFace.width - width - 6 * wideFace.u - flatDate.width) / 2, (wideFace.width - width) / 2, wideFace.fold)
+            x: faceRoot.mix((wideFace.width - width - wideFace.periodWidth - 6 * wideFace.u - flatDate.width) / 2 + (faceRoot.format.periodFirst ? wideFace.periodWidth : 0),
+                            (wideFace.width - width) / 2, wideFace.fold)
             middle: faceRoot.mix(19.8, 20, wideFace.fold)
             text: faceRoot.timeText
             size: faceRoot.mix(15, 22, wideFace.fold) * wideFace.u
             maxWidth: (wideFace.units - 20) * wideFace.u
         }
+        // AM or PM beside it on the same line, in what room the day leaves.
+        Period {
+            id: flatPeriod
+            objectName: "widePeriod"
+            visible: !wideFace.tall && readable && opacity > 0
+            opacity: faceRoot.later(1 - wideFace.fold)
+            x: faceRoot.format.periodFirst ? flatTime.x - width - 2 * wideFace.u : flatTime.x + flatTime.width + 2 * wideFace.u
+            y: flatTime.y + flatTime.baselineOffset - baselineOffset
+            size: 7 * wideFace.u
+            maxWidth: 40 * wideFace.u - Math.min(32 * wideFace.u, Math.max(flatDay.natural, flatDayDate.natural))
+        }
         Column {
             id: flatDate
             visible: !wideFace.tall && opacity > 0
             opacity: faceRoot.later(1 - wideFace.fold)
-            x: flatTime.x + flatTime.width + 6 * wideFace.u
+            x: flatTime.x + flatTime.width + (faceRoot.format.periodFirst ? 0 : wideFace.periodWidth) + 6 * wideFace.u
             y: 19.36 * wideFace.u - height / 2
             FitText {
+                id: flatDay
                 objectName: "wideDay"
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: faceRoot.dayText
@@ -366,6 +407,7 @@ Item {
                 color: faceRoot.amber
             }
             FitText {
+                id: flatDayDate
                 objectName: "wideDate"
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: faceRoot.now.getDate()
@@ -381,13 +423,16 @@ Item {
         }
 
         // Standing: the hours over the minutes, then the bar, the day and the
-        // date; in the bead larger digits and the bar.
+        // date; in the bead larger digits and the bar. With 12 hours AM or PM
+        // has a line of its own under the minutes, and the rest moves apart
+        // for it (PLACEHOLDER layout).
+        readonly property real forPeriod: tallPeriod.readable ? 1 : 0
         Digits {
             objectName: "tallHours"
             visible: wideFace.tall
             anchors.horizontalCenter: parent.horizontalCenter
-            middle: faceRoot.mix(24, faceRoot.beadUnits / 2 - 17, wideFace.fold)
-            text: faceRoot.two(faceRoot.now.getHours())
+            middle: faceRoot.mix(24 - 2.5 * wideFace.forPeriod, faceRoot.beadUnits / 2 - 17, wideFace.fold)
+            text: faceRoot.format.hours(faceRoot.now.getHours())
             size: faceRoot.mix(22, 25, wideFace.fold) * wideFace.u
             maxWidth: 34 * wideFace.u
         }
@@ -395,16 +440,26 @@ Item {
             objectName: "tallMinutes"
             visible: wideFace.tall
             anchors.horizontalCenter: parent.horizontalCenter
-            middle: faceRoot.mix(45, faceRoot.beadUnits / 2 + 8, wideFace.fold)
-            text: faceRoot.two(faceRoot.now.getMinutes())
+            middle: faceRoot.mix(45 - 4 * wideFace.forPeriod, faceRoot.beadUnits / 2 + 8, wideFace.fold)
+            text: faceRoot.format.two(faceRoot.now.getMinutes())
             size: faceRoot.mix(22, 25, wideFace.fold) * wideFace.u
             maxWidth: 34 * wideFace.u
+        }
+        Period {
+            id: tallPeriod
+            objectName: "tallPeriod"
+            visible: wideFace.tall && readable && opacity > 0
+            opacity: faceRoot.later(1 - wideFace.fold)
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: faceRoot.mix(57.5, faceRoot.beadUnits / 2 + 22, wideFace.fold) * wideFace.u - baselineOffset
+            size: 7 * wideFace.u
+            maxWidth: 30 * wideFace.u
         }
         MinutesBar {
             id: tallBar
             visible: wideFace.tall
             anchors.horizontalCenter: parent.horizontalCenter
-            y: faceRoot.mix(57.5, faceRoot.beadUnits / 2 + 23, wideFace.fold) * wideFace.u
+            y: faceRoot.mix(57.5 + 3.5 * wideFace.forPeriod, faceRoot.beadUnits / 2 + 23, wideFace.fold) * wideFace.u
             width: 26 * wideFace.u
         }
         // They move down with the bar as they go.
@@ -413,7 +468,7 @@ Item {
             visible: wideFace.tall && opacity > 0
             opacity: faceRoot.later(1 - wideFace.fold)
             anchors.horizontalCenter: parent.horizontalCenter
-            middle: faceRoot.mix(69, faceRoot.beadUnits / 2 + 32, wideFace.fold)
+            middle: faceRoot.mix(69 + 2.5 * wideFace.forPeriod, faceRoot.beadUnits / 2 + 32, wideFace.fold)
             text: faceRoot.dayText
             size: 10.5 * wideFace.u
             maxWidth: faceRoot.mix(34, 10, wideFace.fold) * wideFace.u
@@ -425,7 +480,7 @@ Item {
             visible: wideFace.tall && opacity > 0
             opacity: faceRoot.later(1 - wideFace.fold)
             anchors.horizontalCenter: parent.horizontalCenter
-            middle: faceRoot.mix(82.5, faceRoot.beadUnits / 2 + 41, wideFace.fold)
+            middle: faceRoot.mix(82.5 + 2 * wideFace.forPeriod, faceRoot.beadUnits / 2 + 41, wideFace.fold)
             text: faceRoot.now.getDate()
             size: faceRoot.mix(12, 2, wideFace.fold) * wideFace.u
             maxWidth: 26 * wideFace.u

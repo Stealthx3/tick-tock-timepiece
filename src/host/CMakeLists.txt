@@ -31,6 +31,7 @@ add_executable(tick-tock-timepiece
     statussources.cpp statussources.h
     homelink.cpp homelink.h
     windowslink.cpp windowslink.h dbusintrospection.h
+    plasmatime.cpp plasmatime.h
     plasmatray.cpp plasmatray.h
     outputorder.cpp outputorder.h
 )

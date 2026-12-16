@@ -3805,13 +3805,25 @@ private Q_SLOTS:
         std::sort(days.begin(), days.end(), [](const Day &a, const Day &b) { return a.width > b.width; });
         QVERIFY(days.size() > 100);
         qInfo() << "widest day:" << days.front().locale.name() << days.front().locale.dayName(days.front().day, QLocale::ShortFormat);
-        struct Now { QLocale locale; QDateTime time; };
+        struct Now { QLocale locale; QDateTime time; QString choice = QStringLiteral("24"); bool says = false; };
         QList<Now> times;
         for (const Day &d : {days.front(), Day{QLocale(QLocale::English), 3, 0}, Day{QLocale(QLocale::German), 7, 0}}) {
             QDate date(2026, 12, 20); // a Sunday, two digits
             date = date.addDays(d.day % 7);
             for (const QTime t : {QTime(0, 0), QTime(4, 44), QTime(20, 8), QTime(23, 59)}) {
                 times.append({d.locale, QDateTime(date, t)});
+            }
+        }
+        // And with 12 hours: AM or PM in the region's words, beside the
+        // widest times; also beside the widest day, before the time
+        // (Korean), as long as they get ("e paradites" in Albanian, and past
+        // what can be shown in Kangri and Nepali).
+        struct Half { QLocale locale; bool says; };
+        for (const Half &half : {Half{QLocale(QLocale::English, QLocale::UnitedStates), true}, Half{QLocale(QLocale::Spanish, QLocale::Mexico), true},
+                                 Half{QLocale(QLocale::Korean), true}, Half{QLocale(QLocale::Albanian), false}, Half{QLocale(QLocale::Nepali, QLocale::India), false},
+                                 Half{days.front().locale, false}}) {
+            for (const QTime t : {QTime(0, 58), QTime(9, 5), QTime(22, 8)}) {
+                times.append({half.locale, QDateTime(QDate(2026, 12, 16), t), QStringLiteral("12"), half.says});
             }
         }
         const std::function<void(QQuickItem *, QList<QQuickItem *> &)> texts = [&](QQuickItem *item, QList<QQuickItem *> &out) {
@@ -3846,7 +3858,8 @@ private Q_SLOTS:
                         QTRY_COMPARE(m_view->property("drawnClockRect").toRectF(), m_view->property("clockRect").toRectF());
                         const QString where = QStringLiteral("%1 %2 %3 zoom %4").arg(name, place, bead ? QStringLiteral("bead") : QStringLiteral("placed")).arg(zoom);
                         for (const Now &now : std::as_const(times)) {
-                            face->setProperty("locale", now.locale);
+                            m_view->setProperty("timeLocale", now.locale);
+                            m_view->setProperty("hourChoice", now.choice);
                             m_view->setProperty("nowOverride", now.time);
                             QVERIFY(QQuickTest::qWaitForPolish(w));
                             const qreal thick = std::min(face->width(), face->height()), unit = thick / 44;
@@ -3886,6 +3899,19 @@ private Q_SLOTS:
                                     bad << QStringLiteral("%1: no \"%2\"").arg(where, day);
                                 }
                             }
+                            // AM or PM where there is room, never in the bead
+                            // and never with 24 hours.
+                            if (name.endsWith(u"digital")) {
+                                const QString word = now.choice == u"24" ? QString() : now.time.time().hour() < 12 ? now.locale.amText() : now.locale.pmText();
+                                const bool there = std::any_of(found.cbegin(), found.cend(), [](QQuickItem *t) { return t->objectName().endsWith(u"Period"); });
+                                const bool itsWord = std::any_of(found.cbegin(), found.cend(), [&](QQuickItem *t) { return t->property("text").toString() == word; });
+                                const bool small = name == u"digital" && thick < 30; // as the day's line
+                                if (there && (bead || word.isEmpty() || !itsWord)) {
+                                    bad << QStringLiteral("%1: AM or PM where it should not be").arg(where);
+                                } else if (!there && !bead && !small && now.says) {
+                                    bad << QStringLiteral("%1: no \"%2\"").arg(where, word);
+                                }
+                            }
                             if (name.endsWith(u"digital") && found.isEmpty()) {
                                 bad << where + QStringLiteral(": no text at all");
                             }
@@ -3898,6 +3924,124 @@ private Q_SLOTS:
         bad.removeDuplicates();
         QVERIFY2(bad.isEmpty(), qPrintable(QString::number(bad.size()) + QStringLiteral(" at ratio ") + QString::number(w->effectiveDevicePixelRatio()) + u'\n' + bad.mid(0, 40).join(u'\n')));
         QVERIFY(seen > 500);
+    }
+
+    // The time as Plasma writes it (the maintainer, 2026-12-16): the region's
+    // 12 or 24 hours, unless Plasma's digital clock has a choice of its own.
+    void timeFormat_data()
+    {
+        QTest::addColumn<QLocale>("locale");
+        QTest::addColumn<QString>("choice");
+        QTest::addColumn<QString>("nine");
+        QTest::addColumn<QString>("midnight");
+        QTest::addColumn<QString>("noon");
+        const QString region = QStringLiteral("region"), twelve = QStringLiteral("12"), full = QStringLiteral("24");
+        const QLocale us(QLocale::English, QLocale::UnitedStates), german(QLocale::German);
+        QTest::newRow("us") << us << region << "9:05 AM" << "12:58 AM" << "12:58 PM";
+        QTest::newRow("us, 24 chosen") << us << full << "09:05" << "00:58" << "12:58";
+        QTest::newRow("german") << german << region << "09:05" << "00:58" << "12:58";
+        QTest::newRow("german, 12 chosen") << german << twelve << "9:05 AM" << "12:58 AM" << "12:58 PM";
+        QTest::newRow("canadian french") << QLocale(QLocale::French, QLocale::Canada) << region << "09:05" << "00:58" << "12:58"; // its format is "HH 'h' mm"
+        const QLocale korean(QLocale::Korean);
+        QTest::newRow("korean") << korean << region << korean.amText() + QStringLiteral(" 9:05") << korean.amText() + QStringLiteral(" 12:58") << korean.pmText() + QStringLiteral(" 12:58");
+        QTest::newRow("c") << QLocale::c() << region << "09:05" << "00:58" << "12:58";
+    }
+    void timeFormat()
+    {
+        QFETCH(QLocale, locale);
+        QFETCH(QString, choice);
+        QFETCH(QString, nine);
+        QFETCH(QString, midnight);
+        QFETCH(QString, noon);
+        m_view->setProperty("timeLocale", locale);
+        m_view->setProperty("hourChoice", choice);
+        m_view->setProperty("face", QStringLiteral("wide-digital"));
+        QQuickItem *face = findItem(m_view, QStringLiteral("clockFace"));
+        const bool twelve = nine.contains(QStringLiteral("9:05")) && !nine.contains(QStringLiteral("09:05"));
+        QObject *format = m_view->property("timeFormat").value<QObject *>();
+        QVERIFY(format);
+        const auto call = [&](const char *function, const QString &arg) {
+            QVariant out;
+            QMetaObject::invokeMethod(format, function, Q_RETURN_ARG(QVariant, out), Q_ARG(QVariant, arg));
+            return out.toString();
+        };
+        const double length = m_view->property("beadLength").toDouble();
+        for (const auto &[at, text] : {std::pair{QTime(9, 5), nine}, {QTime(0, 58), midnight}, {QTime(12, 58), noon}}) {
+            m_view->setProperty("nowOverride", QDateTime(QDate(2026, 12, 16), at));
+            // What the screen reader says, and the digits on the face.
+            QCOMPARE(m_view->property("timeText").toString(), text);
+            const QString digits = face->property("timeText").toString();
+            QVERIFY2(text.contains(digits) && !digits.contains(u' '), qPrintable(digits));
+            QCOMPARE(face->property("periodText").toString().isEmpty(), !twelve);
+            QCOMPARE(m_view->property("beadLength").toDouble(), length); // steady
+            QAccessibleInterface *a = QAccessible::queryAccessibleInterface(findItem(m_view, QStringLiteral("clock")));
+            QVERIFY(a);
+            QCOMPARE(a->text(QAccessible::Description), text);
+            // A stored schedule time, there and back.
+            const QString stored = at.toString(QStringLiteral("HH:mm"));
+            QCOMPARE(call("fromStored", stored), text);
+            QCOMPARE(call("toStored", text), stored);
+        }
+        // Typed in other ways, whatever the region.
+        QCOMPARE(call("toStored", QStringLiteral("9 pm")), QStringLiteral("21:00"));
+        QCOMPARE(call("toStored", QStringLiteral("12am")), QStringLiteral("00:00"));
+        QCOMPARE(call("toStored", QStringLiteral("12:30 P.M.")), QStringLiteral("12:30"));
+        QCOMPARE(call("toStored", QStringLiteral("21:05")), QStringLiteral("21:05"));
+        for (const char *no : {"", "pm", "9", "13:00 pm", "0:10 am", "9:75 am", "24:01", "9:05 xm", "9:5 am"}) {
+            QCOMPARE(call("toStored", QString::fromLatin1(no)), QString());
+        }
+    }
+
+    // The tray apps' time ranges are written and typed the same way.
+    void scheduleInTwelveHours()
+    {
+        m_view->setProperty("timeLocale", QLocale(QLocale::English, QLocale::UnitedStates));
+        m_root->property("tray").value<QObject *>()->setProperty("items", QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("chat")}, {QStringLiteral("itemId"), QStringLiteral("chat")},
+                                                              {QStringLiteral("title"), QStringLiteral("Chat")}, {QStringLiteral("status"), QStringLiteral("Active")}}});
+        m_view->setProperty("traySchedule", QVariantMap{{QStringLiteral("chat"), QStringLiteral("Mon 09:00-17:30")}});
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQuick
+            import org.ticktock.timepiece
+            Window {
+                id: win
+                width: 1040; height: 640; visible: true
+                required property var timepiece
+                TraySettings { id: s; anchors.fill: parent; timepiece: win.timepiece }
+            }
+        )", QUrl(QStringLiteral("file:///traysettings12_test.qml")));
+        std::unique_ptr<QObject> win(c.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
+        QVERIFY2(win, qPrintable(c.errorString()));
+        auto *sw = qobject_cast<QQuickWindow *>(win.get());
+        QVERIFY(QTest::qWaitForWindowActive(sw));
+        const auto schedule = [&] { return m_view->property("traySchedule").toMap().value(QStringLiteral("chat")).toString(); };
+        const auto field = [&](const char *end) { return findItem(findItem(sw->contentItem(), QStringLiteral("range-0")), QString::fromLatin1(end)); };
+        QTRY_VERIFY(field("from") && field("to"));
+        QCOMPARE(field("from")->property("text").toString(), QStringLiteral("9:00 AM"));
+        QCOMPARE(field("to")->property("text").toString(), QStringLiteral("5:30 PM"));
+        const auto type = [&](const char *end, const char *text) {
+            QVERIFY(QQuickTest::qWaitForPolish(sw));
+            QQuickItem *f = field(end);
+            f->forceActiveFocus();
+            QMetaObject::invokeMethod(f, "selectAll");
+            for (const char *c = text; *c; ++c) {
+                QTest::keyClick(sw, *c);
+            }
+            QTest::keyClick(sw, Qt::Key_Return);
+        };
+        type("to", "10:15 pm");
+        QTRY_COMPARE(schedule(), QStringLiteral("Mon 09:00-22:15"));
+        QTRY_COMPARE(field("to")->property("text").toString(), QStringLiteral("10:15 PM"));
+        // No time: the old one stays, and shows again.
+        type("to", "later");
+        QTRY_COMPARE(field("to")->property("text").toString(), QStringLiteral("10:15 PM"));
+        QCOMPARE(schedule(), QStringLiteral("Mon 09:00-22:15"));
+        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
+            QVERIFY(sw->grabWindow().save(QString::fromLocal8Bit(out) + QStringLiteral("-traysettings12.png")));
+        }
+        // The region changes while the window is open.
+        m_view->setProperty("timeLocale", QLocale(QLocale::German));
+        QTRY_COMPARE(field("to")->property("text").toString(), QStringLiteral("22:15"));
     }
 
     // What is wrong with the clock in the frame drawn now: its outline, its

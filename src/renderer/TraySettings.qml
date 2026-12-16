@@ -180,6 +180,28 @@ Pane {
 
     // ---- On a schedule (decision 40) ----
     /// The weekday dots' letters, Monday first (plate p. 98).
+    /// One end of a time range, written as the clock writes the time (the
+    /// maintainer, 2026-12-16) and stored as "HH:MM".
+    component TimeField: TextField {
+        id: field
+        property string stored: ""
+        signal chosen(string time)
+        readonly property TimeFormat format: settings.timepiece.timeFormat
+        text: format.fromStored(stored)
+        inputMask: format.twelveHour ? "" : "99:99"
+        // A real time only: 00:00 to 23:59, or 24:00 (TP-25).
+        validator: format.twelveHour ? null : wholeDay
+        RegularExpressionValidator { id: wholeDay; regularExpression: /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/ }
+        color: settings.ink
+        background: null
+        horizontalAlignment: Text.AlignHCenter
+        implicitWidth: Math.max(52, contentWidth + 16)
+        onEditingFinished: {
+            const time = format.twelveHour ? format.toStored(text) : text
+            if (time !== "" && time !== stored) chosen(time)
+            else text = Qt.binding(() => format.fromStored(stored)) // no time, or the same one in other words
+        }
+    }
     readonly property var dayLetters: ["M", "T", "W", "T", "F", "S", "S"]
     /// PLACEHOLDER: the range a new schedule starts with.
     readonly property var newRange: ({ days: [1, 2, 3, 4, 5], from: "09:00", to: "17:00" })
@@ -463,32 +485,18 @@ Pane {
                                         id: times
                                         anchors.centerIn: parent
                                         spacing: 2
-                                        TextField {
+                                        TimeField {
                                             objectName: "from"
                                             Accessible.name: "From"
-                                            text: range.modelData.from
-                                            inputMask: "99:99"
-                                            // A real time only: 00:00 to 23:59, or 24:00 (TP-25).
-                                            validator: RegularExpressionValidator { regularExpression: /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/ }
-                                            color: settings.ink
-                                            background: null
-                                            horizontalAlignment: Text.AlignHCenter
-                                            implicitWidth: 52
-                                            onEditingFinished: if (text !== range.modelData.from) settings.editRange(row.key, range.index, { from: text })
+                                            stored: range.modelData.from
+                                            onChosen: (time) => settings.editRange(row.key, range.index, { from: time })
                                         }
                                         Label { text: "–"; color: settings.ink }
-                                        TextField {
+                                        TimeField {
                                             objectName: "to"
                                             Accessible.name: "To"
-                                            text: range.modelData.to
-                                            inputMask: "99:99"
-                                            // A real time only: 00:00 to 23:59, or 24:00 (TP-25).
-                                            validator: RegularExpressionValidator { regularExpression: /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/ }
-                                            color: settings.ink
-                                            background: null
-                                            horizontalAlignment: Text.AlignHCenter
-                                            implicitWidth: 52
-                                            onEditingFinished: if (text !== range.modelData.to) settings.editRange(row.key, range.index, { to: text })
+                                            stored: range.modelData.to
+                                            onChosen: (time) => settings.editRange(row.key, range.index, { to: time })
                                         }
                                     }
                                 }
