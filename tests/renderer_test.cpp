@@ -3638,8 +3638,9 @@ private Q_SLOTS:
 
     // Each face's bead is its own (the maintainer, 2026-12-16), and the wide
     // digital face is a capsule along every edge: 104 by 44 with its long
-    // side along the edge, 78 by 33 as the bead (rule 4.22's 75 %). A face
-    // chosen while folded changes the bead at once.
+    // side along the edge, and as the bead 33 across (rule 4.22's 75 %) and
+    // as long as its time needs. A face chosen while folded changes the bead
+    // at once.
     void beadFollowsTheFace()
     {
         QQuickItem *face = findItem(m_view, QStringLiteral("clockFace"));
@@ -3666,10 +3667,20 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(m_controller, "setWindows",
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+        // As long as the widest time of the day needs: shorter than 75 % of
+        // the clock (78), long enough to stand its time up, and the same
+        // whatever the time.
+        const qreal length = m_view->property("beadLength").toDouble() / unit;
+        QVERIFY2(length >= 57 && length < 70, qPrintable(QString::number(length)));
+        for (const QTime t : {QTime(1, 11), QTime(0, 0), QTime(20, 48), QTime(23, 59)}) {
+            m_view->setProperty("nowOverride", QDateTime(QDate(2026, 12, 16), t));
+            QCOMPARE(m_view->property("beadLength").toDouble() / unit, length);
+            QVERIFY(is(length, 33));
+        }
         for (const QPointF to : {QPointF(640, 790), QPointF(1275, 300), QPointF(640, 5), QPointF(5, 400)}) {
             QMetaObject::invokeMethod(m_controller, "moveBead", Q_ARG(qreal, to.x()), Q_ARG(qreal, to.y()));
             const bool side = to.y() == 300 || to.y() == 400;
-            QVERIFY(side ? is(33, 78) : is(78, 33));
+            QVERIFY(side ? is(33, length) : is(length, 33));
             const QRectF r = m_view->property("clockRect").toRectF();
             QCOMPARE(m_controller->property("footprint").toRectF(), r);
             QCOMPARE(m_view->property("inputRegion").toRectF(), r);

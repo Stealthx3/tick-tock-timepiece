@@ -101,9 +101,9 @@ void OutOfWay::moveBead(Point to)
     }
     m_current = nearest;
     // Across the edge, where a clock sits on it; along it, where it was let
-    // go, kept whole on screen.
+    // go, kept as far from the screen's other edges as from its own.
     const Point at = clockAt(nearest);
-    const double half = m_parts.clock / 2 + m_config.margin;
+    const double half = m_parts.beadLength() / 2 + (1 - Parts::beadScale) / 2 * m_parts.thickness + m_config.margin;
     if (isVertical(nearest)) {
         m_beadSpot = Point{at.x, std::clamp(to.y, m_screen.y + half, m_screen.bottom() - half)};
     } else {
@@ -194,9 +194,11 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
     case Presence::Bead: {
         s.clock = m_beadSpot.value_or(clockAt(p));
         // Rule 4.22: the bead is the clock at 75 % of its size, in its own
-        // shape: round, or the wide digital face's capsule along the edge.
-        const double w = 0.75 * (isVertical(p) ? m_parts.thickness : m_parts.clock);
-        const double h = 0.75 * (isVertical(p) ? m_parts.clock : m_parts.thickness);
+        // shape: round, or the wide digital face's capsule along the edge,
+        // only as long as its time needs (the maintainer, 2026-12-16).
+        const double across = Parts::beadScale * m_parts.thickness, along = m_parts.beadLength();
+        const double w = isVertical(p) ? across : along;
+        const double h = isVertical(p) ? along : across;
         s.footprint = {s.clock.x - w / 2, s.clock.y - h / 2, w, h};
         break;
     }

@@ -129,6 +129,7 @@ struct Parts {
     double before = 0; ///< Centered: all that comes before the clock.
     double after = 0; ///< Centered: all that comes after it.
     double aligned = 0; ///< Aligned to a corner: all that follows the clock.
+    double bead = 0; ///< The clock folded into the bead; 0: at 75 % (rule 4.22).
 
     bool operator==(const Parts &) const = default;
 
@@ -136,8 +137,14 @@ struct Parts {
     static Parts of(const Extent &e, double clockLength)
     {
         const double before = e.centeredClockOffset() - clockLength / 2;
-        return {e.thickness, clockLength, before, e.length - clockLength - before, e.length - clockLength};
+        return {e.thickness, clockLength, before, e.length - clockLength - before, e.length - clockLength, 0};
     }
+    double beadLength() const
+    {
+        return bead > 0 ? bead : beadScale * clock;
+    }
+    /// Rule 4.22: folded into the bead the clock is 75 % of its size.
+    static constexpr double beadScale = 0.75;
     /// Laid out centered: at the centered placements, and an opened bead on
     /// any edge.
     Extent centered() const

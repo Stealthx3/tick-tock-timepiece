@@ -1577,11 +1577,12 @@ facebeads)
     printf '[Timepiece]\nFace=wide-digital\nPlacement=right-top\n' >>"$XDG_CONFIG_HOME/ticktockrc"
     start_app
     checkmatch device-pixel-ratio "* ${TICKTOCK_TEST_SCALE:-1}" "$(prop DevicePixelRatio)"
-    # wide, tall or round, from the rectangle: the wide face is 104 by 44.
-    shape() { echo "$1" | awk -F, '{ r = $3 / $4; print (r > 2.2 && r < 2.5) ? "wide" : (r > 0.4 && r < 0.455) ? "tall" : (r > 0.97 && r < 1.03) ? "round" : "other " r }'; }
+    # wide, tall or round, from the rectangle: the wide face is 104 by 44,
+    # its bead about 59 by 33 (as long as its time needs, by the font).
+    shape() { echo "$1" | awk -F, '{ r = $3 / $4; print (r > 1.6 && r < 2.5) ? "wide" : (r > 0.4 && r < 0.625) ? "tall" : (r > 0.97 && r < 1.03) ? "round" : "other " r }'; }
     size=$(grep -m1 'window QSize' "$h/app.log" | sed 's/.*QSize(\([0-9]*\), \([0-9]*\)).*/\1 \2/'); sw=${size% *}; sh=${size#* }
     check stands-on-the-right tall "$(shape "$(prop ClockRect)")"
-    full=$(prop ClockRect | cut -d, -f4)
+    thick=$(prop ClockRect | cut -d, -f3)
     call SetDefaultPlacement string:left-bottom; waitprop Placement left-bottom
     check stands-on-the-left tall "$(shape "$(prop ClockRect)")"
     call SetDefaultPlacement string:top-center; waitprop Placement top-center
@@ -1611,8 +1612,13 @@ facebeads)
         check "$edge-footprint" "$rect" "$(prop Footprint)"
         check "$edge-input" "$rect" "$(prop InputRegion)"
         check "$edge-on-screen" yes "$(echo "$rect" | awk -F, -v w="$sw" -v h="$sh" '{ print ($1 >= 0 && $2 >= 0 && $1 + $3 <= w && $2 + $4 <= h) ? "yes" : "no" }')"
-        check "$edge-three-quarters" yes "$(echo "$rect" | awk -F, -v f="$full" '{ l = $3 > $4 ? $3 : $4; d = l - 0.75 * f; print (d < 1.5 && d > -1.5) ? "yes" : "no " l }')"
+        check "$edge-three-quarters" yes "$(echo "$rect" | awk -F, -v f="$thick" '{ l = $3 < $4 ? $3 : $4; d = l - 0.75 * f; print (d < 1.5 && d > -1.5) ? "yes" : "no " l }')"
         call Snapshot "string:$h/bead-$edge.png"
+    done
+    # As long as the widest time needs, whatever the time.
+    for at in 01:11 20:48; do
+        call SetNow "string:2026-12-16T$at:00"; sleep 0.3
+        check "steady-at-$at" "$rect" "$(prop ClockRect)"
     done
     # Another face while folded: its own bead at once, in the same spot.
     at="$(cx "$rect"),$(cy "$rect")"

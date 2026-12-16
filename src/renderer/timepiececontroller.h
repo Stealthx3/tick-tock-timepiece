@@ -31,7 +31,7 @@ class TimepieceController : public QObject
     /// The surface The Timepiece draws in, in the same coordinates as the windows.
     Q_PROPERTY(QRectF screen READ screen WRITE setScreen NOTIFY changed)
     /// What Timepiece.qml measured, all at once: the core's Parts ({ thickness,
-    /// clock, before, after, aligned }). Never from anything below
+    /// clock, before, after, aligned, bead }). Never from anything below
     /// (vertical, centeredLayout, ...): the core works out each placement's
     /// length from these, so a value read back from it would go in a circle.
     Q_PROPERTY(QVariantMap parts READ parts WRITE setParts NOTIFY partsChanged)

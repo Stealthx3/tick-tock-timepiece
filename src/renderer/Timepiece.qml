@@ -1109,6 +1109,23 @@ Item {
     /// (plate p. 85), so its clock is longer along the edge, on every edge
     /// (the maintainer, 2026-12-16).
     readonly property real clockLength: face === "wide-digital" ? 104 * drawScale : clockSize
+    /// The bead's length along the edge: 75 % of the clock (rule 4.22), but
+    /// the wide digital face's bead only as long as its time needs (the
+    /// maintainer's exception, 2026-12-16), lying or standing. Steady: by the
+    /// widest time of the day in the face's format, not the time it is. In
+    /// the capsule's units, 44 across, as ClockFace lays it out.
+    readonly property real wideBeadUnits: {
+        const two = n => (n < 10 ? "0" : "") + n
+        let hours = 0, minutes = 0
+        if (timeMetrics.height <= 0) return 78 // (read, so that another font measures again)
+        for (let i = 0; i < 24; ++i) hours = Math.max(hours, timeMetrics.advanceWidth(two(i)))
+        for (let i = 0; i < 60; ++i) minutes = Math.max(minutes, timeMetrics.advanceWidth(two(i)))
+        // Its digits are 22 high (ClockFace), with 11 at each end. Standing,
+        // hours over minutes with the bar need 76.
+        return Math.max(76, Math.min(104, 22 + 22 * (hours + timeMetrics.advanceWidth(":") + minutes) / 100))
+    }
+    readonly property real beadLength: 0.75 * clockSize * (face === "wide-digital" ? wideBeadUnits / 44 : 1)
+    FontMetrics { id: timeMetrics; font.pixelSize: 100 }
     /// The outer bands' thickness (plates: about 0.6 of the clock).
     readonly property real pillThickness: 26.4 * drawScale
     /// The core pill's thickness (plates: 0.70 of the clock), raised above the bands.
@@ -1242,7 +1259,8 @@ Item {
             return { thickness: root.clockSize, clock: root.clockLength,
                      before: root.bandLength(Math.ceil(n / 2)) + root.buttonSize,
                      after: root.buttonSize + root.bandLength(Math.floor(n / 2)),
-                     aligned: 2 * root.buttonSize + root.bandLength(n) }
+                     aligned: 2 * root.buttonSize + root.bandLength(n),
+                     bead: root.beadLength }
         }
     }
     Binding { target: root.controller; property: "pillThickness"; value: root.pillThickness }
@@ -1282,9 +1300,10 @@ Item {
         const r = segmentRect("clock", clockSize)
         // The bead is the clock in its own shape (round, or the wide face's
         // capsule along the edge: the maintainer, 2026-12-16), at 75 % (rule
-        // 4.22).
-        const k = presence === "bead" ? 0.75 : 1
-        const w = k * (vertical ? clockSize : clockLength), h = k * (vertical ? clockLength : clockSize)
+        // 4.22; its length is beadLength).
+        const bead = presence === "bead"
+        const along = bead ? beadLength : clockLength, across = bead ? 0.75 * clockSize : clockSize
+        const w = vertical ? across : along, h = vertical ? along : across
         return folded ? Qt.rect(controller.clock.x - w / 2, controller.clock.y - h / 2, w, h)
                       : Qt.rect(r.x, r.y, w, h)
     }
@@ -2674,6 +2693,7 @@ Item {
                 face: root.face
                 fold: root.poseNow("bead")[0]
                 weights: root.poseNow("faces")
+                beadUnits: root.wideBeadUnits
                 now: root.nowOverride ? root.nowOverride : root.now
                 aiming: clock.aiming
                 aimAngle: clock.aimAngle
