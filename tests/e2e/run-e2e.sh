@@ -45,6 +45,8 @@
 #              D-Bus and by dragging: the clock, the recall and the overview
 #              buttons follow each other, whole, inside the footprint
 #              (parts-125: the same at scale 1.25)
+#   idle       frames drawn while nothing happens: none for the classic face,
+#              one a second for the detailed one, none while it cannot be seen
 #   facebeads  the wide digital face standing on side edges, and each face's own
 #              bead: its shape, 75 %, footprint and input region on all four
 #              edges, another face while folded, a click at its end

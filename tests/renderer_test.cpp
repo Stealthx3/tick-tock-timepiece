@@ -3900,6 +3900,45 @@ private Q_SLOTS:
         QVERIFY(seen > 500);
     }
 
+    // The detailed face drew for nearly half of every second (2026-12-16):
+    // its minute hand swung 0.1 degrees each second. It steps there now, and
+    // swings as before for the aim and for a whole minute. The seconds are
+    // kept only while the second hand can be seen.
+    void secondsCostOneStep()
+    {
+        QQuickItem *face = findItem(m_view, QStringLiteral("clockFace"));
+        QVERIFY(face);
+        m_view->setProperty("ownTimer", false);
+        m_view->setProperty("motionScale", 1.0);
+        m_view->setProperty("face", QStringLiteral("detailed"));
+        const auto at = [&](int minute, int second) { m_view->setProperty("nowOverride", QDateTime(QDate(2026, 12, 16), QTime(10, minute, second))); };
+        const auto angle = [&] { return face->property("handAngle").toDouble(); };
+        at(10, 0);
+        QTRY_COMPARE(angle(), 60.0);
+        at(10, 1);
+        QCOMPARE(angle(), 60.1);
+        at(10, 2);
+        QCOMPARE(angle(), 60.2);
+        at(20, 0);
+        QVERIFY(angle() < 120); // on its way
+        QTRY_COMPARE(angle(), 120.0);
+
+        const auto seen = [&] { return m_view->property("secondsSeen").toBool(); };
+        QVERIFY(seen());
+        m_view->setProperty("exposed", false);
+        QVERIFY(!seen());
+        m_view->setProperty("exposed", true);
+        QVERIFY(seen());
+        m_view->setProperty("face", QStringLiteral("classic"));
+        QVERIFY(!seen());
+        m_view->setProperty("face", QStringLiteral("detailed"));
+        QVariantMap full = window(QStringLiteral("video"), {0, 0, 1280, 800}, false);
+        full[QStringLiteral("fullscreen")] = true;
+        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{full}));
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("behind"));
+        QVERIFY(!seen());
+    }
+
     // What is wrong with the clock in the frame drawn now: its outline, its
     // plate and everything on the plate must agree (the maintainer,
     // 2026-12-16: "All animations need to adapt to the selected clock face").
