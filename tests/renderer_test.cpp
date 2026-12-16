@@ -4212,6 +4212,14 @@ private Q_SLOTS:
                 bad << what + QStringLiteral(": the outline jumps (%1 frames between, the largest step %2)").arg(between).arg(jump);
             }
         };
+        // Over a slice beside the clock, at another pixel each time: the pie's
+        // input area (tick-tock-input) remembers where it last saw the
+        // pointer, also from when the pie was last open, and takes a pointer
+        // back at that very pixel for one that has not moved.
+        int presses = 0;
+        const auto aside = [&](const QPoint &c, const QString &at) {
+            return c + (at.startsWith(u"right") ? QPoint(-120, 40) : QPoint(60, -120)) + QPoint(0, ++presses % 20);
+        };
         // Covers every placement without being maximized: the bead stays on
         // the edge it is on.
         const QVariantList cover{window(QStringLiteral("big"), {0, 0, 1280, 799})};
@@ -4237,7 +4245,7 @@ private Q_SLOTS:
                     QTest::mouseMove(w, c);
                     QTest::mouseClick(w, Qt::RightButton, {}, c);
                     QVERIFY(pie->property("open").toBool());
-                    QTest::mouseMove(w, c + (place.startsWith(u"right") ? QPoint(-120, 40) : QPoint(60, -120)));
+                    QTest::mouseMove(w, aside(c, place));
                 });
                 watch(here + QStringLiteral("release on the bead"), false, 260, [&] { QMetaObject::invokeMethod(pie, "dismiss"); });
                 watch(here + QStringLiteral("open the bead"), true, 0, [&] { QMetaObject::invokeMethod(m_controller, "openBead"); });
@@ -4262,7 +4270,7 @@ private Q_SLOTS:
                     QTest::mouseMove(w, c);
                     QTest::mouseClick(w, Qt::LeftButton, {}, c);
                     QVERIFY(pie->property("open").toBool());
-                    QTest::mouseMove(w, c + (place.startsWith(u"right") ? QPoint(-120, 40) : QPoint(60, -120)));
+                    QTest::mouseMove(w, aside(c, place));
                 });
                 QCOMPARE(pointer->isVisible(), digits);
                 if (digits) {
