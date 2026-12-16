@@ -25,6 +25,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Shapes
 import org.ticktock.themes
 
 Pane {
@@ -187,11 +188,9 @@ Pane {
         property string stored: ""
         signal chosen(string time)
         readonly property TimeFormat format: settings.timepiece.timeFormat
+        // A real time only (TP-25), judged once it is typed: a mask with a
+        // check at every key refused a new time typed over the old one.
         text: format.fromStored(stored)
-        inputMask: format.twelveHour ? "" : "99:99"
-        // A real time only: 00:00 to 23:59, or 24:00 (TP-25).
-        validator: format.twelveHour ? null : wholeDay
-        RegularExpressionValidator { id: wholeDay; regularExpression: /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/ }
         color: settings.ink
         background: null
         horizontalAlignment: Text.AlignHCenter
@@ -199,9 +198,46 @@ Pane {
         leftPadding: 8; rightPadding: 8
         implicitWidth: Math.max(52, Math.ceil(contentWidth) + leftPadding + rightPadding + 2)
         onEditingFinished: {
-            const time = format.twelveHour ? format.toStored(text) : text
+            const time = format.toStored(text)
             if (time !== "" && time !== stored) chosen(time)
             else text = Qt.binding(() => format.fromStored(stored)) // no time, or the same one in other words
+        }
+    }
+    /// A box with a list of choices (plate p. 98), drawn whole here: Plasma's
+    /// control styles draw the text in the box's background, or in their own
+    /// colours, so a background of our own left it empty or unreadable.
+    component ChoiceBox: ComboBox {
+        id: box
+        property bool narrows: false // amber: it narrows when the icon shows
+        implicitHeight: 32
+        textRole: "label"
+        valueRole: "value"
+        leftPadding: 13; rightPadding: 34; topPadding: 0; bottomPadding: 0
+        contentItem: Label {
+            objectName: "chosen"
+            text: box.displayText
+            color: settings.ink
+            elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
+        }
+        indicator: Shape {
+            x: box.width - width - 10
+            y: (box.height - height) / 2
+            width: 10; height: 6
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: settings.ink; strokeWidth: 1.5; fillColor: "transparent"
+                capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                startX: 0; startY: 0
+                PathLine { x: 5; y: 5 }
+                PathLine { x: 10; y: 0 }
+            }
+        }
+        background: Rectangle {
+            antialiasing: true
+            radius: 6
+            color: box.narrows ? Qt.rgba(settings.amber.r, settings.amber.g, settings.amber.b, 0.12) : settings.raised
+            border.color: box.narrows || box.visualFocus ? settings.amber : settings.line
         }
     }
     readonly property var dayLetters: ["M", "T", "W", "T", "F", "S", "S"]
@@ -367,13 +403,11 @@ Pane {
                                 Layout.preferredWidth: 1
                             }
                         }
-                        ComboBox {
+                        ChoiceBox {
                             objectName: "visibility"
                             Accessible.name: row.modelData.label + ": Shows" // TP-16
                             Layout.preferredWidth: settings.showsWidth
                             model: settings.visibilities
-                            textRole: "label"
-                            valueRole: "value"
                             // No setting of its own: no choice picked, and
                             // the box says what it inherits.
                             currentIndex: settings.hasOwnVisibility(row.key)
@@ -381,7 +415,7 @@ Pane {
                             displayText: currentIndex < 0 ? settings.inheritedLabel(row.key) : currentText
                             onActivated: (index) => settings.setVisibility(row.key, settings.visibilities[index].value)
                         }
-                        ComboBox {
+                        ChoiceBox {
                             objectName: "when"
                             // A status glyph has no schedule or screens: kept
                             // in place, out of sight, so the columns line up.
@@ -390,17 +424,10 @@ Pane {
                             Accessible.name: row.modelData.label + ": When"
                             Layout.preferredWidth: settings.whenWidth
                             model: settings.whens
-                            textRole: "label"
-                            valueRole: "value"
                             currentIndex: settings.whens.findIndex(v => v.value === row.when)
                             onActivated: (index) => settings.setWhen(row.key, settings.whens[index].value)
                             // Amber while it narrows when (plate p. 98).
-                            background: Rectangle {
-                                antialiasing: true
-                                radius: 6
-                                color: row.when !== "always" ? Qt.rgba(settings.amber.r, settings.amber.g, settings.amber.b, 0.12) : settings.raised
-                                border.color: row.when !== "always" ? settings.amber : settings.line
-                            }
+                            narrows: row.when !== "always"
                         }
                         Item {
                             Layout.preferredWidth: settings.fullWidth

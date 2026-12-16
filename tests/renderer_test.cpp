@@ -4048,6 +4048,63 @@ private Q_SLOTS:
         // The region changes while the window is open.
         m_view->setProperty("timeLocale", QLocale(QLocale::German));
         QTRY_COMPARE(field("to")->property("text").toString(), QStringLiteral("22:15"));
+        // With 24 hours too, a new time is typed over the old one, with or
+        // without its colon; "24:00" is the day's end.
+        type("to", "23:00");
+        QTRY_COMPARE(schedule(), QStringLiteral("Mon 09:00-23:00"));
+        type("from", "0830");
+        QTRY_COMPARE(schedule(), QStringLiteral("Mon 08:30-23:00"));
+        type("to", "24:00");
+        QTRY_COMPARE(schedule(), QStringLiteral("Mon 08:30-00:00"));
+        type("to", "25:00");
+        QTRY_COMPARE(field("to")->property("text").toString(), QStringLiteral("00:00"));
+        QCOMPARE(schedule(), QStringLiteral("Mon 08:30-00:00"));
+    }
+
+    // The boxes of Tray settings are whole and readable in every control
+    // style (2026-12-16: "When" was an empty line in Plasma's, its text dark
+    // on dark in Breeze's). Run again in Breeze's style (CMakeLists.txt).
+    void settingsBoxesAreReadable()
+    {
+        m_root->property("tray").value<QObject *>()->setProperty("items", QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("chat")}, {QStringLiteral("itemId"), QStringLiteral("chat")},
+                                                              {QStringLiteral("title"), QStringLiteral("Chat")}, {QStringLiteral("status"), QStringLiteral("Active")}}});
+        m_view->setProperty("traySchedule", QVariantMap{{QStringLiteral("chat"), QStringLiteral("Mon 09:00-17:30")}});
+        m_view->setProperty("trayVisibility", QVariantMap{{QStringLiteral("chat"), QStringLiteral("attention")}});
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQuick
+            import org.ticktock.timepiece
+            Window {
+                id: win
+                width: 1040; height: 640; visible: true
+                property alias settings: s
+                required property var timepiece
+                TraySettings { id: s; anchors.fill: parent; timepiece: win.timepiece }
+            }
+        )", QUrl(QStringLiteral("file:///traysettingsboxes_test.qml")));
+        std::unique_ptr<QObject> win(c.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
+        QVERIFY2(win, qPrintable(c.errorString()));
+        auto *sw = qobject_cast<QQuickWindow *>(win.get());
+        QVERIFY(QTest::qWaitForWindowExposed(sw));
+        QVERIFY(QQuickTest::qWaitForPolish(sw));
+        QQuickItem *row = findItem(sw->contentItem(), QStringLiteral("app-chat"));
+        QVERIFY(row);
+        const QColor ink = settings(win.get())->property("ink").value<QColor>();
+        for (const auto &[name, text] : {std::pair{"visibility", "When it needs attention"}, {"when", "On a schedule"}}) {
+            QQuickItem *box = findItem(row, QString::fromLatin1(name));
+            QVERIFY(box);
+            QCOMPARE(box->height(), 32.0);
+            QQuickItem *label = findItem(box, QStringLiteral("chosen"));
+            QVERIFY(label);
+            QVERIFY(label->isVisible());
+            QCOMPARE(label->property("text").toString(), QString::fromLatin1(text));
+            QCOMPARE(label->property("color").value<QColor>(), ink);
+            QVERIFY(label->property("implicitWidth").toDouble() <= label->width());
+            QVERIFY(label->property("implicitHeight").toDouble() <= label->height());
+        }
+        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
+            QVERIFY(sw->grabWindow().save(QString::fromLocal8Bit(out) + QStringLiteral("-trayboxes.png")));
+        }
     }
 
     // The detailed face drew for nearly half of every second (2026-12-16):
