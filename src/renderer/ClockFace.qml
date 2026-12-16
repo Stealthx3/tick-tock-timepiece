@@ -88,7 +88,11 @@ Item {
     /// swings from one to the other (rule 4.1), and follows a pointer at once.
     property real handAngle: aiming ? aimAngle : minuteAngle
     Behavior on handAngle {
-        enabled: !faceRoot.aimTracks
+        id: swing
+        // Not for a step too small to see: with a second hand the minutes
+        // move 0.1 degrees a second, and a swing for each kept the face
+        // drawing for nearly half of every second.
+        enabled: !faceRoot.aimTracks && Math.abs((swing.targetValue - faceRoot.handAngle + 540) % 360 - 180) > 0.5
         RotationAnimation { duration: faceRoot.handMs; direction: RotationAnimation.Shortest }
     }
     /// The digital faces' minutes folded into the aim pointer (1) while their
@@ -131,8 +135,9 @@ Item {
     /// AM or PM in the region's words. Some languages' are sentences, long
     /// past what a clock can show: those that would need to shrink below
     /// 70 % are left out here (PLACEHOLDER), and the screen reader says them.
+    /// On the smallest clocks none is readable, as the day on the round one.
     component Period: FitText {
-        readonly property bool readable: text !== "" && natural * 0.7 <= maxWidth
+        readonly property bool readable: text !== "" && natural * 0.7 <= maxWidth && faceRoot.size >= 30
         text: faceRoot.periodText
         color: themePalette.placeholderText
     }
@@ -284,7 +289,7 @@ Item {
     Period {
         objectName: "digitalPeriod"
         opacity: faceRoot.later(faceRoot.digitalShown) * faceRoot.later(1 - faceRoot.fold)
-        visible: readable && opacity > 0 && faceRoot.size >= 30
+        visible: readable && opacity > 0
         anchors.horizontalCenter: parent.horizontalCenter
         y: faceRoot.height / 2 - faceRoot.size * 0.16 - baselineOffset
         size: Math.max(5, faceRoot.size * 0.11)

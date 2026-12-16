@@ -13,7 +13,7 @@ The maintainer, 2026-12-16: the digital faces "follow Plasma", 12 or 24 hours.
   - wide digital, lying: on the time's line, after it, or before it where the language says it first (Korean);
   - wide digital, standing: on a line of its own under the minutes;
   - round digital: over the digits, as large as the day under them. In the day's line all of it would shrink past reading;
-  - the beads show the digits alone.
+  - the beads show the digits alone, and so does a clock too small for it (under 30 px across, as with the round face's day).
 - **The wide bead's steady length** comes from the widest time of the format in use.
 - **The screen reader** says the same text ("9:05 AM"). The clock's tooltip names the home pie and its key, and says no time.
 - **The tray apps' schedules** (Tray settings) show and take times in the format in use: "9:00 AM", typed also as "9 pm" or "21:05". Stored as before, "HH:MM".

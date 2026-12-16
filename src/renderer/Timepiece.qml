@@ -69,6 +69,14 @@ Item {
     /// The time as text: what the screen reader says.
     readonly property string timeText: timeFormat.text(shownNow.getHours(), shownNow.getMinutes())
     property bool ownTimer: true
+    /// Whether the surface can be seen at all (the host: not while it is
+    /// unmapped or the screen is off).
+    property bool exposed: true
+    /// Whether the time is needed to the second: for the detailed face's
+    /// second hand, while anyone can see it. Otherwise the minute is enough,
+    /// and the clock draws nothing in between.
+    readonly property bool secondsSeen: face === "detailed" && exposed && presence !== "behind"
+        && !(presence === "sliver" && !controller.revealed)
 
     /// Status glyphs that can show. Volume, Network, Bluetooth and Battery
     /// show while their hardware exists (the maintainer, 2026-12-13;
@@ -3143,14 +3151,14 @@ Item {
         onTriggered: {
             root.now = new Date()
             // The next minute, or the next second for the detailed face's second hand.
-            interval = root.face === "detailed" ? 1000 - (Date.now() % 1000) + 5 : 60000 - (Date.now() % 60000) + 20
+            interval = root.secondsSeen ? 1000 - (Date.now() % 1000) + 5 : 60000 - (Date.now() % 60000) + 20
         }
     }
-    // A new face takes its own pace at once: switching to the detailed face
-    // must not wait out a minute's interval (TP-26).
+    // The second hand takes its pace at once, not after a minute's interval
+    // (TP-26).
+    onSecondsSeenChanged: if (ownTimer) { ownTick.interval = 1; ownTick.restart() }
     onFaceChanged: {
         faceSettling = true
         faceSettle.restart()
-        if (ownTimer) { ownTick.interval = 1; ownTick.restart() }
     }
 }

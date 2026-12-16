@@ -29,7 +29,7 @@ Window {
     TimepieceController { id: tp }
     PlasmaClock.Clock {
         id: plasmaClock
-        trackSeconds: view.face === "detailed" // the second hand
+        trackSeconds: view.secondsSeen
     }
     Timepiece {
         id: view

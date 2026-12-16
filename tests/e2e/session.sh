@@ -717,7 +717,7 @@ a11y)
     start_app
     sleep 2
     python3 "$TT_E2E/atspi-surface.py" --app tick-tock-timepiece \
-        --expect 'button:Clock, opens the home pie:^[0-9][0-9]:[0-9][0-9]$' \
+        --expect 'button:Clock, opens the home pie:^[0-9]{1,2}:[0-9]{2}( [^ ].*)?$' \
         --expect 'button:Notifications:waiting' \
         --expect 'button:Window overview' \
         --expect 'button:Volume:.' \
@@ -1669,6 +1669,41 @@ timeformat)
     applet 1; at clock-says-region "9:05 AM|10:58 PM"
     region de_DE.UTF-8; at region-24 "09:05|22:58"
     applet 0; at clock-says-12 "9:05 AM|10:58 PM"
+    ;;
+idle)
+    # The animations thread, 2026-12-16: the detailed face drew about 50
+    # frames a second with nothing happening. Counted over 10 s, at the
+    # usual speed: a swing with no duration would hide it.
+    mkdir -p "$XDG_CONFIG_HOME"
+    printf '[Timepiece]\nFace=classic\nPlacement=bottom-center\n' >>"$XDG_CONFIG_HOME/ticktockrc"
+    TT_MOTION_ARGS="--motion 1" start_app
+    drawn() { prop FramesDrawn | awk '{ print $NF }'; }
+    in_ten() { # frames drawn in 10 s within one minute (the minute hand moves at its end)
+        s=$(date +%S); s=${s#0}; [ "$s" -le 47 ] && [ "$s" -ge 1 ] || sleep $((s == 0 ? 1 : 61 - s))
+        a=$(drawn); sleep 10; echo $(($(drawn) - a)); }
+    between() { [ "$1" -ge "$2" ] && [ "$1" -le "$3" ] && echo yes || echo "no: $1"; }
+    "$TT_FAKE" move 300 200 sleep 100; sleep 4
+    n_=$(in_ten); info "classic: $n_ frames in 10 s"; check classic-draws-nothing yes "$(between "$n_" 0 1)"
+    setting Timepiece Face detailed; sleep 2
+    n_=$(in_ten); info "detailed: $n_ frames in 10 s"; check detailed-once-a-second yes "$(between "$n_" 9 12)"
+    window Alpha; win Alpha "w.setMaximize(true, true);"; waitprop Presence bead; sleep 3
+    n_=$(in_ten); info "detailed bead: $n_ frames in 10 s"; check bead-once-a-second yes "$(between "$n_" 9 12)"
+    win Alpha "w.fullScreen = true;"; waitprop Presence behind; sleep 2
+    n_=$(in_ten); info "detailed behind a full screen: $n_ frames in 10 s"; check behind-draws-nothing 0 "$n_"
+    win Alpha "w.fullScreen = false;"; waitprop Presence bead; sleep 3
+    n_=$(in_ten); info "detailed bead again: $n_ frames in 10 s"; check back-once-a-second yes "$(between "$n_" 9 12)"
+    # A screen that is off: KWin stops its render loop, so no surface is
+    # asked for a frame (Plasma 6.6, drm_output.cpp). Its virtual screen
+    # cannot turn off, so this session's own KWin is paused instead.
+    kwin_=$PPID; while [ "$(cat "/proc/$kwin_/comm")" != kwin_wayland ] && [ "$kwin_" -gt 1 ]; do kwin_=$(awk '{ print $4 }' "/proc/$kwin_/stat"); done
+    if [ "$kwin_" -gt 1 ]; then
+        kill -STOP "$kwin_"; sleep 3; n_=$(in_ten); kill -CONT "$kwin_"
+        info "detailed, no frames asked for: $n_ frames in 10 s"; check off-draws-nothing 0 "$n_"
+        sleep 3
+        n_=$(in_ten); info "detailed, on again: $n_ frames in 10 s"; check on-once-a-second yes "$(between "$n_" 9 12)"
+    else
+        check found-kwin yes no
+    fi
     ;;
 facebeads)
     # The maintainer, 2026-12-16: the wide digital face stands along a side
