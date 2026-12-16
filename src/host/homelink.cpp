@@ -20,6 +20,7 @@ const QString homePath = u"/Home"_s;
 const QString homeInterface = u"org.ticktock.Home"_s;
 const QString method = u"SummonAnchored"_s;
 const QString signature = u"iiss"_s;
+constexpr int stayingMs = 60000; ///< An app may take long to start; a home that goes away answers at once.
 
 } // namespace
 
@@ -29,6 +30,7 @@ HomeLink::HomeLink(QObject *parent, const QDBusConnection &bus)
 {
     auto *w = new QDBusServiceWatcher(homeService, m_bus, QDBusServiceWatcher::WatchForOwnerChange, this);
     connect(w, &QDBusServiceWatcher::serviceOwnerChanged, this, &HomeLink::check);
+    m_bus.connect(homeService, homePath, homeInterface, u"MenuItemChanged"_s, this, SIGNAL(itemChanged(QString, QString)));
     check();
 }
 
@@ -55,6 +57,7 @@ void HomeLink::check()
         c->deleteLater();
         const QDBusMessage reply = c->reply();
         if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+            m_hostMenuAvailable = false;
             setAvailable(false);
             setMenuAvailable(false);
             return;
@@ -73,6 +76,7 @@ void HomeLink::check()
         // with the fan's zoom key, so it remembers its own zoom.
         m_keyed = offers(u"SummonAnchoredKeyed"_s, u"iisss"_s);
         setAvailable(m_keyed || offers(method, signature));
+        m_hostMenuAvailable = offers(u"HostMenu"_s, QString()) && offers(u"ActivateStaying"_s, u"s"_s);
         setMenuAvailable(offers(u"Menu"_s, QString()) && offers(u"Activate"_s, u"s"_s));
     });
 }
@@ -92,10 +96,11 @@ QString HomeLink::menu()
         return {};
     }
     // Blocking but short: the menu is needed before the fan can open.
-    QDBusMessage call = QDBusMessage::createMethodCall(homeService, homePath, homeInterface, u"Menu"_s);
+    m_hostMenu = m_showsMusic && m_hostMenuAvailable;
+    QDBusMessage call = QDBusMessage::createMethodCall(homeService, homePath, homeInterface, m_hostMenu ? u"HostMenu"_s : u"Menu"_s);
     const QDBusMessage reply = m_bus.call(call, QDBus::Block, 500);
     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
-        qCWarning(lcHome) << "Menu() failed:" << reply.errorName() << reply.errorMessage();
+        qCWarning(lcHome) << call.member() << "failed:" << reply.errorName() << reply.errorMessage();
         if (reply.errorName() == u"org.freedesktop.DBus.Error.UnknownMethod"_s || reply.errorName() == u"org.freedesktop.DBus.Error.ServiceUnknown"_s) {
             setMenuAvailable(false);
         }
@@ -106,6 +111,25 @@ QString HomeLink::menu()
 
 void HomeLink::activate(const QString &path)
 {
+    if (m_hostMenu) {
+        // Answered once the action has run, such as an app that has started.
+        QDBusMessage call = QDBusMessage::createMethodCall(homeService, homePath, homeInterface, u"ActivateStaying"_s);
+        call << path;
+        qCInfo(lcHome) << "ActivateStaying" << path;
+        auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(call, stayingMs), this);
+        connect(w, &QDBusPendingCallWatcher::finished, this, [this, path](QDBusPendingCallWatcher *c) {
+            c->deleteLater();
+            const QDBusMessage reply = c->reply();
+            if (reply.type() == QDBusMessage::ErrorMessage) {
+                // Home went away, or the slice did since the menu was read.
+                qCWarning(lcHome) << "ActivateStaying(" << path << ") failed:" << reply.errorName() << reply.errorMessage();
+                Q_EMIT ran(path, tr("That did not work")); // PLACEHOLDER words
+                return;
+            }
+            Q_EMIT ran(path, reply.arguments().value(0).toString());
+        });
+        return;
+    }
     QDBusMessage call = QDBusMessage::createMethodCall(homeService, homePath, homeInterface, u"Activate"_s);
     call << path;
     qCInfo(lcHome) << "Activate" << path;

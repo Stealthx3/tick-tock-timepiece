@@ -9,6 +9,11 @@
 //     menu itself, as the clock's fan, so a press-drag-release stroke works,
 //     and asks tick-tock-home to run the chosen leaf. Menu() is read at each
 //     summon (there is no change signal).
+//     With setShowsMusic(), HostMenu() -> s and ActivateStaying(s path) -> s
+//     instead, where tick-tock-home has them: the same menu with the music
+//     control in it, and with actions that leave the fan open until home says
+//     how they went; MenuItemChanged(s path, s item) is then a slice that
+//     changed meanwhile (homemusic.h).
 //  2. SummonAnchoredKeyed(int x, int y, string anchor, string screen, string
 //     zoomKey) when tick-tock-home offers it (tick-tock-home-search#16), with
 //     the zoom key "timepiece/home", so the home fan from the clock remembers
@@ -50,6 +55,17 @@ public:
     {
         return m_menuAvailable;
     }
+    /// tick-tock-home has HostMenu and ActivateStaying.
+    bool hostMenuAvailable() const
+    {
+        return m_hostMenuAvailable;
+    }
+    /// The fan can show the music control and leave a pie open after an
+    /// action: menu() is then HostMenu's, where there is one.
+    void setShowsMusic(bool shows)
+    {
+        m_showsMusic = shows;
+    }
     /// The home menu (menu format version 2), or "" when it cannot be read.
     Q_INVOKABLE QString menu();
     /// Asks tick-tock-home to run the leaf at `path` ("/"-separated ids, as
@@ -69,6 +85,11 @@ public Q_SLOTS:
 Q_SIGNALS:
     void availableChanged();
     void summonFailed();
+    /// A leaf of HostMenu's menu has run: `error` is empty, or why it did not
+    /// work, in words for the hub.
+    void ran(const QString &path, const QString &error);
+    /// tick-tock-home's MenuItemChanged.
+    void itemChanged(const QString &path, const QString &item);
 
 private:
     void setAvailable(bool on);
@@ -77,6 +98,9 @@ private:
     QDBusConnection m_bus;
     bool m_available = false;
     bool m_menuAvailable = false;
+    bool m_hostMenuAvailable = false;
+    bool m_showsMusic = false;
+    bool m_hostMenu = false; ///< The menu last read was HostMenu's.
     bool m_keyed = false; ///< SummonAnchoredKeyed(iisss) is offered.
     QPointF m_origin;
     QString m_screen;
