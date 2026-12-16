@@ -437,6 +437,8 @@ Item {
         const icon = t.icon || ""
         return icon.startsWith("tray-pixmap/") || icon.startsWith("/") ? "" : icon
     }
+    /// Whether a tray icon is a picture the app sends or ships, not a name.
+    function ownPicture(icon) { return !icon || icon.startsWith("tray-pixmap/") || icon.startsWith("/") }
     function bandIcon(i) {
         if (i.kind !== "status") return ""
         if (i.id === "volume") {
@@ -2371,8 +2373,18 @@ Item {
                                 width: root.pictureSize; height: width
                                 sourceSize: Qt.size(width, height)
                                 // The host provides "image://icon/<name>" (the icon theme).
-                                source: icon.entry.icon ? "image://icon/" + icon.entry.icon : ""
+                                source: icon.entry.icon && !themed.valid ? "image://icon/" + icon.entry.icon : ""
                                 visible: status === Image.Ready
+                            }
+                            // An icon the app names, not one it draws itself: the theme's
+                            // own for the app where it has one (Ember's app icons).
+                            ThemeIcon {
+                                id: themed
+                                anchors.centerIn: parent
+                                width: root.pictureSize; height: width
+                                name: root.ownPicture(icon.entry.icon) ? "" : (icon.entry.icon || "")
+                                color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
+                                visible: valid
                             }
                             // The artbook's line icons (tick-tock-themes' tt-<key>).
                             ThemeIcon {
@@ -2382,12 +2394,12 @@ Item {
                                 width: root.glyphSize; height: width
                                 name: root.bandIcon(icon.entry)
                                 color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
-                                visible: !image.visible && name !== "" && valid
+                                visible: !image.visible && !themed.visible && name !== "" && valid
                             }
                             Text {
                                 renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
                                 anchors.centerIn: parent
-                                visible: !image.visible && !line.visible
+                                visible: !image.visible && !themed.visible && !line.visible
                                 text: icon.entry.glyph
                                 color: icon.entry.live ? themePalette.highlightedText : themePalette.windowText
                                 font.pixelSize: Math.round(14 * root.drawScale)
