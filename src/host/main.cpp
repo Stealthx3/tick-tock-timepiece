@@ -207,12 +207,13 @@ QVariantMap pieLayouts()
 }
 
 /// A speed name's scale for the durations (tick-tock-themes' ticktockrc
-/// conventions): off 0, faster 0.5, fast 0.75, standard 1, slow 1.5, slower
-/// 2; anything else is standard.
+/// conventions): off 0, faster 0.5, fast 2/3, standard 1, slower 2, and slow
+/// 2 as well (no longer offered: an old stored one is half speed); anything
+/// else is standard.
 double speedScale(const QString &speed)
 {
-    static const QHash<QString, double> scales{{u"off"_s, 0.0},      {u"faster"_s, 0.5}, {u"fast"_s, 0.75},
-                                               {u"standard"_s, 1.0}, {u"slow"_s, 1.5},   {u"slower"_s, 2.0}};
+    static const QHash<QString, double> scales{{u"off"_s, 0.0},      {u"faster"_s, 0.5}, {u"fast"_s, 2.0 / 3},
+                                               {u"standard"_s, 1.0}, {u"slow"_s, 2.0},   {u"slower"_s, 2.0}};
     return scales.value(speed, 1.0);
 }
 
