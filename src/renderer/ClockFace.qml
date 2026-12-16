@@ -134,7 +134,7 @@ Item {
 
     /// AM or PM in the region's words. Some languages' are sentences, long
     /// past what a clock can show: those that would need to shrink below
-    /// 70 % are left out here (PLACEHOLDER), and the screen reader says them.
+    /// 70 % are left out here, and the screen reader says them.
     /// On the smallest clocks none is readable, as the day on the round one.
     component Period: FitText {
         readonly property bool readable: text !== "" && natural * 0.7 <= maxWidth && faceRoot.size >= 30
@@ -284,8 +284,8 @@ Item {
         font.bold: true
         color: themePalette.placeholderText
     }
-    // Over the digits, as the day is under them and as large (PLACEHOLDER
-    // place: in the day's own line all of it would shrink past reading).
+    // Over the digits, as the day is under them and as large: in the
+    // day's own line all of it would shrink past reading.
     Period {
         objectName: "digitalPeriod"
         opacity: faceRoot.later(faceRoot.digitalShown) * faceRoot.later(1 - faceRoot.fold)
@@ -430,7 +430,7 @@ Item {
         // Standing: the hours over the minutes, then the bar, the day and the
         // date; in the bead larger digits and the bar. With 12 hours AM or PM
         // has a line of its own under the minutes, and the rest moves apart
-        // for it (PLACEHOLDER layout).
+        // for it.
         readonly property real forPeriod: tallPeriod.readable ? 1 : 0
         Digits {
             objectName: "tallHours"

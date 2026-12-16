@@ -24,8 +24,7 @@ The maintainer, 2026-12-16: the digital faces "follow Plasma", 12 or 24 hours.
 
 ## Open points
 
-- PLACEHOLDER: the place and size of AM and PM; no plate shows them.
-- PLACEHOLDER: a word that would have to shrink below 70 % to fit is left out on the face (the screen reader still says it). In some languages it is a sentence: "e pasdites" in Albanian fits standing, not lying.
+- The artbook's plates do not show AM and PM yet. Their place and size are decided (the maintainer, 2026-12-16, from pictures). A word that would have to shrink below 70 % to fit is left off the face (the integration session, 2026-12-16); the screen reader still says it. In some languages it is a sentence: "e pasdites" in Albanian fits standing, not lying.
 - With 24 hours, a time in Tray settings cannot be typed over as a whole: its field (TP-25's mask and check) refuses the first digit. Older than this change.
 
 ## Interface needs
