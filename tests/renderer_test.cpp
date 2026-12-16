@@ -128,9 +128,7 @@ private Q_SLOTS:
     {
         // A binding loop leaves values behind that are no longer true (the
         // stale segments of 2026-12-16): any one fails the test it shows in.
-        // Known and not ours: tick-tock-themes' Repeater over the levels
-        // folding away (ThemedLook.qml); drop the exception once it is fixed.
-        QTest::failOnWarning(QRegularExpression(QStringLiteral("^(?!.*/ThemedLook\\.qml:\\d+:\\d+: QML Repeater: Binding loop detected for property \"model\").*Binding loop detected")));
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("Binding loop detected")));
         m_component.reset(new QQmlComponent(&m_engine));
         m_component->setData(R"(
             import QtQuick
