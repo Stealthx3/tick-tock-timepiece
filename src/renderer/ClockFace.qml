@@ -13,6 +13,11 @@
 // the bead (compact) each face keeps its own look, reduced to what is readable
 // at 75 % (the maintainer, 2026-12-16).
 //
+// What changes the clock's shape or look (the fold, another face, the press)
+// is a number between 0 and 1 here: `fold` and `weights` come from the same
+// transition that moves the clock's outline (Timepiece.qml, `pose`), so the
+// plate and what is on it agree in every frame.
+//
 // The colours are the active theme's (tick-tock-themes' ThemePalette; Ember
 // draws a dark face, light hands and ticks, plates pp. 92, 103). PLACEHOLDER
 // LOOK otherwise: plain shapes; the faces' drawing belongs to tick-tock-themes
@@ -34,10 +39,29 @@ Item {
     property bool aimTracks: false
     property bool pressed: false
     property bool hovered: false
-    /// Folded into the bead: only what is readable at its size.
-    property bool compact: false
+    /// How far it is folded into the bead (1), which keeps only what is
+    /// readable at its size.
+    property real fold: 0
+    readonly property bool compact: fold >= 0.5
     /// The wide face's bead: how long it is, where its thickness is 44.
     property real beadUnits: 78
+    /// How much of each face shows, in the order of `faces`: one of them 1,
+    /// and two in between while one becomes the other.
+    property var weights: faces.map(f => f === face ? 1 : 0)
+    readonly property var faces: ["minimal", "classic", "detailed", "digital", "wide-digital"]
+    readonly property real minimalShown: weights[0]
+    readonly property real classicShown: weights[1]
+    readonly property real detailedShown: weights[2]
+    readonly property real digitalShown: weights[3]
+    readonly property real wideShown: weights[4]
+    /// The hands belong to all three analog faces: they stay while one
+    /// becomes another.
+    readonly property real analogShown: later(minimalShown + classicShown + detailedShown)
+    /// Out in the first half of a change, in in the second: two faces' texts
+    /// never lie over each other.
+    function later(w) { return Math.max(0, Math.min(1, 2 * w - 1)) }
+    function mix(a, b, t) { return a + (b - a) * t }
+    function mixColor(a, b, t) { return Qt.rgba(mix(a.r, b.r, t), mix(a.g, b.g, t), mix(a.b, b.b, t), mix(a.a, b.a, t)) }
     /// While The Timepiece turns a corner, the pills' angle still to go: the
     /// wide face's capsule turns with them, its text staying upright.
     property real plateAngle: 0
@@ -47,7 +71,6 @@ Item {
     property color amber: themePalette.accentFill
     property int handMs: 400
 
-    readonly property bool analog: faceRoot.face === "minimal" || faceRoot.face === "classic" || faceRoot.face === "detailed"
     readonly property real size: Math.min(width, height)
     /// Line widths follow the face's size (44 px at zoom 1), so a zoomed
     /// clock keeps its proportions (rule 1.15).
@@ -57,7 +80,37 @@ Item {
     function two(n) { return n < 10 ? "0" + n : "" + n }
     readonly property string timeText: two(now.getHours()) + ":" + two(now.getMinutes())
     readonly property string dayText: now.toLocaleDateString(locale, "ddd").toUpperCase()
-    readonly property bool wide: face === "wide-digital"
+
+    /// The amber hand's or pointer's direction: the minutes, or the aim. It
+    /// swings from one to the other (rule 4.1), and follows a pointer at once.
+    property real handAngle: aiming ? aimAngle : minuteAngle
+    Behavior on handAngle {
+        enabled: !faceRoot.aimTracks
+        RotationAnimation { duration: faceRoot.handMs; direction: RotationAnimation.Shortest }
+    }
+    /// The digital faces' minutes folded into the aim pointer (1) while their
+    /// pie is open (rule 4.3, plate p. 92), and back.
+    property real press: pressed || aiming ? 1 : 0
+    Behavior on press { NumberAnimation { duration: faceRoot.handMs; easing.type: Easing.InOutCubic } }
+    /// First the arc or the bar draws in to its own end, then the pointer
+    /// leaves from there.
+    readonly property real drawnIn: Math.min(1, press / 0.5)
+    readonly property real lifted: Math.max(0, press / 0.5 - 1)
+    /// Where a ray from the centre meets the plate's outline, `inset` inside
+    /// it: on the disc, or on the capsule's straight sides and round ends.
+    function onOutline(angle, inset) {
+        const a = angle * Math.PI / 180, dx = Math.sin(a), dy = -Math.cos(a)
+        const r = size / 2 - inset
+        const sx = Math.max(0, width - size) / 2, sy = Math.max(0, height - size) / 2
+        let t = r
+        if (sx > 0 && Math.abs(dy) > 1e-6 && Math.abs(dx / dy) * r <= sx) t = r / Math.abs(dy)
+        else if (sy > 0 && Math.abs(dx) > 1e-6 && Math.abs(dy / dx) * r <= sy) t = r / Math.abs(dx)
+        else if (sx + sy > 0) {
+            const cx = dx < 0 ? -sx : sx, cy = dy < 0 ? -sy : sy, along = dx * cx + dy * cy
+            t = along + Math.sqrt(Math.max(0, along * along - (cx * cx + cy * cy - r * r)))
+        }
+        return Qt.point(width / 2 + dx * t, height / 2 + dy * t)
+    }
 
     /// Text no wider than maxWidth: a smaller size for a string too long at
     /// `size` (a long day name in some languages).
@@ -88,40 +141,54 @@ Item {
         color: faceRoot.pressed ? themePalette.button : themePalette.window
         // Hovered it lights amber; the digital bead's minutes arc lies where
         // that ring would be, so there the rim lights in the text's colour.
-        readonly property bool arcAtRim: faceRoot.compact && faceRoot.face === "digital"
+        readonly property bool arcAtRim: faceRoot.compact && faceRoot.digitalShown >= 0.5
         border.color: !faceRoot.hovered ? themePalette.mid : arcAtRim ? themePalette.placeholderText : themePalette.highlight
         border.width: faceRoot.hovered && !arcAtRim ? 2 : 1
     }
 
-    // Classic and detailed: hour ticks; detailed adds minute ticks. In the
-    // bead 60 ticks and the numerals run together, so detailed keeps its hour
-    // ticks, with the quarters long and light where its numerals were.
+    // Classic: hour ticks.
     Repeater {
-        model: faceRoot.face === "classic" ? 12 : faceRoot.face === "detailed" ? (faceRoot.compact ? 12 : 60) : 0
-        delegate: Rectangle {
-            id: tick
-            required property int index
-            readonly property bool quarter: faceRoot.face === "detailed" && faceRoot.compact && index % 3 === 0
-            readonly property bool major: faceRoot.face === "classic" || quarter || (!faceRoot.compact && index % 5 === 0)
-            antialiasing: true
-            width: (major ? 2 : 1) * faceRoot.unit
-            height: faceRoot.size * (quarter ? 0.16 : major ? 0.1 : faceRoot.compact ? 0.08 : 0.05)
-            x: faceRoot.width / 2 - width / 2
-            y: faceRoot.height / 2 - faceRoot.size / 2 + 2
-            color: quarter ? themePalette.text : themePalette.mid
-            transform: Rotation {
-                origin.x: tick.width / 2
-                origin.y: faceRoot.size / 2 - 2
-                angle: (faceRoot.face === "classic" || faceRoot.compact ? 30 : 6) * index
-            }
+        model: faceRoot.classicShown > 0 ? 12 : 0
+        delegate: Tick {
+            angle: 30 * index
+            width: 2 * faceRoot.unit; height: faceRoot.size * 0.1
+            opacity: faceRoot.later(faceRoot.classicShown)
         }
     }
-    // Detailed: numerals at 12, 3, 6 and 9, and the date.
+    component Tick: Rectangle {
+        id: tick
+        required property int index
+        property real angle: 0
+        antialiasing: true
+        x: faceRoot.width / 2 - width / 2
+        y: faceRoot.height / 2 - faceRoot.size / 2 + 2
+        color: themePalette.mid
+        transform: Rotation { origin.x: tick.width / 2; origin.y: faceRoot.size / 2 - 2; angle: tick.angle }
+    }
+    // Detailed: hour and minute ticks, numerals at 12, 3, 6 and 9, and the
+    // date. In the bead 60 ticks and the numerals run together, so it keeps
+    // its hour ticks, with the quarters long and light where the numerals were.
+    readonly property real detailedFine: later(detailedShown) * later(1 - fold)
     Repeater {
-        model: faceRoot.face === "detailed" && !faceRoot.compact ? [12, 3, 6, 9] : []
+        model: faceRoot.detailedShown > 0 ? 60 : 0
+        delegate: Tick {
+            readonly property bool hour: index % 5 === 0
+            readonly property bool quarter: index % 15 === 0
+            angle: 6 * index
+            width: (hour ? (quarter ? 2 : faceRoot.mix(2, 1, faceRoot.fold)) : 1) * faceRoot.unit
+            height: faceRoot.size * (quarter ? faceRoot.mix(0.1, 0.16, faceRoot.fold) : hour ? faceRoot.mix(0.1, 0.08, faceRoot.fold) : 0.05)
+            color: quarter ? faceRoot.mixColor(themePalette.mid, themePalette.text, faceRoot.fold) : themePalette.mid
+            opacity: hour ? faceRoot.later(faceRoot.detailedShown) : faceRoot.detailedFine
+            visible: opacity > 0
+        }
+    }
+    Repeater {
+        model: faceRoot.detailedShown > 0 ? [12, 3, 6, 9] : []
         delegate: Text {
             required property int modelData
             readonly property real a: (modelData % 12) * 30 * Math.PI / 180
+            opacity: faceRoot.detailedFine
+            visible: opacity > 0
             text: modelData
             font.pixelSize: Math.max(6, faceRoot.size * 0.16)
             color: themePalette.text
@@ -131,33 +198,39 @@ Item {
     }
     Text {
         renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
-        visible: faceRoot.face === "detailed" && !faceRoot.compact
+        opacity: faceRoot.detailedFine
+        visible: opacity > 0
         text: faceRoot.now.getDate()
         font.pixelSize: Math.max(5, faceRoot.size * 0.11)
         color: themePalette.placeholderText
         // Between the centre and the 3 (ct-faces), clear of the 6.
-        x: faceRoot.width * 0.63 - width / 2
+        x: faceRoot.width / 2 + faceRoot.size * 0.13 - width / 2
         anchors.verticalCenter: parent.verticalCenter
     }
 
     // Analog hands. The hour hand hides while the amber hand aims.
-    Rectangle {
-        id: hourHand
-        objectName: "hourHand"
-        antialiasing: true
-        visible: faceRoot.analog
-        width: 3 * faceRoot.unit; height: faceRoot.size * 0.26
-        x: faceRoot.width / 2 - width / 2; y: faceRoot.height / 2 - height
-        color: themePalette.text
-        opacity: faceRoot.aiming ? 0 : 1
-        Behavior on opacity { NumberAnimation { duration: faceRoot.handMs / 2 } }
-        transform: Rotation { origin.x: hourHand.width / 2; origin.y: faceRoot.size * 0.26; angle: faceRoot.hourAngle }
+    Item {
+        anchors.fill: parent
+        opacity: faceRoot.analogShown
+        visible: opacity > 0
+        Rectangle {
+            id: hourHand
+            objectName: "hourHand"
+            antialiasing: true
+            width: 3 * faceRoot.unit; height: faceRoot.size * 0.26
+            x: faceRoot.width / 2 - width / 2; y: faceRoot.height / 2 - height
+            color: themePalette.text
+            opacity: faceRoot.aiming ? 0 : 1
+            Behavior on opacity { NumberAnimation { duration: faceRoot.handMs / 2 } }
+            transform: Rotation { origin.x: hourHand.width / 2; origin.y: faceRoot.size * 0.26; angle: faceRoot.hourAngle }
+        }
     }
     Rectangle {
         id: secondHand
         objectName: "secondHand"
         antialiasing: true
-        visible: faceRoot.face === "detailed" && !faceRoot.aiming
+        opacity: faceRoot.later(faceRoot.detailedShown)
+        visible: opacity > 0 && !faceRoot.aiming
         width: Math.max(1, faceRoot.unit); height: faceRoot.size * 0.4
         x: faceRoot.width / 2 - width / 2; y: faceRoot.height / 2 - height
         color: themePalette.highlight
@@ -166,23 +239,26 @@ Item {
 
     // Digital: the time, and the minutes as an amber arc round the rim. In the
     // bead the time alone, larger, with the arc nearer the rim. Smaller than
-    // its usual size the arc thins with the face, clear of the digits.
-    readonly property real arcInset: Math.min(3, (compact ? 2.4 : 3) * unit)
+    // its usual size the arc thins with the face, clear of the digits. The
+    // time stays while it aims (plate p. 92).
+    readonly property real arcInset: Math.min(3, mix(3, 2.4, fold) * unit)
     readonly property real arcWidth: Math.max(Math.min(2, 2.2 * unit), 1.7 * unit)
     FitText {
         objectName: "digitalTime"
-        visible: faceRoot.face === "digital" && !faceRoot.aiming
+        opacity: faceRoot.later(faceRoot.digitalShown)
+        visible: opacity > 0
         anchors.centerIn: parent
         text: faceRoot.timeText
-        size: faceRoot.size * (faceRoot.compact ? 0.3 : 0.26)
-        maxWidth: faceRoot.size * (faceRoot.compact ? 0.74 : 0.78)
+        size: faceRoot.size * faceRoot.mix(0.26, 0.3, faceRoot.fold)
+        maxWidth: faceRoot.size * faceRoot.mix(0.78, 0.74, faceRoot.fold)
         color: themePalette.text
     }
     FitText {
         objectName: "digitalDay"
-        visible: faceRoot.face === "digital" && !faceRoot.aiming && !faceRoot.compact && faceRoot.size >= 40
+        opacity: faceRoot.later(faceRoot.digitalShown) * faceRoot.later(1 - faceRoot.fold)
+        visible: opacity > 0 && faceRoot.size >= 30
         anchors.horizontalCenter: parent.horizontalCenter
-        y: faceRoot.height * 0.64
+        y: faceRoot.height / 2 + faceRoot.size * 0.14
         text: faceRoot.dayText + " " + faceRoot.now.getDate()
         size: Math.max(5, faceRoot.size * 0.11)
         maxWidth: faceRoot.size * 0.56
@@ -190,10 +266,14 @@ Item {
         color: themePalette.placeholderText
     }
     Shape {
+        objectName: "minutesArc"
         anchors.fill: parent
-        visible: faceRoot.face === "digital" && !faceRoot.pressed && !faceRoot.aiming
+        opacity: faceRoot.later(faceRoot.digitalShown)
+        visible: opacity > 0 && faceRoot.drawnIn < 1
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
+            id: arc
+            readonly property real sweep: faceRoot.now.getMinutes() * 6
             strokeColor: faceRoot.amber
             strokeWidth: faceRoot.arcWidth
             fillColor: "transparent"
@@ -201,8 +281,8 @@ Item {
             PathAngleArc {
                 centerX: faceRoot.width / 2; centerY: faceRoot.height / 2
                 radiusX: faceRoot.size / 2 - faceRoot.arcInset; radiusY: radiusX
-                startAngle: -90
-                sweepAngle: faceRoot.now.getMinutes() * 6
+                startAngle: -90 + arc.sweep * faceRoot.drawnIn
+                sweepAngle: arc.sweep * (1 - faceRoot.drawnIn)
             }
         }
     }
@@ -217,18 +297,25 @@ Item {
         id: wideFace
         objectName: "wideFace"
         readonly property real along: Math.max(faceRoot.width, faceRoot.height)
-        readonly property real units: faceRoot.compact ? faceRoot.beadUnits : 104
+        readonly property real units: faceRoot.mix(104, faceRoot.beadUnits, faceRoot.fold)
         readonly property real u: Math.min(faceRoot.size / 44, along / units)
         // Half way round a corner the capsule lies the other way.
         readonly property bool tall: (faceRoot.height > faceRoot.width) !== (Math.abs(faceRoot.plateAngle) > 45)
         anchors.centerIn: parent
         width: (tall ? 44 : units) * u; height: (tall ? units : 44) * u
-        visible: faceRoot.wide && opacity > 0
+        visible: opacity > 0
         // The text goes from lying to standing while it is out of sight: at 45
-        // degrees round a corner, and where the bead settling onto another
-        // edge is as wide as it is tall.
-        opacity: Math.max(0, Math.min(1, 2 * Math.abs(Math.cos(faceRoot.plateAngle * Math.PI / 90)) - 1))
+        // degrees round a corner, and where the outline is nearly as wide as
+        // it is tall (the bead settling onto another edge, another face).
+        opacity: faceRoot.later(faceRoot.wideShown)
+                 * Math.max(0, Math.min(1, 2 * Math.abs(Math.cos(faceRoot.plateAngle * Math.PI / 90)) - 1))
                  * Math.max(0, Math.min(1, (along / Math.max(1, faceRoot.size) - 1.3) / 0.4))
+        readonly property real fold: faceRoot.fold
+        /// The end of the minutes on the bar, where the aim pointer leaves.
+        readonly property point lead: {
+            const bar = tall ? tallBar : flatBar
+            return Qt.point(x + bar.x + bar.width * faceRoot.now.getMinutes() / 60, y + bar.y + bar.height / 2)
+        }
 
         component Digits: FitText {
             /// The middle of its box's digits, in the capsule's units.
@@ -243,56 +330,54 @@ Item {
             antialiasing: true
             height: Math.max(1, 1.5 * wideFace.u); radius: height / 2
             color: themePalette.mid
-            Rectangle { width: parent.width * faceRoot.now.getMinutes() / 60; height: parent.height; radius: height / 2; antialiasing: true; color: faceRoot.amber }
+            Rectangle {
+                readonly property real lead: parent.width * faceRoot.now.getMinutes() / 60
+                x: lead * faceRoot.drawnIn; width: lead * (1 - faceRoot.drawnIn)
+                height: parent.height; radius: height / 2; antialiasing: true; color: faceRoot.amber
+            }
         }
 
-        // Lying: the time beside the day and date.
-        Row {
-            visible: !wideFace.tall && !faceRoot.compact
-            anchors.centerIn: parent
-            anchors.verticalCenterOffset: -2.64 * wideFace.u
-            spacing: 6 * wideFace.u
+        // Lying: the time beside the day and date; in the bead the time
+        // alone, larger and in the middle.
+        Digits {
+            id: flatTime
+            objectName: "wideTime"
+            visible: !wideFace.tall
+            x: faceRoot.mix((wideFace.width - width - 6 * wideFace.u - flatDate.width) / 2, (wideFace.width - width) / 2, wideFace.fold)
+            middle: faceRoot.mix(19.8, 20, wideFace.fold)
+            text: faceRoot.timeText
+            size: faceRoot.mix(15, 22, wideFace.fold) * wideFace.u
+            maxWidth: (wideFace.units - 20) * wideFace.u
+        }
+        Column {
+            id: flatDate
+            visible: !wideFace.tall && opacity > 0
+            opacity: faceRoot.later(1 - wideFace.fold)
+            x: flatTime.x + flatTime.width + 6 * wideFace.u
+            y: 19.36 * wideFace.u - height / 2
             FitText {
-                objectName: "wideTime"
-                text: faceRoot.timeText
-                size: 15 * wideFace.u
-                color: themePalette.text
-                anchors.verticalCenter: parent.verticalCenter
+                objectName: "wideDay"
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: faceRoot.dayText
+                size: 8.8 * wideFace.u
+                // Beside the growing time there is less and less room.
+                maxWidth: Math.min(32 * wideFace.u, wideFace.width - flatDate.x - 5 * wideFace.u)
+                font.bold: true
+                color: faceRoot.amber
             }
-            Column {
-                anchors.verticalCenter: parent.verticalCenter
-                FitText {
-                    objectName: "wideDay"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: faceRoot.dayText
-                    size: 8.8 * wideFace.u
-                    maxWidth: 32 * wideFace.u
-                    font.bold: true
-                    color: faceRoot.amber
-                }
-                FitText {
-                    objectName: "wideDate"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: faceRoot.now.getDate()
-                    size: 9.7 * wideFace.u
-                    color: themePalette.placeholderText
-                }
+            FitText {
+                objectName: "wideDate"
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: faceRoot.now.getDate()
+                size: 9.7 * wideFace.u
+                color: themePalette.placeholderText
             }
         }
         MinutesBar {
+            id: flatBar
             visible: !wideFace.tall
-            x: (faceRoot.compact ? wideFace.units / 2 - 27 : 14.56) * wideFace.u; y: (faceRoot.compact ? 35 : 33.44) * wideFace.u
-            width: (faceRoot.compact ? 54 : 52) * wideFace.u
-        }
-        // Lying, in the bead: the time alone, larger.
-        Digits {
-            objectName: "wideBeadTime"
-            visible: !wideFace.tall && faceRoot.compact
-            anchors.horizontalCenter: parent.horizontalCenter
-            middle: 20
-            text: faceRoot.timeText
-            size: 22 * wideFace.u
-            maxWidth: (wideFace.units - 20) * wideFace.u
+            x: faceRoot.mix(14.56, faceRoot.beadUnits / 2 - 27, wideFace.fold) * wideFace.u; y: faceRoot.mix(33.44, 35, wideFace.fold) * wideFace.u
+            width: faceRoot.mix(52, 54, wideFace.fold) * wideFace.u
         }
 
         // Standing: the hours over the minutes, then the bar, the day and the
@@ -301,76 +386,102 @@ Item {
             objectName: "tallHours"
             visible: wideFace.tall
             anchors.horizontalCenter: parent.horizontalCenter
-            middle: faceRoot.compact ? wideFace.units / 2 - 17 : 24
+            middle: faceRoot.mix(24, faceRoot.beadUnits / 2 - 17, wideFace.fold)
             text: faceRoot.two(faceRoot.now.getHours())
-            size: (faceRoot.compact ? 25 : 22) * wideFace.u
+            size: faceRoot.mix(22, 25, wideFace.fold) * wideFace.u
             maxWidth: 34 * wideFace.u
         }
         Digits {
             objectName: "tallMinutes"
             visible: wideFace.tall
             anchors.horizontalCenter: parent.horizontalCenter
-            middle: faceRoot.compact ? wideFace.units / 2 + 8 : 45
+            middle: faceRoot.mix(45, faceRoot.beadUnits / 2 + 8, wideFace.fold)
             text: faceRoot.two(faceRoot.now.getMinutes())
-            size: (faceRoot.compact ? 25 : 22) * wideFace.u
+            size: faceRoot.mix(22, 25, wideFace.fold) * wideFace.u
             maxWidth: 34 * wideFace.u
         }
         MinutesBar {
+            id: tallBar
             visible: wideFace.tall
             anchors.horizontalCenter: parent.horizontalCenter
-            y: (faceRoot.compact ? wideFace.units / 2 + 23 : 57.5) * wideFace.u
+            y: faceRoot.mix(57.5, faceRoot.beadUnits / 2 + 23, wideFace.fold) * wideFace.u
             width: 26 * wideFace.u
         }
+        // They move down with the bar as they go.
         Digits {
             objectName: "tallDay"
-            visible: wideFace.tall && !faceRoot.compact
+            visible: wideFace.tall && opacity > 0
+            opacity: faceRoot.later(1 - wideFace.fold)
             anchors.horizontalCenter: parent.horizontalCenter
-            middle: 69
+            middle: faceRoot.mix(69, faceRoot.beadUnits / 2 + 32, wideFace.fold)
             text: faceRoot.dayText
             size: 10.5 * wideFace.u
-            maxWidth: 34 * wideFace.u
+            maxWidth: faceRoot.mix(34, 10, wideFace.fold) * wideFace.u
             font.bold: true
             color: faceRoot.amber
         }
         Digits {
             objectName: "tallDate"
-            visible: wideFace.tall && !faceRoot.compact
+            visible: wideFace.tall && opacity > 0
+            opacity: faceRoot.later(1 - wideFace.fold)
             anchors.horizontalCenter: parent.horizontalCenter
-            middle: 82.5
+            middle: faceRoot.mix(82.5, faceRoot.beadUnits / 2 + 41, wideFace.fold)
             text: faceRoot.now.getDate()
-            size: 12 * wideFace.u
+            size: faceRoot.mix(12, 2, wideFace.fold) * wideFace.u
             maxWidth: 26 * wideFace.u
             color: themePalette.placeholderText
+        }
+    }
+
+    // The digital faces' aim pointer (plate p. 92): a small amber triangle on
+    // the plate's outline, where a line from the centre to the aim crosses it.
+    // It leaves from the end of the minutes, on the arc or on the bar, and
+    // goes back there.
+    Shape {
+        id: pointer
+        objectName: "aimPointer"
+        readonly property real depth: 5 * faceRoot.unit
+        readonly property point there: faceRoot.onOutline(faceRoot.handAngle, 2 * faceRoot.unit + depth / 2)
+        readonly property real away: faceRoot.wideShown >= 0.5 ? faceRoot.lifted : 1
+        x: faceRoot.mix(wideFace.lead.x, there.x, away) - width / 2
+        y: faceRoot.mix(wideFace.lead.y, there.y, away) - height / 2
+        width: 5 * faceRoot.unit; height: depth
+        rotation: faceRoot.handAngle
+        scale: Math.max(0.01, faceRoot.lifted)
+        opacity: faceRoot.later(faceRoot.digitalShown + faceRoot.wideShown)
+        visible: opacity > 0 && faceRoot.lifted > 0
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+            fillColor: faceRoot.amber
+            strokeColor: "transparent"
+            strokeWidth: -1
+            startX: pointer.width / 2; startY: 0
+            PathLine { x: pointer.width; y: pointer.height }
+            PathLine { x: 0; y: pointer.height }
+            PathLine { x: pointer.width / 2; y: 0 }
         }
     }
 
     // The hands' amber hub (ct-faces).
     Rectangle {
         antialiasing: true
-        visible: faceRoot.analog
+        opacity: faceRoot.analogShown
+        visible: opacity > 0
         z: 1
         anchors.centerIn: parent
         width: 5 * faceRoot.unit; height: width; radius: width / 2
         color: faceRoot.amber
     }
-    // The aim hand (analog) or aim pointer (digital): amber, always present
-    // (rule 4.3). On the digital faces the minute arc folds into it on press.
+    // The analog faces' aim hand: amber, always present (rule 4.3).
     Rectangle {
         id: minuteHand
         objectName: "minuteHand"
         antialiasing: true
-        readonly property real len: faceRoot.analog ? faceRoot.size * 0.38 : faceRoot.size * 0.42
-        visible: faceRoot.analog || faceRoot.pressed || faceRoot.aiming
-        width: 2 * faceRoot.unit; height: len
+        opacity: faceRoot.analogShown
+        visible: opacity > 0
+        width: 2 * faceRoot.unit; height: faceRoot.size * 0.38
         x: faceRoot.width / 2 - width / 2; y: faceRoot.height / 2 - height
         color: faceRoot.amber
-        transform: Rotation {
-            origin.x: minuteHand.width / 2; origin.y: faceRoot.size * (faceRoot.analog ? 0.38 : 0.42)
-            angle: faceRoot.aiming ? faceRoot.aimAngle : faceRoot.minuteAngle
-            Behavior on angle {
-                enabled: !faceRoot.aimTracks
-                RotationAnimation { duration: faceRoot.handMs; direction: RotationAnimation.Shortest }
-            }
-        }
+        transform: Rotation { origin.x: minuteHand.width / 2; origin.y: faceRoot.size * 0.38; angle: faceRoot.handAngle }
     }
 }
