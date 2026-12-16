@@ -1437,7 +1437,13 @@ Item {
     }
 
     // Move durations: back home is slower than a dodge (motion studies).
-    readonly property int moveMs: zoomSettling || iconsSettling || turning ? 0 : flickMs > 0 ? flickMs : beadSettling ? beadMs : gliding ? glideMs : controller.reason === "default free" ? returnMs : slideMs
+    readonly property int moveMs: zoomSettling || iconsSettling || turning ? 0 : flickMs > 0 ? flickMs : beadSettling ? beadMs : gliding ? glideMs : faceSettling ? faceMs : controller.reason === "default free" ? returnMs : slideMs
+    /// Another face, placed or folded: the outline goes from the one's shape
+    /// to the other's as the look changes (the maintainer, 2026-12-16).
+    /// PLACEHOLDER 400 ms, as the hand's swing: no motion study covers it.
+    readonly property int faceMs: 400 * motionScale
+    property bool faceSettling: false
+    Timer { id: faceSettle; interval: 50; onTriggered: root.faceSettling = false }
     /// A flicked bead decelerates evenly (rule 4.23).
     readonly property int moveEasing: flickMs > 0 ? Easing.OutQuad : Easing.InOutCubic
     // ---- One object ------------------------------------------------------
@@ -1451,7 +1457,11 @@ Item {
         const cx = c.x + c.width / 2, cy = c.y + c.height / 2
         const rel = r => folded || r.width <= 0 || r.height <= 0 ? [0, 0, 0, 0] : [r.x - cx, r.y - cy, r.width, r.height]
         return { clock: [cx, cy, c.width, c.height], before: rel(beforeBandRect), after: rel(afterBandRect),
-                 recall: rel(recallRect), overview: rel(overviewRect), unfold: [shown ? 1 : 0] }
+                 recall: rel(recallRect), overview: rel(overviewRect), unfold: [shown ? 1 : 0],
+                 // The clock's look goes with its outline: folded into the
+                 // bead, and which face it shows (ClockFace's order).
+                 bead: [presence === "bead" ? 1 : 0],
+                 faces: ["minimal", "classic", "detailed", "digital", "wide-digital"].map(f => f === face ? 1 : 0) }
     }
     property var poseFrom: null
     property var poseTo: null
@@ -2650,7 +2660,8 @@ Item {
                 rotation: -root.turnAngle // upright while the pills turn
                 plateAngle: root.turnAngle // its capsule turns with them
                 face: root.face
-                compact: root.folded
+                fold: root.poseNow("bead")[0]
+                weights: root.poseNow("faces")
                 now: root.nowOverride ? root.nowOverride : root.now
                 aiming: clock.aiming
                 aimAngle: clock.aimAngle
@@ -2865,61 +2876,15 @@ Item {
             }
         }
     }
-    // The hold ring: the clock's ring fills in amber during the 600 ms hold
-    // (plate p. 92).
-    Shape {
-        id: holdRing
+    // The hold ring: a line round the clock fills in amber during the 600 ms
+    // hold (plate p. 92), along the clock's own outline in any face.
+    ClockOutline {
         objectName: "holdRing"
         visible: holdTimer.running && root.holdProgress > 0
-        readonly property real rad: root.clockSize / 2 + 3
-        /// The straight sides' length: the wide face's capsule, else 0.
-        readonly property real sx: Math.max(0, root.clockRect.width - root.clockRect.height)
-        readonly property real sy: Math.max(0, root.clockRect.height - root.clockRect.width)
-        /// All the way round, in stroke widths (a dash pattern's unit).
-        readonly property real round: (2 * Math.PI * rad + 2 * (sx + sy)) / 3
-        x: root.clockRect.x + root.clockRect.width / 2 - width / 2
-        y: root.clockRect.y + root.clockRect.height / 2 - height / 2
-        width: 2 * rad + 4 + sx; height: 2 * rad + 4 + sy
+        outline: root.drawnClockRect
+        progress: root.holdProgress
+        color: root.attentionAmber
         z: 1.4
-        preferredRendererType: Shape.CurveRenderer
-        ShapePath {
-            strokeColor: root.attentionAmber
-            strokeWidth: 3
-            fillColor: "transparent"
-            capStyle: ShapePath.RoundCap
-            // A disc's ring; the capsule's is the dashed path below.
-            PathAngleArc {
-                centerX: holdRing.width / 2; centerY: holdRing.height / 2
-                radiusX: holdRing.rad; radiusY: holdRing.rad
-                startAngle: -90
-                sweepAngle: holdRing.sx + holdRing.sy > 0 ? 0 : 360 * root.holdProgress
-            }
-        }
-        // Round the capsule from the middle of its top, as one dash.
-        ShapePath {
-            id: capsuleRing
-            readonly property real cx: holdRing.width / 2
-            readonly property real cy: holdRing.height / 2
-            readonly property real hx: holdRing.sx / 2
-            readonly property real hy: holdRing.sy / 2
-            readonly property real q: holdRing.rad
-            strokeColor: holdRing.sx + holdRing.sy > 0 ? root.attentionAmber : "transparent"
-            strokeWidth: 3
-            fillColor: "transparent"
-            capStyle: ShapePath.FlatCap
-            strokeStyle: ShapePath.DashLine
-            dashPattern: [Math.max(0.01, holdRing.round * root.holdProgress), 2 * holdRing.round]
-            startX: capsuleRing.cx; startY: capsuleRing.cy - capsuleRing.hy - capsuleRing.q
-            PathLine { x: capsuleRing.cx + capsuleRing.hx; y: capsuleRing.cy - capsuleRing.hy - capsuleRing.q }
-            PathArc { x: capsuleRing.cx + capsuleRing.hx + capsuleRing.q; y: capsuleRing.cy - capsuleRing.hy; radiusX: capsuleRing.q; radiusY: capsuleRing.q }
-            PathLine { x: capsuleRing.cx + capsuleRing.hx + capsuleRing.q; y: capsuleRing.cy + capsuleRing.hy }
-            PathArc { x: capsuleRing.cx + capsuleRing.hx; y: capsuleRing.cy + capsuleRing.hy + capsuleRing.q; radiusX: capsuleRing.q; radiusY: capsuleRing.q }
-            PathLine { x: capsuleRing.cx - capsuleRing.hx; y: capsuleRing.cy + capsuleRing.hy + capsuleRing.q }
-            PathArc { x: capsuleRing.cx - capsuleRing.hx - capsuleRing.q; y: capsuleRing.cy + capsuleRing.hy; radiusX: capsuleRing.q; radiusY: capsuleRing.q }
-            PathLine { x: capsuleRing.cx - capsuleRing.hx - capsuleRing.q; y: capsuleRing.cy - capsuleRing.hy }
-            PathArc { x: capsuleRing.cx - capsuleRing.hx; y: capsuleRing.cy - capsuleRing.hy - capsuleRing.q; radiusX: capsuleRing.q; radiusY: capsuleRing.q }
-            PathLine { x: capsuleRing.cx; y: capsuleRing.cy - capsuleRing.hy - capsuleRing.q }
-        }
     }
 
     // The control open in the pie's place (the dial), over The Timepiece:
@@ -3113,11 +3078,9 @@ Item {
     }
     // A new face takes its own pace at once: switching to the detailed face
     // must not wait out a minute's interval (TP-26).
-    // Its length along the edge changes at once too, the bead's as well, as
-    // when an icon comes or goes: no slide.
     onFaceChanged: {
-        iconsSettling = true
-        iconsSettle.restart()
+        faceSettling = true
+        faceSettle.restart()
         if (ownTimer) { ownTick.interval = 1; ownTick.restart() }
     }
 }

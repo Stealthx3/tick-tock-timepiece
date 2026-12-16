@@ -7,7 +7,9 @@
 // dodge, a maximized one makes it a bead.
 
 #include <QAccessible>
+#include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFontMetricsF>
 #include <QGuiApplication>
@@ -3804,6 +3806,249 @@ private Q_SLOTS:
         bad.removeDuplicates();
         QVERIFY2(bad.isEmpty(), qPrintable(QString::number(bad.size()) + QStringLiteral(" at ratio ") + QString::number(w->effectiveDevicePixelRatio()) + u'\n' + bad.mid(0, 40).join(u'\n')));
         QVERIFY(seen > 500);
+    }
+
+    // What is wrong with the clock in the frame drawn now: its outline, its
+    // plate and everything on the plate must agree (the maintainer,
+    // 2026-12-16: "All animations need to adapt to the selected clock face").
+    QStringList frameProblems(QQuickItem *clock, QQuickItem *face, QQuickItem *plate)
+    {
+        QStringList bad;
+        const auto near = [](qreal a, qreal b) { return std::abs(a - b) < 0.02; };
+        const QRectF drawn = m_view->property("drawnClockRect").toRectF();
+        if (!near(drawn.width(), clock->width()) || !near(drawn.height(), clock->height()) || !near(plate->width(), clock->width())
+            || !near(plate->height(), clock->height())) {
+            bad << QStringLiteral("the plate is not the outline");
+        }
+        const qreal rad = std::min(plate->width(), plate->height()) / 2;
+        if (!near(plate->property("radius").toDouble(), rad)) {
+            bad << QStringLiteral("the plate's ends are not round");
+        }
+        const auto inside = [&](const QPointF &p, qreal margin) {
+            const QPointF core(qBound(rad, p.x(), plate->width() - rad), qBound(rad, p.y(), plate->height() - rad));
+            return QLineF(p, core).length() <= rad - margin;
+        };
+        QList<std::pair<QString, QRectF>> inks;
+        const std::function<void(QQuickItem *, qreal)> walk = [&](QQuickItem *item, qreal opacity) {
+            opacity *= item->opacity();
+            if (!item->isVisible() || opacity < 0.03 || item == plate) {
+                return;
+            }
+            if (item->inherits("QQuickText") && !item->property("text").toString().isEmpty()) {
+                const QString text = item->property("text").toString();
+                QRectF ink = QFontMetricsF(item->property("font").value<QFont>()).tightBoundingRect(text);
+                ink.translate(0, item->baselineOffset());
+                for (const QPointF p : {ink.topLeft(), ink.topRight(), ink.bottomLeft(), ink.bottomRight()}) {
+                    if (!inside(item->mapToItem(plate, p), 0.5)) {
+                        bad << QStringLiteral("\"%1\" leaves the plate").arg(text);
+                        break;
+                    }
+                }
+                const QRectF at = item->mapRectToItem(face, ink);
+                for (const auto &[other, r] : std::as_const(inks)) {
+                    if (r.adjusted(0.5, 0.5, -0.5, -0.5).intersects(at)) {
+                        bad << QStringLiteral("\"%1\" lies over \"%2\"").arg(text, other);
+                    }
+                }
+                inks.append({text, at});
+            } else if (item->objectName() == u"minutesBar" || item->objectName() == u"aimPointer") {
+                for (const QPointF p : {QPointF(0, 0), QPointF(item->width(), 0), QPointF(0, item->height()), QPointF(item->width(), item->height())}) {
+                    if (!inside(item->mapToItem(plate, p), 0)) {
+                        bad << item->objectName() + QStringLiteral(" leaves the plate");
+                        break;
+                    }
+                }
+            }
+            for (QQuickItem *child : item->childItems()) {
+                walk(child, opacity);
+            }
+        };
+        walk(face, 1);
+        return bad;
+    }
+
+    // Every change of the clock's shape or look, frame by frame, for the five
+    // faces on the bottom and the right edge: the fold into the bead, opening
+    // it, its refold, back home, the bead settling onto another edge, one face
+    // becoming another (placed and folded), and the press and the release of
+    // the home pie. The outline goes from the one shape to the other without
+    // a jump, and nothing leaves the plate on the way.
+    void shapesMoveTogether()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QQuickItem *clock = findItem(m_view, QStringLiteral("clock"));
+        QQuickItem *face = findItem(m_view, QStringLiteral("clockFace"));
+        QQuickItem *plate = findItem(m_view, QStringLiteral("plate"));
+        QVERIFY(clock && face && plate);
+        m_view->setProperty("nowOverride", QDateTime(QDate(2026, 11, 28), QTime(20, 48, 17)));
+        m_controller->setProperty("rebeadDelay", 60);
+        auto restore = qScopeGuard([&] {
+            m_controller->setProperty("rebeadDelay", 6000);
+            m_view->setProperty("motionScale", 0.0);
+        });
+        const QStringList faces{QStringLiteral("minimal"), QStringLiteral("classic"), QStringLiteral("detailed"),
+                                QStringLiteral("digital"), QStringLiteral("wide-digital")};
+        QStringList bad;
+        int frames = 0;
+        const auto settled = [&] {
+            return !m_view->property("morphing").toBool() && !m_view->property("turning").toBool()
+                && m_view->property("drawnClockRect").toRectF() == m_view->property("clockRect").toRectF();
+        };
+        // Runs `change` and looks at each frame until it has settled (and at
+        // least `least` ms). `shape`: the outline must be seen on its way.
+        const auto watch = [&](const QString &what, bool shape, int least, const std::function<void()> &change) {
+            const QSizeF from = m_view->property("drawnClockRect").toRectF().size();
+            change();
+            QElapsedTimer timer;
+            timer.start();
+            int between = 0;
+            qreal jump = 0;
+            QSizeF last = from;
+            QTest::qWait(1);
+            const QSizeF to = m_view->property("clockRect").toRectF().size();
+            while ((!settled() || timer.elapsed() < least) && timer.elapsed() < 5000) {
+                const QSizeF now = m_view->property("drawnClockRect").toRectF().size();
+                const qreal whole = std::hypot(to.width() - from.width(), to.height() - from.height());
+                if (whole > 1) {
+                    const qreal step = std::hypot(now.width() - last.width(), now.height() - last.height()) / whole;
+                    jump = std::max(jump, step);
+                    between += now != from && now != to;
+                }
+                last = now;
+                for (const QString &p : frameProblems(clock, face, plate)) {
+                    bad << what + QStringLiteral(" at %1 ms: ").arg(timer.elapsed()) + p;
+                }
+                ++frames;
+                QTest::qWait(6);
+            }
+            if (!settled()) {
+                bad << what + QStringLiteral(": never settled");
+            }
+            for (const QString &p : frameProblems(clock, face, plate)) {
+                bad << what + QStringLiteral(", settled: ") + p;
+            }
+            if (shape && (between < 4 || jump > 0.6)) {
+                bad << what + QStringLiteral(": the outline jumps (%1 frames between, the largest step %2)").arg(between).arg(jump);
+            }
+        };
+        // Covers every placement without being maximized: the bead stays on
+        // the edge it is on.
+        const QVariantList cover{window(QStringLiteral("big"), {0, 0, 1280, 799})};
+        const auto windows = [&](const QVariantList &list) {
+            QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, list));
+        };
+        for (const QString &place : {QStringLiteral("bottom-center"), QStringLiteral("right-top")}) {
+            m_view->setProperty("motionScale", 0.0);
+            m_controller->setProperty("defaultPlacement", place);
+            QTRY_VERIFY(settled());
+            m_view->setProperty("motionScale", 0.5);
+            for (const QString &f : faces) {
+                const QString here = f + QStringLiteral(", ") + place + QStringLiteral(": ");
+                m_view->setProperty("face", f);
+                QTest::qWait(60);
+                QTRY_VERIFY(settled());
+                watch(here + QStringLiteral("fold"), true, 0, [&] { windows(cover); });
+                QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+                // The Timepiece pie from the bead (a right-click): its pointer
+                // leaves from the bead's own arc or bar.
+                watch(here + QStringLiteral("press on the bead"), false, 260, [&] {
+                    const QPoint c = m_view->property("clockRect").toRectF().center().toPoint();
+                    QTest::mouseMove(w, c);
+                    QTest::mouseClick(w, Qt::RightButton, {}, c);
+                    QVERIFY(pie->property("open").toBool());
+                    QTest::mouseMove(w, c + (place.startsWith(u"right") ? QPoint(-120, 40) : QPoint(60, -120)));
+                });
+                watch(here + QStringLiteral("release on the bead"), false, 260, [&] { QMetaObject::invokeMethod(pie, "dismiss"); });
+                watch(here + QStringLiteral("open the bead"), true, 0, [&] { QMetaObject::invokeMethod(m_controller, "openBead"); });
+                // Left alone it folds back (here after 60 ms).
+                QTRY_COMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+                watch(here + QStringLiteral("refold"), false, 0, [] {});
+                watch(here + QStringLiteral("settle on the other edge"), f == u"wide-digital", 0, [&] {
+                    const bool side = place.startsWith(u"right");
+                    QMetaObject::invokeMethod(m_controller, "moveBead", Q_ARG(qreal, side ? 640.0 : 1278.0), Q_ARG(qreal, side ? 798.0 : 300.0));
+                });
+                watch(here + QStringLiteral("back home"), true, 0, [&] { windows({}); });
+                QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("placed"));
+                // The press: the minutes fold into the pointer, it swings to
+                // a slice, and back on the release.
+                QTest::qWait(60);
+                QTRY_VERIFY(settled());
+                QQuickItem *pointer = findItem(face, QStringLiteral("aimPointer"));
+                QVERIFY(pointer);
+                const bool digits = f.endsWith(u"digital");
+                watch(here + QStringLiteral("press"), false, 260, [&] {
+                    const QPoint c = m_view->property("clockRect").toRectF().center().toPoint();
+                    QTest::mouseMove(w, c);
+                    QTest::mouseClick(w, Qt::LeftButton, {}, c);
+                    QVERIFY(pie->property("open").toBool());
+                    QTest::mouseMove(w, c + (place.startsWith(u"right") ? QPoint(-120, 40) : QPoint(60, -120)));
+                });
+                QCOMPARE(pointer->isVisible(), digits);
+                if (digits) {
+                    // It stands on the outline, where the line from the
+                    // centre to the aim crosses it.
+                    const QPointF at = pointer->mapToItem(plate, QPointF(pointer->width() / 2, pointer->height() / 2));
+                    const QPointF centre(plate->width() / 2, plate->height() / 2);
+                    const double angle = std::fmod(std::atan2(at.x() - centre.x(), centre.y() - at.y()) * 180 / M_PI + 360, 360);
+                    const double aim = clock->property("aimAngle").toDouble();
+                    QVERIFY2(std::abs(std::remainder(angle - aim, 360)) < 1, qPrintable(here + QString::number(angle) + u' ' + QString::number(aim)));
+                }
+                watch(here + QStringLiteral("release"), false, 260, [&] { QMetaObject::invokeMethod(pie, "dismiss"); });
+                QVERIFY(!pointer->isVisible());
+            }
+            // One face becomes another: placed, then as the bead.
+            for (const bool bead : {false, true}) {
+                windows(bead ? cover : QVariantList{});
+                QTRY_VERIFY(settled());
+                for (const QString &a : faces) {
+                    for (const QString &b : faces) {
+                        if (a == b) {
+                            continue;
+                        }
+                        m_view->setProperty("motionScale", 0.0);
+                        m_view->setProperty("face", a);
+                        QTest::qWait(60);
+                        QTRY_VERIFY(settled());
+                        m_view->setProperty("motionScale", 0.5);
+                        const bool shape = (a == u"wide-digital") != (b == u"wide-digital");
+                        watch(place + (bead ? QStringLiteral(" bead, ") : QStringLiteral(", ")) + a + QStringLiteral(" to ") + b, shape, 0,
+                              [&] { m_view->setProperty("face", b); });
+                    }
+                }
+            }
+            windows({});
+        }
+        m_view->setProperty("motionScale", 0.0);
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+        QVERIFY2(bad.isEmpty(), qPrintable(QStringLiteral("%1 problems in %2 frames\n").arg(bad.size()).arg(frames) + bad.mid(0, 60).join(u'\n')));
+        QVERIFY(frames > 500);
+    }
+
+    // The hold's line runs round the clock's own outline (the maintainer,
+    // 2026-12-16), the disc or the capsule, by length.
+    void holdRingFollowsTheOutline()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQuickItem *ring = findItem(w->contentItem(), QStringLiteral("holdRing"));
+        QVERIFY(ring);
+        for (const QString &face : {QStringLiteral("classic"), QStringLiteral("wide-digital")}) {
+            m_view->setProperty("face", face);
+            for (const QString &place : {QStringLiteral("bottom-center"), QStringLiteral("right-top")}) {
+                m_controller->setProperty("defaultPlacement", place);
+                const QRectF c = m_view->property("clockRect").toRectF();
+                QTRY_COMPARE(ring->property("outline").toRectF(), c);
+                const double r = std::min(c.width(), c.height()) / 2 + 3;
+                QCOMPARE(ring->property("radius").toDouble(), r);
+                QVERIFY(qAbs(ring->property("length").toDouble() - (2 * M_PI * r + 2 * qAbs(c.width() - c.height()))) < 0.01);
+                const QRectF box(ring->x(), ring->y(), ring->width(), ring->height());
+                QVERIFY(box.contains(c.adjusted(-4, -4, 4, 4)));
+                QCOMPARE(box.center(), c.center());
+            }
+        }
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
     }
 
     // The wide clock's ends are the clock too, on every edge: a click there
