@@ -1504,6 +1504,57 @@ announce)
     check each-with-its-move "" "$(signals | grep -v "'MoveMs'.*'MoveEasing'\|'MoveEasing'.*'MoveMs'")"
     kill "$monitor" 2>/dev/null
     ;;
+parts)
+    # The maintainer, 2026-12-16: dragged from right-top to bottom-left, the
+    # wide digital clock lay over the notification and overview buttons, as
+    # the segments kept the side edge's clock length (a binding loop). Every
+    # app log is searched for one too (run-e2e.sh).
+    # As there: several icons, zoom 1.24, TICKTOCK_TEST_SCALE 1.25, and real
+    # motion (parts-125; parts is the same at 1).
+    if [ "${TICKTOCK_TEST_SCALE:-1}" != 1 ]; then
+        kscreen-doctor "output.1.scale.$TICKTOCK_TEST_SCALE" >"$h/kscreen.log" 2>&1
+        sleep 1.5
+    fi
+    mkdir -p "$XDG_CONFIG_HOME"
+    printf '[Timepiece]\nFace=wide-digital\nPlacement=right-top\nAlwaysShow=volume,brightness,battery,network,bluetooth,dnd,nightlight\n' >>"$XDG_CONFIG_HOME/ticktockrc"
+    TT_MOTION_ARGS="--motion 1" start_app
+    call SetZoom double:1.24
+    sleep 0.5
+    info "parts: $(prop ClockRect) $(prop RecallRect) $(prop OverviewRect) $(prop Footprint)"
+    rows() { # the parts in order along the edge, each within 1 px of the next
+        printf '%s %s %s %s %s\n' "$(prop Placement)" "$(prop ClockRect)" "$(prop RecallRect)" "$(prop OverviewRect)" "$(prop Footprint)" | awk '{
+            side = $1 ~ /^(left|right)-/
+            for (i = 2; i <= 5; i++) { split($i, a, ","); s[i] = side ? a[2] : a[1]; e[i] = s[i] + (side ? a[4] : a[3]) }
+            bad = ""
+            far = $1 ~ /^(left|right)-bottom$|^(top|bottom)-right$/
+            if ($1 ~ /center$/) { if (s[2] - e[3] > 1 || e[3] - s[2] > 1 || s[4] - e[2] > 1 || e[2] - s[4] > 1) bad = "not side by side" }
+            else if (far) { if (e[5] - e[2] > 1 || s[2] - e[3] > 1 || e[3] - s[2] > 1 || s[3] - e[4] > 1 || e[4] - s[3] > 1) bad = "not side by side" }
+            else if (s[2] - s[5] > 1 || s[3] - e[2] > 1 || e[2] - s[3] > 1 || s[4] - e[3] > 1 || e[3] - s[4] > 1) bad = "not side by side"
+            for (i = 2; i <= 4; i++) if (s[i] < s[5] - 1 || e[i] > e[5] + 1) bad = bad " outside the footprint"
+            print $1, bad == "" ? "ok" : bad ": " $0 }'
+    }
+    check starts "right-top ok" "$(rows)"
+    for p in bottom-left left-bottom bottom-right right-bottom top-left left-top top-right right-top bottom-right left-top bottom-left right-bottom top-right bottom-center right-top top-left; do
+        was=$(prop Placement)
+        call SetDefaultPlacement "string:$p"; waitprop Placement "$p"
+        sleep 0.2
+        check "$was-to-$p" "$p ok" "$(rows)"
+    done
+    size=$(grep -m1 'window QSize' "$h/app.log" | sed 's/.*QSize(\([0-9]*\), \([0-9]*\)).*/\1 \2/'); sw=${size% *}; sh=${size#* }
+    carry() { # from x y: held, carried there, let go
+        call SetDefaultPlacement "string:$1"; waitprop Placement "$1"; sleep 2.5
+        c=$(prop ClockRect); x=$(cx "$c"); y=$(cy "$c"); steps=""; i=1
+        while [ "$i" -le 12 ]; do steps="$steps move $((x + ($2 - x) * i / 12)) $((y + ($3 - y) * i / 12)) sleep 30"; i=$((i + 1)); done
+        "$TT_FAKE" move "$x" "$y" sleep 150 down left sleep 1000 $steps sleep 200 up left sleep 600
+        check "carried-from-$1" "$4 ok" "$(rows)"
+    }
+    for again in 1 2; do
+        carry right-top 70 $((sh - 20)) bottom-left
+        carry left-bottom $((sw - 70)) 20 top-right
+        carry bottom-left $((sw - 20)) 40 right-top
+        carry top-right 20 $((sh - 40)) left-bottom
+    done
+    ;;
 motion)
     # The audit of 2026-12-13 ("Some of the Dodge animations are currently
     # missing or render from weird places"): each presence transition is

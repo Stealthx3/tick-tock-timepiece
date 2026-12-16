@@ -1105,7 +1105,10 @@ Item {
     readonly property real clockSize: 44 * drawScale
     /// The wide digital face spells out the time, day and date in a capsule
     /// (plate p. 85), so its clock is longer along the edge.
-    readonly property real clockLength: face === "wide-digital" && !vertical ? 104 * drawScale : clockSize
+    readonly property real clockLength: vertical ? sideClockLength : flatClockLength
+    /// On the top and bottom edges, and on a side edge, wherever it is now.
+    readonly property real flatClockLength: face === "wide-digital" ? 104 * drawScale : clockSize
+    readonly property real sideClockLength: clockSize
     /// The outer bands' thickness (plates: about 0.6 of the clock).
     readonly property real pillThickness: 26.4 * drawScale
     /// The core pill's thickness (plates: 0.70 of the clock), raised above the bands.
@@ -1225,13 +1228,23 @@ Item {
                { name: "after", len: bandLength(afterIcons.length) }]
         return controller.orderDirection < 0 ? s.reverse() : s
     }
-    readonly property real totalLength: segments.reduce((sum, x) => sum + x.len, 0)
-
-    Binding { target: root.controller; property: "extentLength"; value: root.totalLength }
-    Binding { target: root.controller; property: "extentThickness"; value: root.clockSize }
-    Binding { target: root.controller; property: "clockLength"; value: root.clockLength }
-    // Centered, the clock sits in the middle of the edge (rule 4.8).
-    Binding { target: root.controller; property: "clockOffset"; value: root.bandLength(Math.ceil(root.icons.length / 2)) + root.buttonSize + root.clockLength / 2 }
+    // What the core works out every placement's length from, in one write.
+    // Only what was measured: nothing here may read what the controller
+    // answers (vertical, centeredLayout, orderDirection, the presence), nor
+    // clockLength or segments, which do. It used to, and went round in a
+    // circle: the segments could keep the length of the edge it had just
+    // left, with the clock over the buttons (the maintainer, 2026-12-16).
+    Binding {
+        target: root.controller
+        property: "parts"
+        value: {
+            const n = root.icons.length
+            return { thickness: root.clockSize, clock: root.flatClockLength, sideClock: root.sideClockLength,
+                     before: root.bandLength(Math.ceil(n / 2)) + root.buttonSize,
+                     after: root.buttonSize + root.bandLength(Math.floor(n / 2)),
+                     aligned: 2 * root.buttonSize + root.bandLength(n) }
+        }
+    }
     Binding { target: root.controller; property: "pillThickness"; value: root.pillThickness }
     Binding { target: root.controller; property: "screen"; value: Qt.rect(0, 0, root.width, root.height) }
 

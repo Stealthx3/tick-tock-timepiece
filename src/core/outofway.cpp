@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace ticktock::timepiece
 {
@@ -45,11 +46,17 @@ void OutOfWay::setScreen(const Rect &screen)
     evaluate();
 }
 
+void OutOfWay::setParts(const Parts &parts)
+{
+    if (parts != m_parts) {
+        m_parts = parts;
+        evaluate();
+    }
+}
+
 void OutOfWay::setExtent(const Extent &extent, double clockLength)
 {
-    m_extent = extent;
-    m_clockLength = clockLength;
-    evaluate();
+    setParts(Parts::of(extent, clockLength));
 }
 
 void OutOfWay::setDefaultPlacement(Placement p)
@@ -96,7 +103,7 @@ void OutOfWay::moveBead(Point to)
     // Across the edge, where a clock sits on it; along it, where it was let
     // go, kept whole on screen.
     const Point at = clockAt(nearest);
-    const double half = m_clockLength / 2 + m_config.margin;
+    const double half = m_parts.clockAt(nearest) / 2 + m_config.margin;
     if (isVertical(nearest)) {
         m_beadSpot = Point{at.x, std::clamp(to.y, m_screen.y + half, m_screen.bottom() - half)};
     } else {
@@ -150,12 +157,12 @@ std::vector<const WindowInfo *> OutOfWay::visibleWindows() const
 
 Rect OutOfWay::footprintAt(Placement p) const
 {
-    return footprint(p, m_extent, m_screen, m_config.margin);
+    return footprint(p, m_parts.at(p), m_screen, m_config.margin);
 }
 
 Point OutOfWay::clockAt(Placement p) const
 {
-    return clockCenter(p, m_extent, m_clockLength, m_screen, m_config.margin);
+    return clockCenter(p, m_parts.at(p), m_parts.clockAt(p), m_screen, m_config.margin);
 }
 
 bool OutOfWay::isFree(Placement p) const
@@ -187,7 +194,7 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
     case Presence::Bead: {
         s.clock = m_beadSpot.value_or(clockAt(p));
         // Rule 4.22: the bead is the clock at 75 % of its size.
-        const double side = 0.75 * std::min(m_clockLength, isVertical(p) ? full.width : full.height);
+        const double side = 0.75 * std::min(m_parts.clockAt(p), m_parts.thickness);
         s.footprint = {s.clock.x - side / 2, s.clock.y - side / 2, side, side};
         break;
     }
@@ -196,8 +203,10 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
         // along the side edge if the bead is on one (rule 4.18); it moves in
         // from the edge as far as it must to fit (motion studies, beadopen).
         const Point bead = m_beadSpot.value_or(clockAt(p));
-        const double off = m_extent.centeredClockOffset();
+        const Extent e = m_parts.centeredAt(p);
+        const double off = e.centeredClockOffset();
         Rect f = full;
+        (isVertical(p) ? f.height : f.width) = e.length;
         // Longer than the edge between its margins (many tray icons on a
         // side edge): centred on the screen. std::clamp with its bounds the
         // wrong way round is undefined (TP-05).
@@ -252,6 +261,11 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
 void OutOfWay::evaluate()
 {
     if (m_held) {
+        // It stays where it is, as it is; but its parts may have changed (a
+        // face chosen in its own pie, an icon), and its room is always theirs.
+        const bool revealed = std::exchange(m_revealed, m_state.revealed);
+        place(m_state.presence, m_state.placement, m_state.reason);
+        m_revealed = revealed;
         return;
     }
     const std::vector<const WindowInfo *> visible = visibleWindows();
@@ -310,7 +324,7 @@ void OutOfWay::evaluate()
         place(Presence::Placed, m_current, "dodged");
         return;
     }
-    for (Placement p : searchOrder(m_current, m_extent, m_screen, m_config.tieBreak, m_config.margin, m_clockLength)) {
+    for (Placement p : searchOrder(m_current, m_parts, m_screen, m_config.tieBreak, m_config.margin)) {
         if (isFree(p)) {
             m_beadSpot.reset();
             m_current = p;

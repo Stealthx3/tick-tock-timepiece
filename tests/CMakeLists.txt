@@ -218,7 +218,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         message(STATUS "tick-tock-timepiece: the e2e case tray needs KF6StatusNotifierItem and Qt Widgets; left out")
     endif()
     if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
-        list(APPEND _cases traypie drag modifierdrag statuskey aim motion announce)
+        list(APPEND _cases traypie drag modifierdrag statuskey aim motion announce parts)
     endif()
     # The clock's home pie from the real tick-tock-home (integration decision
     # 42), when the build is given one: TICKTOCK_HOME_EXECUTABLE (its build's
@@ -303,6 +303,16 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
                 "${CMAKE_CURRENT_SOURCE_DIR}/e2e" ${_trayapp})
         set_tests_properties(tick-tock-timepiece.e2e.aim-scaled PROPERTIES LABELS e2e TIMEOUT 180
             ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=1708x960;TICKTOCK_TEST_SCALE=1.25;TICKTOCK_TEST_PLACEMENTS=bottom-center left-bottom bottom-right")
+    endif()
+    if(parts IN_LIST _cases AND _kscreen_doctor)
+        # The wide clock and its buttons as on the workstation it was seen on.
+        add_test(NAME tick-tock-timepiece.e2e.parts-125
+            COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run-e2e.sh" parts
+                $<TARGET_FILE:tick-tock-timepiece> "${_qml_path}"
+                ${_fake_input} $<TARGET_FILE:timepiece-test-window>
+                "${CMAKE_CURRENT_SOURCE_DIR}/e2e" ${_trayapp})
+        set_tests_properties(tick-tock-timepiece.e2e.parts-125 PROPERTIES LABELS e2e TIMEOUT 180
+            ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=1708x960;TICKTOCK_TEST_SCALE=1.25")
     endif()
     if(crash IN_LIST _cases)
         set_tests_properties(tick-tock-timepiece.e2e.crash PROPERTIES ENVIRONMENT

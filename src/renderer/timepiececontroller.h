@@ -30,14 +30,11 @@ class TimepieceController : public QObject
 
     /// The surface The Timepiece draws in, in the same coordinates as the windows.
     Q_PROPERTY(QRectF screen READ screen WRITE setScreen NOTIFY changed)
-    /// What Timepiece.qml measured: length along the edge, thickness across it
-    /// (the clock's bulge included), the clock's share of the length, and the
-    /// pills' thickness.
-    Q_PROPERTY(qreal extentLength READ extentLength WRITE setExtentLength NOTIFY changed)
-    Q_PROPERTY(qreal extentThickness READ extentThickness WRITE setExtentThickness NOTIFY changed)
-    Q_PROPERTY(qreal clockLength READ clockLength WRITE setClockLength NOTIFY changed)
-    /// In the centered layout, from the start of the length to the clock's center.
-    Q_PROPERTY(qreal clockOffset READ clockOffset WRITE setClockOffset NOTIFY changed)
+    /// What Timepiece.qml measured, all at once: the core's Parts ({ thickness,
+    /// clock, sideClock, before, after, aligned }). Never from anything below
+    /// (vertical, centeredLayout, ...): the core works out each placement's
+    /// length from these, so a value read back from it would go in a circle.
+    Q_PROPERTY(QVariantMap parts READ parts WRITE setParts NOTIFY partsChanged)
     Q_PROPERTY(qreal pillThickness READ pillThickness WRITE setPillThickness NOTIFY changed)
     /// One of the ten placement names: "bottom-center" (the default), "bottom-left", ...
     Q_PROPERTY(QString defaultPlacement READ defaultPlacement WRITE setDefaultPlacement NOTIFY changed)
@@ -131,14 +128,8 @@ public:
 
     QRectF screen() const;
     void setScreen(const QRectF &screen);
-    qreal extentLength() const;
-    void setExtentLength(qreal v);
-    qreal extentThickness() const;
-    void setExtentThickness(qreal v);
-    qreal clockLength() const;
-    void setClockLength(qreal v);
-    qreal clockOffset() const;
-    void setClockOffset(qreal v);
+    QVariantMap parts() const;
+    void setParts(const QVariantMap &parts);
     qreal pillThickness() const;
     void setPillThickness(qreal v);
     QString defaultPlacement() const;
@@ -170,10 +161,10 @@ public:
 Q_SIGNALS:
     void changed();
     void layoutChanged();
+    void partsChanged();
 
 private:
     void rebuild(); ///< A new core with the current config (delay, default).
-    void pushExtent();
     void scheduleRebead();
     void coreChanged();
     bool m_lastCentered = true;
@@ -183,10 +174,7 @@ private:
     std::unique_ptr<ticktock::timepiece::OutOfWay> m_core;
     ticktock::timepiece::OutOfWay::Config m_config;
     QRectF m_screen{0, 0, 1920, 1080};
-    qreal m_length = 320;
-    qreal m_thickness = 44;
-    qreal m_clockLength = 44;
-    qreal m_clockOffset = -1;
+    ticktock::timepiece::Parts m_parts = ticktock::timepiece::Parts::of({320, 44}, 44);
     qreal m_pillThickness = 32;
     std::vector<ticktock::timepiece::WindowInfo> m_windows;
     QElapsedTimer m_clock;
