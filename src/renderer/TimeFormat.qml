@@ -41,8 +41,9 @@ QtObject {
         const t = /^(\d\d):(\d\d)$/.exec(stored)
         return t ? text(+t[1], +t[2]) : stored
     }
-    /// The other way, for what was typed: "9:05 PM", "9 pm" and "21:05" all
-    /// do, in the region's words or in English. "" when it is no time.
+    /// The other way, for what was typed: "9:05 PM", "9 pm", "21:05" and
+    /// "2105" all do, in the region's words or in English. "24:00" is
+    /// midnight. "" when it is no time.
     function toStored(typed) {
         const plain = s => s.toLowerCase().replace(/[\s.]/g, "")
         let rest = typed.trim(), half = -1
@@ -55,9 +56,10 @@ QtObject {
             if (!found) return ""
             half = found[1]
         }
-        const t = /^(\d{1,2})(?::(\d\d))?$/.exec(rest.slice(digit, end + 1))
+        const t = /^(\d{1,2})(?::?(\d\d))?$/.exec(rest.slice(digit, end + 1))
         if (!t) return ""
         let h = +t[1]
+        if (half < 0 && h === 24 && t[2] === "00") h = 0
         const m = t[2] === undefined ? 0 : +t[2]
         if (m > 59 || h > 23 || (half >= 0 && (h < 1 || h > 12)) || (half < 0 && t[2] === undefined)) return ""
         if (half >= 0) h = h % 12 + 12 * half

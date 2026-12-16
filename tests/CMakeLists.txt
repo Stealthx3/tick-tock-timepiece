@@ -93,6 +93,15 @@ if(TICKTOCK_BUILD_RENDERER AND _have_engine_qml)
         COMMAND tick-tock-timepiece.renderer.timepiece textInsideThePlate beadFollowsTheFace)
     set_tests_properties(tick-tock-timepiece.renderer.text-inside-125 PROPERTIES
         ENVIRONMENT "QT_SCALE_FACTOR=1.25;QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-config-125;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-data-125;XDG_STATE_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-state-125")
+    # Tray settings in the control style Plasma gives the host.
+    include(ECMQueryQt)
+    ecm_query_qt(_qt_qml_dir QT_INSTALL_QML)
+    if(EXISTS "${_qt_qml_dir}/org/kde/breeze/qmldir")
+        add_test(NAME tick-tock-timepiece.renderer.settings-breeze
+            COMMAND tick-tock-timepiece.renderer.timepiece settingsBoxesAreReadable scheduleInTwelveHours trayScheduleAndScreens)
+        set_tests_properties(tick-tock-timepiece.renderer.settings-breeze PROPERTIES
+            ENVIRONMENT "QT_QUICK_CONTROLS_STYLE=org.kde.breeze;QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-config-breeze;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-data-breeze;XDG_STATE_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-state-breeze")
+    endif()
 elseif(TICKTOCK_BUILD_RENDERER)
     message(STATUS "tick-tock-timepiece: the renderer test needs the org.ticktock.pieengine, org.ticktock.controls and org.ticktock.input QML modules and the input matrix; skipped")
 endif()
