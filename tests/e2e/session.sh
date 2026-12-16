@@ -961,6 +961,83 @@ home)
     check home-ran-it yes "$( [ -n "$lastaction" ] && echo yes || echo no)"
     call Snapshot "string:$h/home.png"
     ;;
+homemusic)
+    # Music in the home fan from the clock, with the real tick-tock-home
+    # (homemusic.h): as in home's own pie, and the music control whole on
+    # screen at every placement.
+    homeprop() {
+        dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
+            string:org.ticktock.Home "string:$1" 2>/dev/null | sed 's/^ *variant *//; s/^ *//; s/ *$//'
+    }
+    homeis() { i=0; while [ "$i" -lt 60 ] && [ "$(homeprop "$1")" != "$2" ]; do sleep 0.2; i=$((i + 1)); done; }
+    music_app() { # Exec
+        mkdir -p "$XDG_DATA_HOME/applications"
+        printf '[Desktop Entry]\nType=Application\nName=Tunewright\nExec=%s\nCategories=AudioVideo;\nMimeType=audio/mpeg;\nStartupNotify=false\n' "$1" \
+            >"$XDG_DATA_HOME/applications/org.ticktock.Tunewright.desktop"
+        kbuildsycoca6 >/dev/null 2>&1
+    }
+    choose() { p=$(ask SlicePoint "string:$1"); "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 700; }
+    player() { "$TT_TESTWIN" "$1" --player-only "$2" "" >"$h/player-$2.log" 2>&1 & eval "player_$2=$!"; }
+    export XDG_MENU_PREFIX=plasma- XDG_CURRENT_DESKTOP=KDE
+    music_app /nowhere/tunewright
+    printf '[Default Applications]\naudio/mpeg=org.ticktock.Tunewright.desktop\n' >"$XDG_CONFIG_HOME/mimeapps.list"
+    QML_IMPORT_PATH="$TT_QMLPATH" QT_FORCE_STDERR_LOGGING=1 "$TT_HOMEAPP" >"$h/home.log" 2>&1 &
+    homeis Music "app Tunewright"
+    start_app
+    # Nothing here watches players before the home fan has opened.
+    check no-source-yet 0 "$(grep -c 'has the music control' "$h/app.log")"
+    clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+    "$TT_FAKE" move "$x" "$y" sleep 150 click left sleep 800
+    check fan-from-home tick-tock-home "$(prop HomeSource)"
+    check source-made 1 "$(grep -c 'has the music control' "$h/app.log")"
+    # 1. No player, and an app that can't start: the fan stays and says so.
+    choose Music
+    sleep 0.5
+    check ran-there music.open "$(homeprop LastAction)"
+    check stays "boolean true" "$(prop PieOpen)"
+    check says-why "Music: Tunewright did not start" "$(prop HubText)"
+    # 2. A player opens under the open fan: the slice changes in its place.
+    shape=$(prop PieShape)
+    player Elisa one
+    homeis Music player
+    sleep 0.5
+    check still-open "boolean true $shape" "$(prop PieOpen) $(prop PieShape)"
+    choose Music
+    check the-control music "$(prop ActiveControl)"
+    "$TT_FAKE" key 1 sleep 500
+    check back-to-the-fan "|boolean true" "$(prop ActiveControl)|$(prop PieOpen)"
+    # 3. The last player goes while the control is open: the fan again.
+    choose Music
+    kill "$player_one"
+    homeis Music "app Tunewright"
+    sleep 0.5
+    check player-gone "|boolean true" "$(prop ActiveControl)|$(prop PieOpen)"
+    # 4. The app can start now: the fan closes once it has.
+    music_app true
+    sleep 2
+    choose Music
+    waitprop PieOpen "boolean false" 50
+    check app-started "boolean false" "$(prop PieOpen)"
+    # 5. The pills, both beads and the ring on screen at every placement.
+    player Elisa one; player Firefox two; player Phone three
+    homeis Music player
+    w=${TICKTOCK_TEST_SIZE:-1280x800}
+    for place in bottom-center bottom-left bottom-right top-center top-left top-right left-top left-bottom right-top right-bottom; do
+        call SetDefaultPlacement "string:$place"
+        waitprop Placement "$place" 30 || true
+        sleep 1
+        call OpenFan string:home
+        sleep 0.8
+        choose Music
+        sleep 0.3
+        area=$(prop MusicArea)
+        info "$place: $area"
+        check "on-screen-$place" "music yes" "$(prop ActiveControl) $(echo "$area ${w%x*} ${w#*x}" | awk '{ print (NF == 6 && $1 >= -0.5 && $2 >= -0.5 && $3 <= $5 + 0.5 && $4 <= $6 + 0.5) ? "yes" : "no" }')"
+        call Snapshot "string:$h/music-$place.png"
+        "$TT_FAKE" key 1 sleep 400 key 1 sleep 500
+        check "closed-$place" "boolean false" "$(prop PieOpen)"
+    done
+    ;;
 plasmatray)
     # The maintainer, 2026-12-12 and 2026-12-13: a tray item with no
     # Tick-Tock setting shows as Plasma's system tray has it, read live from
