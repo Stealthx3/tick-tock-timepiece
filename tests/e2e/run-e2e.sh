@@ -45,6 +45,8 @@
 #              D-Bus and by dragging: the clock, the recall and the overview
 #              buttons follow each other, whole, inside the footprint
 #              (parts-125: the same at scale 1.25)
+#   timeformat 12 or 24 hours as Plasma writes the time: its digital clock's
+#              own choice, else the region's, both changed while it runs
 #   idle       frames drawn while nothing happens: none for the classic face,
 #              one a second for the detailed one, none while it cannot be seen
 #   facebeads  the wide digital face standing on side edges, and each face's own

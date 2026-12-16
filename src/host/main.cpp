@@ -38,6 +38,7 @@
 #include "microphonestatus.h"
 #endif
 #include "outputorder.h"
+#include "plasmatime.h"
 #include "plasmatray.h"
 #include "trayhost.h"
 #include "windowwatcher.h"
@@ -624,6 +625,8 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString TrayMenuReader READ trayMenuReader CONSTANT)
     /// The time the clock shows, "HH:mm" (tests).
     Q_PROPERTY(QString ClockTime READ clockTime)
+    /// The same as the clock writes it, 12 or 24 hours ("9:05 AM"; tests).
+    Q_PROPERTY(QString ClockText READ clockText)
     /// The tray settings window is showing (Configure…, rule 4.15).
     Q_PROPERTY(bool TraySettingsOpen READ traySettingsOpen)
     /// "key=visibility[ full-screen]" per tray app with settings, "; "-separated.
@@ -989,6 +992,10 @@ public:
     QString moveModifierName() const
     {
         return m_root->property("moveModifier").toInt() == int(Qt::AltModifier) ? u"alt"_s : u"meta"_s;
+    }
+    QString clockText() const
+    {
+        return m_root->property("timeText").toString();
     }
     QString clockTime() const
     {
@@ -1790,6 +1797,18 @@ int main(int argc, char **argv)
         };
         give();
         QObject::connect(plasmaTray, &PlasmaTray::changed, timepiece, give);
+    }
+    // The time as Plasma writes it, 12 or 24 hours (the maintainer,
+    // 2026-12-16): its digital clock's own choice, else the region's, live.
+    {
+        auto *plasmaTime = new PlasmaTime(&app);
+        const auto give = [timepiece, plasmaTime] {
+            timepiece->setProperty("timeLocale", plasmaTime->locale());
+            timepiece->setProperty("hourChoice", plasmaTime->choice());
+            qCInfo(lcTimepiece).noquote() << "the time's format:" << plasmaTime->locale().name() << "hours:" << plasmaTime->choice();
+        };
+        give();
+        QObject::connect(plasmaTime, &PlasmaTime::changed, timepiece, give);
     }
     if (parser.isSet(rebead)) {
         controller->setProperty("rebeadDelay", parser.value(rebead).toInt());
