@@ -38,7 +38,8 @@ The maintainer approved eight motion studies on 2026-12-16; number 5 is The Time
 - The e2e cases run without motion unless they set `TT_MOTION_ARGS`; a fault in an animation does not show without it.
 - Anything that writes the time depends on the machine's region: give the test its own (`timeLocale`, `SetNow`, e2e `timeformat`).
 - The shell's job without Plasma runs the renderer test on Arch's newest Qt; this project's own CI does not run it. Try a change to pointer tests there too.
-- In a test, never move the pointer twice to the same pixel and expect a move (#173).
+- In a test, never move the pointer twice to the same pixel and expect a move (#173; tick-tock-input's branch `fix/pointer-went-elsewhere` mends the cause).
+- e2e `homemusic` takes 53 s alone and up to its limit of 150 s in a whole run on a busy machine: a failure with every check passed is that. It also needs tick-tock-home-search#112.
 - KWin's virtual screen cannot be turned off; `idle` pauses the nested KWin instead.
 - Useful D-Bus properties for tests: `Frame`, `FramesDrawn`, `ClockRect`, `Footprint`, `ClockText`; methods `SetNow`, `SetReleaseVelocity`, `Snapshot`.
 
