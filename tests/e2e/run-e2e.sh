@@ -41,6 +41,10 @@
 #   announce   PropertiesChanged for the rectangles on their own (an icon, a
 #              zoom, the bead dragged and flicked along its edge), one per frame
 #              at most, each with its move's MoveMs and MoveEasing
+#   parts      the wide digital face moved between side edges and corners, by
+#              D-Bus and by dragging: the clock, the recall and the overview
+#              buttons follow each other, whole, inside the footprint
+#              (parts-125: the same at scale 1.25)
 #   motion     each presence transition (dodge, home, bead, open bead, refold,
 #              behind and back, sliver) sampled frame by frame at --motion 2:
 #              it animates, from where it was drawn, to where it belongs
@@ -99,6 +103,14 @@ XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/
     --exit-with-session "$E2E/session.sh" >"$home/kwin.log" 2>&1
 
 echo "--- result ($CASE)"; cat "$home/result" 2>/dev/null
+# A binding loop leaves values that are no longer true (2026-12-16). Known and
+# not ours: tick-tock-themes' Repeater over the levels folding away; drop the
+# exception once it is fixed.
+loops=$(grep 'Binding loop detected' "$home/app.log" 2>/dev/null | grep -v '/ThemedLook\.qml:[0-9:]* QML Repeater: Binding loop detected for property "model"')
+if [ -n "$loops" ]; then
+    echo "--- a binding loop in the app:"; echo "$loops" | sort | uniq -c | head
+    exit 1
+fi
 # Every check the session made is a line "check <name> ok|FAIL <detail>".
 if [ -s "$home/result" ] && ! grep -q '^check .* FAIL' "$home/result" && grep -q '^done' "$home/result"; then
     echo "ok: $CASE"

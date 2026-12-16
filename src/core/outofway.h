@@ -90,8 +90,9 @@ public:
     explicit OutOfWay(Config config);
 
     void setScreen(const Rect &screen);
-    /// The full Timepiece's size along an edge, and how much of its length the
-    /// clock takes (for the clock's spot in an aligned layout).
+    /// What The Timepiece is made of, all at once (Parts).
+    void setParts(const Parts &parts);
+    /// The same size in every layout, `clockLength` of it the clock's.
     void setExtent(const Extent &extent, double clockLength);
     /// A new default placement (dragged there, or Move in the Timepiece pie): it
     /// goes there if it is free.
@@ -154,8 +155,7 @@ private:
 
     Config m_config;
     Rect m_screen{0, 0, 1920, 1080};
-    Extent m_extent{320, 44};
-    double m_clockLength = 44;
+    Parts m_parts = Parts::of({320, 44}, 44);
     std::vector<WindowInfo> m_windows;
     bool m_held = false;
     bool m_revealed = false;

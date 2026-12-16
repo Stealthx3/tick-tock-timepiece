@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -122,6 +123,11 @@ class RendererTest : public QObject
 private Q_SLOTS:
     void init()
     {
+        // A binding loop leaves values behind that are no longer true (the
+        // stale segments of 2026-12-16): any one fails the test it shows in.
+        // Known and not ours: tick-tock-themes' Repeater over the levels
+        // folding away (ThemedLook.qml); drop the exception once it is fixed.
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("^(?!.*/ThemedLook\\.qml:\\d+:\\d+: QML Repeater: Binding loop detected for property \"model\").*Binding loop detected")));
         m_component.reset(new QQmlComponent(&m_engine));
         m_component->setData(R"(
             import QtQuick
@@ -3416,6 +3422,158 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(controls, "select");
         QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("top-left"));
         QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("top-left"));
+    }
+
+    // The parts follow each other along the edge with no overlap, for every
+    // face, after every way of getting anywhere (the maintainer, 2026-12-16:
+    // the wide clock lay over the notification and overview buttons after a
+    // move from a side edge to a corner of the bottom edge). The clock's part
+    // is the clock, and the footprint is all the parts together.
+    void partsFollowEachOther()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        const QStringList faces{QStringLiteral("minimal"), QStringLiteral("classic"), QStringLiteral("detailed"),
+                                QStringLiteral("digital"), QStringLiteral("wide-digital")};
+        const QStringList places{QStringLiteral("right-top"), QStringLiteral("bottom-left"), QStringLiteral("left-bottom"), QStringLiteral("top-right"),
+                                 QStringLiteral("right-bottom"), QStringLiteral("top-left"), QStringLiteral("left-top"), QStringLiteral("bottom-right"),
+                                 QStringLiteral("bottom-center"), QStringLiteral("top-center")};
+        QStringList bad;
+        int checked = 0;
+        const auto check = [&](const QString &where) {
+            ++checked;
+            const QRectF fp = m_controller->property("footprint").toRectF();
+            const QRectF clock = m_view->property("clockRect").toRectF();
+            const bool side = m_controller->property("vertical").toBool();
+            const auto from = [&](const QRectF &q) { return side ? q.top() : q.left(); };
+            const auto to = [&](const QRectF &q) { return side ? q.bottom() : q.right(); };
+            const auto near = [](qreal a, qreal b) { return std::abs(a - b) < 0.01; };
+            if (m_controller->property("presence").toString() == u"bead") {
+                if (!near(fp.width(), clock.width()) || !near(fp.height(), clock.height()) || !near(fp.x(), clock.x()) || !near(fp.y(), clock.y())) {
+                    bad << where + QStringLiteral(": the bead is not its footprint");
+                }
+                return;
+            }
+            qreal at = from(fp);
+            const QVariant segments = m_view->property("segments");
+            const QVariantList list = segments.canConvert<QJSValue>() ? segments.value<QJSValue>().toVariant().toList() : segments.toList();
+            QVERIFY(list.size() >= 4);
+            for (const QVariant &v : list) {
+                const QString name = v.toMap().value(QStringLiteral("name")).toString();
+                const qreal len = v.toMap().value(QStringLiteral("len")).toDouble();
+                QRectF drawn;
+                if (name == u"clock") drawn = clock;
+                else if (name == u"recall") drawn = m_view->property("recallRect").toRectF();
+                else if (name == u"overview") drawn = m_view->property("overviewRect").toRectF();
+                else if (len > 0) drawn = m_view->property(name == u"before" ? "beforeBandRect" : "afterBandRect").toRectF();
+                if (len > 0 && (!near(from(drawn), at) || !near(to(drawn), at + len))) {
+                    bad << QStringLiteral("%1: %2 is at %3 to %4, its part at %5 to %6").arg(where, name).arg(from(drawn)).arg(to(drawn)).arg(at).arg(at + len);
+                }
+                at += len;
+            }
+            if (!near(at, to(fp))) {
+                bad << QStringLiteral("%1: the parts end at %2, the footprint at %3").arg(where).arg(at).arg(to(fp));
+            }
+            const QPointF c = m_controller->property("clock").toPointF();
+            if (!near(c.x(), clock.center().x()) || !near(c.y(), clock.center().y())) {
+                bad << where + QStringLiteral(": the clock is not where the core has it");
+            }
+            if (fp.left() < 0 || fp.top() < 0 || fp.right() > 1280 || fp.bottom() > 800) {
+                bad << where + QStringLiteral(": off the screen");
+            }
+        };
+        const auto place = [&](const QString &p) { m_controller->setProperty("defaultPlacement", p); };
+        // Every placement to every other, for every face, set as the host's
+        // D-Bus and the Move reel do.
+        for (const QString &face : faces) {
+            m_view->setProperty("face", face);
+            for (const QString &a : places) {
+                for (const QString &b : places) {
+                    if (a == b) {
+                        continue;
+                    }
+                    place(a);
+                    place(b);
+                    QCOMPARE(m_controller->property("placement").toString(), b);
+                    check(face + QStringLiteral(": ") + a + QStringLiteral(" to ") + b);
+                }
+            }
+        }
+        // Another face, a zoom, an icon more, and into the bead and back (also
+        // opened there), at every placement.
+        const QVariantList full{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)};
+        for (const QString &p : places) {
+            place(p);
+            for (const QString &face : faces + faces) {
+                m_view->setProperty("face", face);
+                check(p + QStringLiteral(", face ") + face);
+                m_view->setProperty("zoom", 1.5);
+                check(p + QStringLiteral(", zoomed, ") + face);
+                m_view->setProperty("zoom", 1.0);
+                m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume"), QStringLiteral("battery")});
+                check(p + QStringLiteral(", an icon more, ") + face);
+                m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume")});
+                QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, full));
+                QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+                check(p + QStringLiteral(", bead, ") + face);
+                QMetaObject::invokeMethod(m_controller, "moveBead", Q_ARG(qreal, p.contains(u"left") ? 2.0 : 1278.0), Q_ARG(qreal, 300.0));
+                check(p + QStringLiteral(", bead on a side edge, ") + face);
+                QMetaObject::invokeMethod(m_controller, "openBead");
+                QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("open-bead"));
+                check(p + QStringLiteral(", opened there, ") + face);
+                QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
+                check(p + QStringLiteral(", back, ") + face);
+            }
+        }
+        // While its own pie is open it holds still, and a face chosen there
+        // still gets its room.
+        for (const QString &p : {QStringLiteral("bottom-left"), QStringLiteral("bottom-right"), QStringLiteral("right-top"), QStringLiteral("bottom-center")}) {
+            place(p);
+            m_controller->setProperty("held", true);
+            for (const QString &face : faces + faces) {
+                m_view->setProperty("face", face);
+                check(p + QStringLiteral(", pie open, face ") + face);
+            }
+            m_controller->setProperty("held", false);
+            check(p + QStringLiteral(", pie closed"));
+        }
+        const auto report = [&] {
+            return QStringLiteral("%1 wrong in %2 places\n").arg(bad.size()).arg(checked) + bad.mid(0, 40).join(u'\n');
+        };
+        QVERIFY2(bad.isEmpty(), qPrintable(report()));
+        // Dragged there by hand: held still, carried, let go (rule 4.15).
+        m_view->setProperty("holdMs", 20);
+        for (const QString &face : {QStringLiteral("wide-digital"), QStringLiteral("classic")}) {
+            m_view->setProperty("face", face);
+            for (const auto &[a, b] : {std::pair{"right-top", "bottom-left"}, {"bottom-left", "right-top"}, {"left-bottom", "top-right"}, {"top-right", "left-bottom"},
+                                       {"right-bottom", "top-left"}, {"left-top", "bottom-right"}, {"bottom-right", "left-top"}, {"right-top", "bottom-center"}}) {
+                place(QString::fromLatin1(a));
+                QVERIFY(QQuickTest::qWaitForPolish(w));
+                QRectF target;
+                QMetaObject::invokeMethod(m_controller, "footprintAt", Q_RETURN_ARG(QRectF, target), Q_ARG(QString, QString::fromLatin1(b)));
+                const QString to = QString::fromLatin1(b);
+                const QPoint from = m_view->property("clockRect").toRectF().center().toPoint();
+                // Just inside the corner, nearer the target's own edge.
+                QPointF drop = target.center();
+                if (to.startsWith(u"left") || to.startsWith(u"right")) {
+                    drop.setY(to.endsWith(u"top") ? 34 : 766);
+                } else if (!to.endsWith(u"center")) {
+                    drop.setX(to.endsWith(u"left") ? 34 : 1246);
+                }
+                QTest::mousePress(w, Qt::LeftButton, {}, from);
+                QTRY_COMPARE(m_view->property("dragging").toString(), QStringLiteral("timepiece"));
+                for (int i = 1; i <= 6; ++i) {
+                    QTest::mouseMove(w, (QPointF(from) + (drop - QPointF(from)) * i / 6).toPoint());
+                }
+                QTest::mouseRelease(w, Qt::LeftButton, {}, drop.toPoint());
+                QVERIFY(m_controller->property("placement").toString() != QString::fromLatin1(a));
+                check(face + QStringLiteral(", dragged ") + QString::fromLatin1(a) + QStringLiteral(" to ") + m_controller->property("placement").toString());
+            }
+        }
+        m_view->setProperty("holdMs", 600);
+        place(QStringLiteral("bottom-center"));
+        QVERIFY2(bad.isEmpty(), qPrintable(report()));
+        QVERIFY(checked > 1000);
     }
 
     // Rule 4.3: every face draws and keeps the amber aim hand or pointer.

@@ -181,7 +181,7 @@ int orderDirection(Placement p)
     return endOf(p) > 0 ? -1 : 1;
 }
 
-Placement nearestPlacement(Point dropped, const Extent &e, double clockLength, const Rect &screen, double margin)
+Placement nearestPlacement(Point dropped, const Parts &parts, const Rect &screen, double margin)
 {
     // In a corner two placements share the clock's spot (bottom left and
     // left bottom): the edge nearest to where it was dropped decides.
@@ -189,7 +189,7 @@ Placement nearestPlacement(Point dropped, const Extent &e, double clockLength, c
     Placement best = allPlacements.front();
     double bestDistance = -1;
     for (Placement p : allPlacements) {
-        const Point c = clockCenter(p, e, clockLength, screen, margin);
+        const Point c = clockCenter(p, parts.at(p), parts.clockAt(p), screen, margin);
         const double d = std::hypot(c.x - dropped.x, c.y - dropped.y);
         const bool tie = bestDistance >= 0 && std::abs(d - bestDistance) < 0.5;
         if (bestDistance < 0 || (d < bestDistance && !tie) || (tie && edgeOf(p) == edge && edgeOf(best) != edge)) {
@@ -207,11 +207,13 @@ Edge nearestEdge(Point p, const Rect &s)
     return m == bottom ? Edge::Bottom : m == top ? Edge::Top : m == left ? Edge::Left : Edge::Right;
 }
 
-std::vector<Placement> searchOrder(Placement from, const Extent &e, const Rect &s, TieBreak tie, double margin, double clockLength)
+std::vector<Placement> searchOrder(Placement from, const Parts &parts, const Rect &s, TieBreak tie, double margin)
 {
-    const double clock = clockLength < 0 ? e.thickness : clockLength;
+    const auto clockOn = [&](Placement p) {
+        return perimeterAt(clockCenter(p, parts.at(p), parts.clockAt(p), s, margin), edgeOf(p), s);
+    };
     const double perimeter = 2 * (s.width + s.height);
-    const double origin = perimeterAt(clockCenter(from, e, clock, s, margin), edgeOf(from), s);
+    const double origin = clockOn(from);
     struct Candidate {
         Placement placement;
         double distance;
@@ -222,7 +224,7 @@ std::vector<Placement> searchOrder(Placement from, const Extent &e, const Rect &
         if (p == from) {
             continue;
         }
-        double d = perimeterAt(clockCenter(p, e, clock, s, margin), edgeOf(p), s) - origin;
+        double d = clockOn(p) - origin;
         d = std::fmod(d + perimeter, perimeter); // clockwise distance
         const bool clockwise = d <= perimeter - d;
         candidates.push_back({p, std::min(d, perimeter - d), clockwise});

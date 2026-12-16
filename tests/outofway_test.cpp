@@ -236,6 +236,45 @@ private Q_SLOTS:
         QCOMPARE(o.state().placement, Placement::BottomCenter);
     }
 
+    // Each placement's own length (2026-12-16): the wide clock is longer on
+    // the top and bottom edges, and centered the icons take two bands. Every
+    // answer uses the length of the placement it is about, not of the one it
+    // is at now.
+    void eachPlacementItsOwnLength()
+    {
+        OutOfWay o = make();
+        const Parts parts{44, 104, 44, 80, 60, 130};
+        o.setParts(parts);
+        QCOMPARE(o.state().footprint, (Rect{960 - 80 - 52, 1030, 244, 44}));
+        QCOMPARE(o.state().clock, (Point{960, 1052}));
+        o.setDefaultPlacement(Placement::BottomLeft);
+        QCOMPARE(o.state().footprint, (Rect{6, 1030, 234, 44}));
+        QCOMPARE(o.state().clock, (Point{58, 1052}));
+        o.setDefaultPlacement(Placement::RightTop);
+        QCOMPARE(o.state().footprint, (Rect{1870, 6, 44, 174}));
+        QCOMPARE(o.state().clock, (Point{1892, 28}));
+        // From the side edge, the bottom right is judged at its own 234: a
+        // window 200 from the right edge covers it, though not at 174 + 6.
+        o.setWindows({window("a", {1720, 900, 60, 180})});
+        QCOMPARE(o.state().placement, Placement::RightTop);
+        QVERIFY(!o.isFree(Placement::BottomRight));
+        // The parts change while a pie holds it: the same place, its new room.
+        o.setWindows({});
+        o.setDefaultPlacement(Placement::BottomRight);
+        o.setHeld(true);
+        o.setParts({44, 44, 44, 80, 60, 130});
+        QCOMPARE(o.state().placement, Placement::BottomRight);
+        QCOMPARE(o.state().footprint, (Rect{1914 - 174, 1030, 174, 44}));
+        o.setHeld(false);
+        // An opened bead is centered along its edge, a side edge too.
+        o.setParts(parts);
+        o.setWindows({maximized("editor")});
+        o.moveBead({1919, 500});
+        o.openBead(0);
+        QCOMPARE(o.state().footprint.height, 184.0);
+        QCOMPARE(o.state().clock, (Point{1892, 500}));
+    }
+
     // Rule 4.18: a click opens the default layout where the bead sits; left
     // alone with no placement free, it folds back after a short delay.
     void openedBeadFoldsBackWhenLeftAlone()

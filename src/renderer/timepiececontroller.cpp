@@ -44,7 +44,7 @@ void TimepieceController::rebuild()
 {
     m_core = std::make_unique<OutOfWay>(m_config);
     m_core->setScreen(fromQt(m_screen));
-    m_core->setExtent({m_length, m_thickness, m_clockOffset}, m_clockLength);
+    m_core->setParts(m_parts);
     m_core->setWindows(m_windows);
     m_core->changed = [this] {
         coreChanged();
@@ -62,11 +62,6 @@ void TimepieceController::coreChanged()
         Q_EMIT layoutChanged();
     }
     Q_EMIT changed();
-}
-
-void TimepieceController::pushExtent()
-{
-    m_core->setExtent({m_length, m_thickness, m_clockOffset}, m_clockLength); // notifies through coreChanged() if the state moved
 }
 
 void TimepieceController::scheduleRebead()
@@ -114,7 +109,7 @@ void TimepieceController::moveBead(qreal x, qreal y)
 
 QString TimepieceController::placementNear(qreal x, qreal y) const
 {
-    return q(nameOf(ticktock::timepiece::nearestPlacement({x, y}, {m_length, m_thickness, m_clockOffset}, m_clockLength, fromQt(m_screen), m_config.margin)));
+    return q(nameOf(ticktock::timepiece::nearestPlacement({x, y}, m_parts, fromQt(m_screen), m_config.margin)));
 }
 
 void TimepieceController::noteActivity()
@@ -149,7 +144,7 @@ QVariantMap TimepieceController::fanAt(qreal along, qreal radius, bool quarterHo
 QRectF TimepieceController::footprintAt(const QString &placement) const
 {
     const auto p = placementNamed(placement.toStdString());
-    return p ? toQt(ticktock::timepiece::footprint(*p, {m_length, m_thickness, m_clockOffset}, fromQt(m_screen), m_config.margin)) : QRectF();
+    return p ? toQt(ticktock::timepiece::footprint(*p, m_parts.at(*p), fromQt(m_screen), m_config.margin)) : QRectF();
 }
 
 QStringList TimepieceController::placements() const
@@ -274,49 +269,29 @@ void TimepieceController::setScreen(const QRectF &screen)
         Q_EMIT changed();
     }
 }
-qreal TimepieceController::extentLength() const
+QVariantMap TimepieceController::parts() const
 {
-    return m_length;
+    return {{QStringLiteral("thickness"), m_parts.thickness},
+            {QStringLiteral("clock"), m_parts.clock},
+            {QStringLiteral("sideClock"), m_parts.sideClock},
+            {QStringLiteral("before"), m_parts.before},
+            {QStringLiteral("after"), m_parts.after},
+            {QStringLiteral("aligned"), m_parts.aligned}};
 }
-void TimepieceController::setExtentLength(qreal v)
+void TimepieceController::setParts(const QVariantMap &parts)
 {
-    if (v != m_length) {
-        m_length = v;
-        pushExtent();
+    const Parts p{parts.value(QStringLiteral("thickness")).toDouble(),
+                  parts.value(QStringLiteral("clock")).toDouble(),
+                  parts.value(QStringLiteral("sideClock")).toDouble(),
+                  parts.value(QStringLiteral("before")).toDouble(),
+                  parts.value(QStringLiteral("after")).toDouble(),
+                  parts.value(QStringLiteral("aligned")).toDouble()};
+    if (p == m_parts) {
+        return;
     }
-}
-qreal TimepieceController::extentThickness() const
-{
-    return m_thickness;
-}
-void TimepieceController::setExtentThickness(qreal v)
-{
-    if (v != m_thickness) {
-        m_thickness = v;
-        pushExtent();
-    }
-}
-qreal TimepieceController::clockLength() const
-{
-    return m_clockLength;
-}
-void TimepieceController::setClockLength(qreal v)
-{
-    if (v != m_clockLength) {
-        m_clockLength = v;
-        pushExtent();
-    }
-}
-qreal TimepieceController::clockOffset() const
-{
-    return m_clockOffset;
-}
-void TimepieceController::setClockOffset(qreal v)
-{
-    if (v != m_clockOffset) {
-        m_clockOffset = v;
-        pushExtent();
-    }
+    m_parts = p;
+    m_core->setParts(p); // notifies through coreChanged() if the state moved
+    Q_EMIT partsChanged();
 }
 qreal TimepieceController::pillThickness() const
 {

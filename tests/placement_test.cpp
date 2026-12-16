@@ -14,6 +14,7 @@ namespace
 {
 const Rect screen{0, 0, 1920, 1080};
 const Extent extent{300, 44};
+const Parts parts = Parts::of(extent, 44);
 } // namespace
 
 class PlacementTest : public QObject
@@ -76,15 +77,15 @@ private Q_SLOTS:
             const Edge e = edgeOf(p);
             const Point in{c.x + (e == Edge::Left ? 20 : e == Edge::Right ? -20 : 0), c.y + (e == Edge::Top ? 20 : e == Edge::Bottom ? -20 : 0)};
             if (!isInCorner(p)) {
-                QCOMPARE(std::string(nameOf(nearestPlacement(in, extent, 44, screen, 6))), std::string(nameOf(p)));
+                QCOMPARE(std::string(nameOf(nearestPlacement(in, parts, screen, 6))), std::string(nameOf(p)));
             }
         }
-        QCOMPARE(nearestPlacement({700, 900}, extent, 44, screen, 6), Placement::BottomCenter);
-        QCOMPARE(nearestPlacement({300, 1050}, extent, 44, screen, 6), Placement::BottomLeft);
-        QCOMPARE(nearestPlacement({40, 980}, extent, 44, screen, 6), Placement::LeftBottom);
-        QCOMPARE(nearestPlacement({60, 1060}, extent, 44, screen, 6), Placement::BottomLeft);
-        QCOMPARE(nearestPlacement({1880, 60}, extent, 44, screen, 6), Placement::RightTop);
-        QCOMPARE(nearestPlacement({1700, 15}, extent, 44, screen, 6), Placement::TopRight);
+        QCOMPARE(nearestPlacement({700, 900}, parts, screen, 6), Placement::BottomCenter);
+        QCOMPARE(nearestPlacement({300, 1050}, parts, screen, 6), Placement::BottomLeft);
+        QCOMPARE(nearestPlacement({40, 980}, parts, screen, 6), Placement::LeftBottom);
+        QCOMPARE(nearestPlacement({60, 1060}, parts, screen, 6), Placement::BottomLeft);
+        QCOMPARE(nearestPlacement({1880, 60}, parts, screen, 6), Placement::RightTop);
+        QCOMPARE(nearestPlacement({1700, 15}, parts, screen, 6), Placement::TopRight);
         QCOMPARE(nearestEdge({5, 540}, screen), Edge::Left);
         QCOMPARE(nearestEdge({960, 1070}, screen), Edge::Bottom);
     }
@@ -93,7 +94,7 @@ private Q_SLOTS:
     // first, then the bottom left; the corner comes before the next edge.
     void searchIsNearestFirstAlongTheEdges()
     {
-        const auto order = searchOrder(Placement::BottomCenter, extent, screen);
+        const auto order = searchOrder(Placement::BottomCenter, parts, screen);
         QCOMPARE(order.size(), 9u);
         QCOMPARE(order[0], Placement::BottomRight);
         QCOMPARE(order[1], Placement::BottomLeft);
@@ -101,14 +102,14 @@ private Q_SLOTS:
         QCOMPARE(order[3], Placement::LeftBottom);
         QCOMPARE(order.back(), Placement::TopCenter);
         // The motion studies' guess, clockwise first on a tie.
-        const auto cw = searchOrder(Placement::BottomCenter, extent, screen, TieBreak::ClockwiseFirst);
+        const auto cw = searchOrder(Placement::BottomCenter, parts, screen, TieBreak::ClockwiseFirst);
         QCOMPARE(cw[0], Placement::BottomLeft);
         QCOMPARE(cw[1], Placement::BottomRight);
     }
 
     void searchFromACornerStaysNearby()
     {
-        const auto order = searchOrder(Placement::BottomRight, extent, screen);
+        const auto order = searchOrder(Placement::BottomRight, parts, screen);
         // The side placement in the same corner is nearest.
         QCOMPARE(order[0], Placement::RightBottom);
         QCOMPARE(order[1], Placement::BottomCenter);
