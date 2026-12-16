@@ -1830,8 +1830,17 @@ Item {
         const t = Date.now()
         trail = trail.filter(s => t - s.t <= 80).concat([{ t: t, x: p.x, y: p.y }])
     }
+    /// For tests (SetReleaseVelocity): the next release's velocity instead of
+    /// the measured one, which depends on how fast the machine handles the
+    /// moves; null: measured.
+    property var releaseVelocityOverride: null
     /// px/s over the last 80 ms; zero for a release that was still.
     function releaseVelocity(p) {
+        if (releaseVelocityOverride) {
+            const v = releaseVelocityOverride
+            releaseVelocityOverride = null
+            return v
+        }
         noteTrail(p)
         const a = trail[0], b = trail[trail.length - 1]
         const dt = (b.t - a.t) / 1000
