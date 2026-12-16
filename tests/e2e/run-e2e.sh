@@ -115,10 +115,8 @@ XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/
     --exit-with-session "$E2E/session.sh" >"$home/kwin.log" 2>&1
 
 echo "--- result ($CASE)"; cat "$home/result" 2>/dev/null
-# A binding loop leaves values that are no longer true (2026-12-16). Known and
-# not ours: tick-tock-themes' Repeater over the levels folding away; drop the
-# exception once it is fixed.
-loops=$(grep 'Binding loop detected' "$home/app.log" 2>/dev/null | grep -v '/ThemedLook\.qml:[0-9:]* QML Repeater: Binding loop detected for property "model"')
+# A binding loop leaves values that are no longer true (2026-12-16).
+loops=$(grep 'Binding loop detected' "$home/app.log" 2>/dev/null)
 if [ -n "$loops" ]; then
     echo "--- a binding loop in the app:"; echo "$loops" | sort | uniq -c | head
     exit 1
