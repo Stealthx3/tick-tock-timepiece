@@ -204,8 +204,18 @@ show)
     stop_app
     printf '[Timepiece]\nTimepieceSpeed=fast\n' >>"$XDG_CONFIG_HOME/ticktockrc"
     TT_MOTION_ARGS= start_app
-    checkmatch speed-of-its-own "* 0.75" "$(prop MotionScale)"
+    checkmatch speed-of-its-own "* 0.666*" "$(prop MotionScale)"
     checkmatch controls-keep-their-speed "* 2" "$(prop ControlsMotionScale)"
+    # Each step the settings page offers, changed while it runs, and an old
+    # stored slow (no longer offered: half speed).
+    for step in "off 0" "slower 2" "standard 1" "slow 2" "faster 0.5" "fast 0.666*"; do
+        setting Timepiece TimepieceSpeed "${step% *}"
+        for _ in $(seq 1 30); do
+            case "$(prop MotionScale)" in "double ${step#* }") break ;; esac
+            sleep 0.1
+        done
+        checkmatch "live-speed-${step% *}" "double ${step#* }" "$(prop MotionScale)"
+    done
     ;;
 statuspie)
     window Notifications --notifications 0 # Do not disturb's source (a stand-in)
