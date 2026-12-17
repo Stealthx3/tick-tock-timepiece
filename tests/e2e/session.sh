@@ -1002,6 +1002,12 @@ homemusic)
     QML_IMPORT_PATH="$TT_QMLPATH" QT_FORCE_STDERR_LOGGING=1 "$TT_HOMEAPP" >"$h/home.log" 2>&1 &
     homeis Music "app Tunewright"
     start_app
+    # Until The Timepiece has heard what home offers, the clock opens its own
+    # placeholder pie. A cold start (a fresh container, a slow runner) can take
+    # longer than start_app waits.
+    i=0
+    while [ "$i" -lt 100 ] && ! grep -q "tick-tock-home's Menu and Activate are available" "$h/app.log"; do sleep 0.1; i=$((i + 1)); done
+    step "The Timepiece knows what home offers"
     # Nothing here watches players before the home fan has opened.
     check no-source-yet 0 "$(grep -c 'has the music control' "$h/app.log")"
     clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
