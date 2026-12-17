@@ -551,8 +551,12 @@ private Q_SLOTS:
 
     void dodgesAWindowAndComesBack()
     {
+        const int sounds = m_view->property("moveSounds").toInt();
         QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{window(QStringLiteral("a"), {400, 500, 500, 300})}));
         QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("bottom-right"));
+        // Out of the way by itself: the aside sound (maintainer, 2026-12-17).
+        QCOMPARE(m_view->property("moveSounds").toInt(), sounds + 1);
+        QCOMPARE(m_view->property("lastMoveSound").toString(), QStringLiteral("timepieceDodge"));
         QVERIFY(m_controller->property("dodged").toBool());
         QVERIFY(!m_controller->property("footprint").toRectF().intersects(QRectF(400, 500, 500, 300)));
         // Aligned to the corner: the clock at the corner end.
@@ -560,6 +564,8 @@ private Q_SLOTS:
         QVERIFY(clock.right() >= m_controller->property("footprint").toRectF().right() - 1);
         QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
         QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("bottom-center"));
+        QCOMPARE(m_view->property("moveSounds").toInt(), sounds + 2); // and back
+        QCOMPARE(m_view->property("lastMoveSound").toString(), QStringLiteral("timepieceWake"));
     }
 
     void recallButtonCountAndClicks()
@@ -586,9 +592,13 @@ private Q_SLOTS:
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
+        const int sounds = m_view->property("moveSounds").toInt();
         QMetaObject::invokeMethod(m_controller, "setWindows",
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+        // Folding for a maximized window sounds too (maintainer, 2026-12-17).
+        QCOMPARE(m_view->property("moveSounds").toInt(), sounds + 1);
+        QCOMPARE(m_view->property("lastMoveSound").toString(), QStringLiteral("timepieceDodge"));
         const QRectF bead = m_view->property("inputRegion").toRectF();
         QCOMPARE(bead.width(), 36.0); // rule 4.22: 75 %
         // LW-45: a right-click on the bead opens the Timepiece pie, as on the clock.
@@ -601,9 +611,13 @@ private Q_SLOTS:
         m_controller->setProperty("rebeadDelay", 200);
         QMetaObject::invokeMethod(m_controller, "setWindows",
                                   Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
+        const int beforeOpening = m_view->property("moveSounds").toInt();
         QTest::mouseClick(w, Qt::LeftButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
         QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("open-bead"));
+        QCOMPARE(m_view->property("moveSounds").toInt(), beforeOpening); // the person opened it: no sound
         QTRY_COMPARE_WITH_TIMEOUT(m_controller->property("presence").toString(), QStringLiteral("bead"), 2000);
+        QCOMPARE(m_view->property("moveSounds").toInt(), beforeOpening + 1); // folding back by itself
+        QCOMPARE(m_view->property("lastMoveSound").toString(), QStringLiteral("timepieceDodge"));
     }
 
     // TP-19 (rule 4.19): the sliver marks a tray app asking for attention

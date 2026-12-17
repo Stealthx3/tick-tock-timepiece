@@ -1464,9 +1464,49 @@ Item {
     property real turnFrom: 0
     Connections {
         target: root.controller
-        function onChanged() { root.maybeTurn() }
+        function onChanged() { root.maybeTurn(); root.moveSound() }
     }
-    Component.onCompleted: { retarget(); Qt.callLater(noteSpot) }
+
+    // ---- Moving aside, and back (the maintainer, 2026-12-17) -------------
+    // The theme's timepieceDodge as The Timepiece goes out of the way by
+    // itself (a dodge to another placement, the fold into its bead or the
+    // sliver), timepieceWake as it comes back (home, or unfolding). Nothing
+    // when the person moves it (a drag, a flick, Move to), opens the bead,
+    // or a fullscreen app hides it (the shell is silent there).
+    FeedbackSounds {
+        id: moveFeedback
+        theme: ActiveTheme.theme
+        onPlayed: (event, url, volume, audible) => { root.lastMoveSound = event; ++root.moveSounds }
+    }
+    /// The last move sound and how many played (tests).
+    property string lastMoveSound: ""
+    property int moveSounds: 0
+    property string soundPresence: ""
+    property string soundPlacement: ""
+    property string soundDefault: ""
+    property string soundScreen: ""
+    function moveSound() {
+        const presence = controller.presence, placement = controller.placement
+        const from = soundPresence, wasAt = soundPlacement
+        const byHand = dragging !== "" || gliding || flickMs > 0 || controller.defaultPlacement !== soundDefault
+        const newScreen = width + "x" + height !== soundScreen
+        soundPresence = presence
+        soundPlacement = placement
+        soundDefault = controller.defaultPlacement
+        soundScreen = width + "x" + height
+        if (from === "" || (presence === from && placement === wasAt) || byHand || newScreen) return
+        if (from === "behind" || presence === "behind" || presence === "open-bead") return
+        const back = presence === "placed" && (controller.reason === "default free" || from !== "placed")
+        moveFeedback.play(back ? "timepieceWake" : "timepieceDodge")
+    }
+    Component.onCompleted: {
+        retarget()
+        Qt.callLater(noteSpot)
+        soundPresence = controller.presence
+        soundPlacement = controller.placement
+        soundDefault = controller.defaultPlacement
+        soundScreen = width + "x" + height
+    }
     SequentialAnimation {
         id: turn
         ParallelAnimation {
