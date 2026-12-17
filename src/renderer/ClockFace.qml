@@ -71,6 +71,9 @@ Item {
     // The hand's amber: the theme's accentFill (tick-tock-themes#102; TP-24).
     property color amber: themePalette.accentFill
     property int handMs: 400
+    /// The hover ring's fade, in and out (motion studies of 2026-12-16: as
+    /// the rings of the icons beside it).
+    property int ringMs: 240
 
     readonly property real size: Math.min(width, height)
     /// Line widths follow the face's size (44 px at zoom 1), so a zoomed
@@ -158,11 +161,27 @@ Item {
         // The plates draw the face in the surface's colour (#0e1118), not the
         // hub's (base, #151a23 in Ember).
         color: faceRoot.pressed ? themePalette.button : themePalette.window
+        border.color: Qt.alpha(themePalette.mid, themePalette.mid.a * (1 - ring.opacity))
+        border.width: 1
         // Hovered it lights amber; the digital bead's minutes arc lies where
         // that ring would be, so there the rim lights in the text's colour.
-        readonly property bool arcAtRim: faceRoot.compact && faceRoot.digitalShown >= 0.5
-        border.color: !faceRoot.hovered ? themePalette.mid : arcAtRim ? themePalette.placeholderText : themePalette.highlight
-        border.width: faceRoot.hovered && !arcAtRim ? 2 : 1
+        Rectangle {
+            id: ring
+            objectName: "hoverRing"
+            readonly property bool arcAtRim: faceRoot.compact && faceRoot.digitalShown >= 0.5
+            antialiasing: true
+            anchors.fill: parent
+            radius: parent.radius
+            color: "transparent"
+            border.color: arcAtRim ? themePalette.placeholderText : themePalette.highlight
+            border.width: arcAtRim ? 1 : 2
+            opacity: faceRoot.hovered ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity {
+                enabled: faceRoot.ringMs > 0
+                NumberAnimation { duration: faceRoot.ringMs }
+            }
+        }
     }
 
     // Classic: hour ticks.
