@@ -23,16 +23,25 @@ ask() { # method [args...]: its string reply
 }
 px() { echo "$1" | cut -d, -f1; }
 py() { echo "$1" | cut -d, -f2; }
+# Every line of the result ends in the time since the session started, so a run
+# that stops shows where the time went (homemusic, 2026-12-16: see run-e2e.sh).
+now_cs() { read -r _up _ </proc/uptime; echo "${_up%.*}${_up#*.}"; } # hundredths of a second
+started=$(now_cs)
+say() {
+    _cs=$(($(now_cs) - started))
+    printf '%s [%d.%02d s]\n' "$*" $((_cs / 100)) $((_cs % 100)) >>"$r"
+}
 check() { # name expected actual
-    if [ "$3" = "$2" ]; then echo "check $1 ok $3" >>"$r"; else echo "check $1 FAIL want '$2' got '$3'" >>"$r"; fi
+    if [ "$3" = "$2" ]; then say "check $1 ok $3"; else say "check $1 FAIL want '$2' got '$3'"; fi
 }
 checkmatch() { # name pattern actual
     case "$3" in
-        $2) echo "check $1 ok $3" >>"$r" ;;
-        *) echo "check $1 FAIL want '$2' got '$3'" >>"$r" ;;
+        $2) say "check $1 ok $3" ;;
+        *) say "check $1 FAIL want '$2' got '$3'" ;;
     esac
 }
-info() { echo "info $*" >>"$r"; }
+info() { say "info $*"; }
+step() { say "step $*"; } # what the case does next, where that can take long
 waitprop() { # name value [tenths of a second]
     i=0
     while [ "$i" -lt "${3:-40}" ]; do
@@ -969,16 +978,25 @@ homemusic)
         dbus-send --session --print-reply=literal --dest=org.ticktock.Home /Home org.freedesktop.DBus.Properties.Get \
             string:org.ticktock.Home "string:$1" 2>/dev/null | sed 's/^ *variant *//; s/^ *//; s/ *$//'
     }
-    homeis() { i=0; while [ "$i" -lt 60 ] && [ "$(homeprop "$1")" != "$2" ]; do sleep 0.2; i=$((i + 1)); done; }
+    homeis() { # property value
+        i=0
+        while [ "$i" -lt 60 ] && [ "$(homeprop "$1")" != "$2" ]; do sleep 0.2; i=$((i + 1)); done
+        step "waited for home's $1 to be '$2': it is '$(homeprop "$1")'"
+    }
     music_app() { # Exec
         mkdir -p "$XDG_DATA_HOME/applications"
         printf '[Desktop Entry]\nType=Application\nName=Tunewright\nExec=%s\nCategories=AudioVideo;\nMimeType=audio/mpeg;\nStartupNotify=false\n' "$1" \
             >"$XDG_DATA_HOME/applications/org.ticktock.Tunewright.desktop"
-        kbuildsycoca6 >/dev/null 2>&1
+        step "kbuildsycoca6, for an app that runs $1"
+        kbuildsycoca6 >>"$h/sycoca.log" 2>&1
+        step "kbuildsycoca6 returned $?"
     }
-    choose() { p=$(ask SlicePoint "string:$1"); "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 700; }
+    choose() {
+        p=$(ask SlicePoint "string:$1")
+        step "click on $1 at '$p'"
+        "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 700
+    }
     player() { "$TT_TESTWIN" "$1" --player-only "$2" "" >"$h/player-$2.log" 2>&1 & eval "player_$2=$!"; }
-    export XDG_MENU_PREFIX=plasma- XDG_CURRENT_DESKTOP=KDE
     music_app /nowhere/tunewright
     printf '[Default Applications]\naudio/mpeg=org.ticktock.Tunewright.desktop\n' >"$XDG_CONFIG_HOME/mimeapps.list"
     QML_IMPORT_PATH="$TT_QMLPATH" QT_FORCE_STDERR_LOGGING=1 "$TT_HOMEAPP" >"$h/home.log" 2>&1 &
@@ -1530,8 +1548,8 @@ announce)
             if [ -n "$without" ]; then left=$(printf '%s\n' "$left" | grep -vF -- "$want")
             else left=$(printf '%s\n' "$left" | grep -F -- "$want"); fi
         done
-        if [ -n "$left" ]; then echo "check $name ok $(printf '%s\n' "$left" | head -n 1)" >>"$r"
-        else echo "check $name FAIL no one signal with: $* in: $(since | tr '\n' ' ')" >>"$r"; fi
+        if [ -n "$left" ]; then say "check $name ok $(printf '%s\n' "$left" | head -n 1)"
+        else say "check $name FAIL no one signal with: $* in: $(since | tr '\n' ' ')"; fi
     }
     # An icon comes, then goes: the band's length, at once, nothing else moved.
     mark; before=$(prop Footprint)
