@@ -1234,6 +1234,304 @@ private Q_SLOTS:
         m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume")});
     }
 
+    // Motion study 5 of 2026-12-16: an icon that leaves fades out where it
+    // was (240 ms), and from 120 ms on the others close the gap and the band
+    // gets shorter (240 ms, in-out). What the layout says changes at once.
+    // Centered at the bottom, in a corner where the band lies the other way,
+    // and on a side edge.
+    void iconLeaves_data()
+    {
+        QTest::addColumn<QString>("placement");
+        QTest::addColumn<QStringList>("ids"); // in their order
+        QTest::addColumn<QString>("leaves");
+        QTest::addColumn<QString>("crosses"); // to the other band
+        const QStringList four{QStringLiteral("volume"), QStringLiteral("network"), QStringLiteral("bluetooth"), QStringLiteral("battery")};
+        const QStringList five = four + QStringList{QStringLiteral("microphone")};
+        QTest::newRow("outer-end") << QStringLiteral("bottom-center") << four << QStringLiteral("battery") << QString();
+        QTest::newRow("beside-the-clock") << QStringLiteral("bottom-center") << four << QStringLiteral("bluetooth") << QString();
+        QTest::newRow("one-crosses") << QStringLiteral("bottom-center") << five << QStringLiteral("battery") << QStringLiteral("?");
+        QTest::newRow("left-corner") << QStringLiteral("bottom-left") << four << QStringLiteral("network") << QString();
+        QTest::newRow("right-corner") << QStringLiteral("bottom-right") << four << QStringLiteral("network") << QString();
+        QTest::newRow("side-edge") << QStringLiteral("right-bottom") << four << QStringLiteral("network") << QString();
+    }
+    void iconLeaves()
+    {
+        QFETCH(QString, placement);
+        QFETCH(QStringList, ids);
+        QFETCH(QString, leaves);
+        QFETCH(QString, crosses);
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        m_root->property("tray").value<QObject *>()->setProperty("items", QVariantList{});
+        m_controller->setProperty("defaultPlacement", placement);
+        m_view->setProperty("alwaysShown", ids);
+        QTRY_COMPARE(m_controller->property("placement").toString(), placement);
+        QTRY_COMPARE(m_view->property("icons").toList().size(), ids.size());
+        QTRY_VERIFY(!m_view->property("iconsSettling").toBool());
+        QTest::qWait(50);
+        const bool vertical = m_view->property("vertical").toBool();
+        const auto item = [&](const QString &id) { return findItem(w->contentItem(), QStringLiteral("icon-") + id); };
+        // Along the edge, from the clock's middle.
+        const auto along = [&](const QPointF &p) {
+            const QPointF c = m_view->property("drawnClockRect").toRectF().center();
+            return vertical ? p.y() - c.y() : p.x() - c.x();
+        };
+        const auto drawnAt = [&](const QString &id) {
+            QQuickItem *icon = item(id);
+            return icon ? along(icon->mapToItem(m_view, QPointF(icon->width() / 2, icon->height() / 2))) : 1e6;
+        };
+        const auto reach = [&](const char *name) { // the band as drawn, from the clock
+            QQuickItem *pill = findItem(w->contentItem(), QStringLiteral("bandPill-") + QLatin1String(name));
+            return pill && pill->isVisible() ? pill->width() : 0.0;
+        };
+        QHash<QString, double> before;
+        for (const QString &id : ids) {
+            QTRY_COMPARE(item(id)->opacity(), 1.0);
+            before.insert(id, drawnAt(id));
+        }
+        const double reaches[] = {reach("before"), reach("after")};
+        const QPointer<QQuickItem> gone = item(leaves);
+        // Is it in what a screen reader is given of the window?
+        const auto readable = [&](const QString &id) {
+            std::function<bool(QAccessibleInterface *)> holds = [&](QAccessibleInterface *in) {
+                for (int i = 0; in && i < in->childCount(); ++i) {
+                    QAccessibleInterface *child = in->child(i);
+                    if (child && (child->object() == item(id) || holds(child))) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            return holds(QAccessible::queryAccessibleInterface(w));
+        };
+        QVERIFY(readable(leaves));
+
+        const double scale = 2; // so that a slow machine still draws enough frames
+        m_view->setProperty("motionScale", scale);
+        QStringList rest = ids;
+        rest.removeAll(leaves);
+        m_view->setProperty("alwaysShown", rest);
+        QCOMPARE(m_view->property("icons").toList().size(), rest.size()); // the layout: at once
+        QVariant rect;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, rect), Q_ARG(QVariant, leaves));
+        QCOMPARE(rect.toRectF().width(), 0.0);
+        QVERIFY2(gone, "gone in one step");
+        QCoreApplication::processEvents(); // the bands' new rectangles (retarget)
+        // Nothing has moved yet.
+        QCOMPARE(m_view->property("closeT").toDouble(), 0.0);
+        for (const QString &id : ids) {
+            QVERIFY2(qAbs(drawnAt(id) - before.value(id)) < 0.01, qPrintable(QStringLiteral("%1 jumped from %2 to %3").arg(id).arg(before.value(id)).arg(drawnAt(id))));
+        }
+        QVERIFY(qAbs(reach("before") - reaches[0]) < 1.01 && qAbs(reach("after") - reaches[1]) < 1.01);
+        QVERIFY2(!readable(leaves), "a screen reader still finds it");
+        QVERIFY(readable(rest.first()));
+
+        QHash<QString, double> last = before;
+        int between = 0, faded = 0;
+        double lastT = 0, lastOpacity = 1;
+        while (m_view->property("closing").toBool()) {
+            const double t = m_view->property("closeT").toDouble();
+            if (t == 0 && gone) {
+                // The first 120 ms: it fades, and the others wait.
+                faded += gone->opacity() < 1;
+            }
+            between += t > 0 && t < 1;
+            QVERIFY(t >= lastT);
+            if (gone) {
+                QVERIFY2(gone->opacity() <= lastOpacity, "it lights up again");
+                lastOpacity = gone->opacity();
+                QVERIFY2(qAbs(drawnAt(leaves) - before.value(leaves)) < 0.01, "it moves while it fades");
+            }
+            for (const QString &id : rest) {
+                QCOMPARE(item(id)->opacity(), 1.0);
+                const double at = drawnAt(id);
+                if (at * before.value(id) < 0) {
+                    QVERIFY2(!crosses.isEmpty() && t >= 0.5, qPrintable(id + QStringLiteral(" crosses the clock")));
+                } else if (t == 0) {
+                    QVERIFY2(qAbs(at - before.value(id)) < 0.01, qPrintable(id + QStringLiteral(" moves too early")));
+                }
+                last.insert(id, at);
+            }
+            lastT = t;
+            QTest::qWait(4);
+        }
+        QVERIFY2(faded > 2 && between > 4, qPrintable(QStringLiteral("%1 frames of the fade, %2 of the slide").arg(faded).arg(between)));
+        QTRY_VERIFY(!gone); // its item goes with the fade
+        QCOMPARE(m_view->property("leavingAt").toMap().size(), 0);
+        // Where the layout has them, as with no motion.
+        QHash<QString, double> end;
+        for (const QString &id : rest) {
+            end.insert(id, drawnAt(id));
+        }
+        const double ends[] = {reach("before"), reach("after")};
+        QVERIFY(ends[0] + ends[1] < reaches[0] + reaches[1]);
+        m_view->setProperty("motionScale", 0.0);
+        m_view->setProperty("alwaysShown", ids);
+        QTRY_COMPARE(item(leaves) ? item(leaves)->opacity() : 0.0, 1.0);
+        m_view->setProperty("alwaysShown", rest);
+        QVERIFY(!m_view->property("closing").toBool());
+        QTRY_VERIFY(!item(leaves));
+        for (const QString &id : rest) {
+            QCOMPARE(drawnAt(id), end.value(id));
+        }
+        QCOMPARE(reach("before"), ends[0]);
+        QCOMPARE(reach("after"), ends[1]);
+        m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume")});
+    }
+
+    // Two leave at once, and another while the band closes: each fades, the
+    // rest go on from where they are, and nothing is left behind.
+    void iconsLeaveTogether()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        m_root->property("tray").value<QObject *>()->setProperty("items", QVariantList{});
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-left"));
+        const QStringList ids{QStringLiteral("volume"), QStringLiteral("network"), QStringLiteral("bluetooth"), QStringLiteral("battery"), QStringLiteral("microphone")};
+        m_view->setProperty("alwaysShown", ids);
+        const auto item = [&](const QString &id) { return findItem(w->contentItem(), QStringLiteral("icon-") + id); };
+        QTRY_VERIFY(item(QStringLiteral("battery")) && !m_view->property("iconsSettling").toBool());
+        QTest::qWait(50);
+        const auto batteryAt = [&] { return item(QStringLiteral("battery"))->mapToItem(m_view, QPointF()).x(); };
+        m_view->setProperty("motionScale", 3.0);
+        const double start = batteryAt();
+        m_view->setProperty("alwaysShown", QStringList{ids.at(2), ids.at(3), ids.at(4)});
+        QVERIFY(item(ids.at(0)) && item(ids.at(1)));
+        QTRY_VERIFY(m_view->property("closeT").toDouble() > 0.3);
+        const double before = batteryAt();
+        QVERIFY(before < start);
+        m_view->setProperty("alwaysShown", QStringList{ids.at(3), ids.at(4)});
+        QCoreApplication::processEvents();
+        QVERIFY2(batteryAt() <= before && batteryAt() > before - 3, qPrintable(QStringLiteral("%1 then %2").arg(before).arg(batteryAt())));
+        double last = batteryAt();
+        while (m_view->property("closing").toBool()) {
+            QVERIFY(batteryAt() <= last);
+            last = batteryAt();
+            QTest::qWait(8);
+        }
+        QTRY_VERIFY(!item(ids.at(0)) && !item(ids.at(1)) && !item(ids.at(2)));
+        QCOMPARE(m_view->property("leavingAt").toMap().size(), 0);
+        QVariant rect;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, rect), Q_ARG(QVariant, ids.at(3)));
+        QVERIFY(qAbs(batteryAt() - rect.toRectF().x()) < 1.5);
+        m_view->setProperty("motionScale", 0.0);
+        m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume")});
+    }
+
+    // While a tray icon fades it takes no clicks; they go to the band.
+    void leavingIconTakesNoClicks()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        const QString app = QStringLiteral("app/StatusNotifierItem");
+        // Volume before the clock, the app after it: the band itself goes.
+        QPointer<QQuickItem> icon = findItem(w->contentItem(), QStringLiteral("icon-") + app);
+        QVERIFY(icon);
+        const QPoint at = icon->mapToItem(m_view, QPointF(icon->width() / 2, icon->height() / 2)).toPoint();
+        const QVariant apps = tray->property("items");
+        QTest::mouseClick(w, Qt::LeftButton, {}, at);
+        QCOMPARE(tray->property("lastActivated").toString(), app);
+        tray->setProperty("lastActivated", QString());
+        m_view->setProperty("motionScale", 10.0);
+        tray->setProperty("items", QVariantList{});
+        QTest::qWait(50);
+        QVERIFY(icon && icon->isVisible() && icon->opacity() > 0.5);
+        QCOMPARE(icon->mapToItem(m_view, QPointF(icon->width() / 2, icon->height() / 2)).toPoint(), at);
+        QTest::mouseClick(w, Qt::LeftButton, {}, at);
+        QTest::mouseClick(w, Qt::RightButton, {}, at);
+        QCOMPARE(tray->property("lastActivated").toString(), QString());
+        QVERIFY(m_view->property("openPie").toString() != QStringLiteral("app:") + app);
+        // No motion any more: gone at once.
+        m_view->setProperty("motionScale", 0.0);
+        QVERIFY(!icon || !icon->isVisible());
+        tray->setProperty("items", apps);
+    }
+
+    // The same icon again before it has faded: the same item, which lights up
+    // from where it is, while the others go back.
+    void iconComesBackWhileItLeaves()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        m_root->property("tray").value<QObject *>()->setProperty("items", QVariantList{});
+        const QStringList ids{QStringLiteral("volume"), QStringLiteral("network"), QStringLiteral("bluetooth"), QStringLiteral("battery")};
+        const QStringList rest{ids.at(0), ids.at(1), ids.at(3)};
+        m_view->setProperty("alwaysShown", ids);
+        QTRY_VERIFY(findItem(w->contentItem(), QStringLiteral("icon-bluetooth")));
+        QTest::qWait(100);
+        const QPointer<QQuickItem> icon = findItem(w->contentItem(), QStringLiteral("icon-bluetooth"));
+        QQuickItem *battery = findItem(w->contentItem(), QStringLiteral("icon-battery"));
+        const auto at = [&](QQuickItem *i) { return i->mapToItem(m_view, QPointF()).x(); };
+        const double home = at(icon), batteryHome = at(battery);
+        const double scale = 4;
+        m_view->setProperty("motionScale", scale);
+        for (const double until : {0.0, 0.3}) { // in the wait, and in the slide
+            m_view->setProperty("alwaysShown", rest);
+            QTRY_VERIFY(icon && icon->opacity() < 0.8 && m_view->property("closeT").toDouble() >= until);
+            const double opacity = icon->opacity(), from = at(battery);
+            QVERIFY(opacity > 0);
+            m_view->setProperty("alwaysShown", ids);
+            QCoreApplication::processEvents();
+            QVERIFY2(icon->opacity() <= opacity + 0.1 && icon->opacity() > 0, "it starts over");
+            QVERIFY2(qAbs(at(battery) - from) < 2, "the others jump back");
+            QTRY_COMPARE(icon ? icon->opacity() : 0.0, 1.0);
+            QTRY_VERIFY(!m_view->property("closing").toBool());
+            QTest::qWait(20);
+            QVERIFY2(icon, "it was made anew");
+            QCOMPARE(at(icon), home);
+            QCOMPARE(at(battery), batteryHome);
+        }
+        m_view->setProperty("motionScale", 0.0);
+        m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume")});
+    }
+
+    // The clock's ring and its hint fade in and out in 240 ms, as the rings
+    // of the icons beside it (the motion studies of 2026-12-16); with no
+    // motion they are there and gone at once.
+    void clockRingAndHintFade()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQuickItem *ring = findItem(w->contentItem(), QStringLiteral("hoverRing"));
+        QQuickItem *tip = findItem(w->contentItem(), QStringLiteral("clockTip"));
+        QVERIFY(ring && tip);
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mouseMove(w, QPoint(10, 10));
+        QTRY_VERIFY(!ring->isVisible() && !tip->isVisible());
+        QTest::mouseMove(w, clock);
+        QCOMPARE(ring->opacity(), 1.0); // no motion: at once
+        QVERIFY(!tip->isVisible());     // after its wait
+        QTRY_VERIFY(tip->isVisible());
+        QCOMPARE(tip->opacity(), 1.0);
+        QTest::mouseMove(w, QPoint(11, 10));
+        QVERIFY(!ring->isVisible() && !tip->isVisible());
+
+        m_view->setProperty("motionScale", 2.0);
+        // Every value between 0 and 1 counts as a frame of the fade.
+        const auto fades = [](QQuickItem *item, double to) {
+            int between = 0;
+            QElapsedTimer clock;
+            clock.start();
+            while (item->opacity() != to && clock.elapsed() < 5000) {
+                between += item->opacity() > 0 && item->opacity() < 1;
+                QTest::qWait(8);
+            }
+            return item->opacity() == to ? between : -1;
+        };
+        QTest::mouseMove(w, clock + QPoint(1, 0));
+        QVERIFY(ring->opacity() < 0.5);
+        QVERIFY(fades(ring, 1) > 4);
+        QCOMPARE(tip->opacity(), 0.0);
+        QVERIFY(fades(tip, 1) > 4);
+        QTest::mouseMove(w, QPoint(12, 10));
+        QVERIFY(ring->opacity() > 0.5 && tip->opacity() > 0.5);
+        QVERIFY(fades(ring, 0) > 4);
+        QVERIFY(fades(tip, 0) >= 0);
+        QVERIFY(!ring->isVisible() && !tip->isVisible());
+        m_view->setProperty("motionScale", 0.0);
+    }
+
     // Going behind a fullscreen app fades; gone (the host unmaps) only then.
     void fadesBehind()
     {

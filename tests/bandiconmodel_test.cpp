@@ -98,6 +98,71 @@ private Q_SLOTS:
         QCOMPARE(model.count(), 0);
         QCOMPARE(inserted.size() + reset.size(), 0);
     }
+
+    // An icon that goes keeps its row, leaving, until drop(); given again
+    // before that it is the same row. The others are found round it.
+    void keepsWhatLeaves()
+    {
+        BandIconModel model;
+        QAbstractItemModelTester tester(&model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        model.setProperty("keepsLeaving", true);
+        const QString a = QStringLiteral("a"), b = QStringLiteral("b"), c = QStringLiteral("c"), d = QStringLiteral("d");
+        const auto leaving = [&] {
+            QStringList list;
+            for (int i = 0; i < model.rowCount(); ++i) {
+                if (model.data(model.index(i), BandIconModel::LeavingRole).toBool()) {
+                    list << keys(model).at(i);
+                }
+            }
+            return list;
+        };
+        model.setItems(icons({a, b, c}));
+        QSignalSpy inserted(&model, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(&model, &QAbstractItemModel::rowsRemoved);
+        QSignalSpy moved(&model, &QAbstractItemModel::rowsMoved);
+        QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+
+        model.setItems(icons({a, c}));
+        QCOMPARE(keys(model), (QStringList{a, b, c}));
+        QCOMPARE(leaving(), QStringList{b});
+        QCOMPARE(model.items(), icons({a, c}));
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(changed.first().at(0).toModelIndex().row(), 1);
+        QCOMPARE(inserted.size() + removed.size() + moved.size(), 0);
+
+        // The same list again: nothing.
+        model.setItems(icons({a, c}));
+        QCOMPARE(changed.size(), 1);
+
+        // One comes while it leaves.
+        model.setItems(icons({a, d, c}));
+        QCOMPARE(inserted.size(), 1);
+        QCOMPARE(removed.size() + moved.size(), 0);
+        QCOMPARE(leaving(), QStringList{b});
+        QCOMPARE(model.items(), icons({a, d, c}));
+
+        // It comes back, elsewhere: the same row, no longer leaving.
+        model.setItems(icons({a, d, c, b}));
+        QCOMPARE(keys(model), (QStringList{a, d, c, b}));
+        QCOMPARE(leaving(), QStringList{});
+        QCOMPARE(inserted.size(), 1);
+        QCOMPARE(removed.size(), 0);
+        model.drop(b); // its fade ended just then
+        QCOMPARE(keys(model), (QStringList{a, d, c, b}));
+
+        // Gone for good.
+        model.setItems(icons({a, d, c}));
+        model.drop(b);
+        QCOMPARE(keys(model), (QStringList{a, d, c}));
+        QCOMPARE(removed.size(), 1);
+
+        // All leaving at once, and one back.
+        model.setItems({});
+        QCOMPARE(leaving(), (QStringList{a, d, c}));
+        model.setItems(icons({d}));
+        QCOMPARE(leaving(), (QStringList{a, c}));
+        QCOMPARE(model.items(), icons({d}));
+    }
 };
 
 QTEST_GUILESS_MAIN(BandIconModelTest)

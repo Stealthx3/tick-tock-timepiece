@@ -1209,6 +1209,8 @@ Item {
     readonly property int beadOpenMs: 600 * motionScale
     readonly property int sliverMs: 400 * motionScale
     readonly property int handMs: 400 * motionScale
+    /// The hover rings, the clock's and the tray icons', and the clock's hint.
+    readonly property int hoverMs: 240 * motionScale
 
     // The active theme's colours (tick-tock-themes' ThemePalette, Ember
     // until the shell's Theme setting exists). Not `id: palette`: every Item
@@ -1614,6 +1616,118 @@ Item {
     property bool zoomSettling: false
     onZoomScaleChanged: { zoomSettling = true; zoomSettle.restart() }
     Timer { id: zoomSettle; interval: 50; onTriggered: root.zoomSettling = false }
+
+    // ---- An icon leaves (motion study 5 of 2026-12-16) -------------------
+    // Where the icons belong and how long the bands are changes at once
+    // (LW-35, above), and with it what takes input and what the host
+    // publishes. Only the drawing catches up: the icon that left fades where
+    // it was, and from closeDelayMs on the others close the gap and the bands
+    // get shorter. Nothing slides when an icon comes: the studies leave that
+    // open.
+    readonly property int iconFadeMs: 240 * motionScale
+    readonly property int closeDelayMs: 120 * motionScale
+    readonly property int closeMs: 240 * motionScale
+    /// 0: drawn where they were; 1: where they belong.
+    property real closeT: 1
+    /// The bands are getting shorter (for tests).
+    readonly property bool closing: closeAnimation.running
+    /// Along the edge, from the clock's middle: where each leaving icon
+    /// stays, by key.
+    property var leavingAt: ({})
+    /// How far each icon's old place is from where it belongs, by key.
+    property var closeFrom: ({})
+    /// How much further out the bands reached.
+    property var reachFrom: ({ before: 0, after: 0 })
+    /// bandLayout() of the icons as they are now.
+    property var bandsNow: null
+    /// Where the core pill ends, and the bands begin.
+    readonly property real coreReach: clockLength / 2 + (centered ? 1 : 2) * buttonSize
+    /// The side of the clock a band is on along the edge: -1 or 1.
+    function bandSide(name) { return (name === "before") === (controller.orderDirection < 0) ? 1 : -1 }
+    function half(v) { const w = Math.floor(v); return w % 2 ? (w + 1) / 2 : w / 2 }
+    /// The middle of the icon at `place` of `places`, in a band `len` long:
+    /// the row is centred there on whole pixels (as anchors.centerIn does),
+    /// and gathered to its middle.
+    function iconAlong(len, places, place, gathered) {
+        const row = places * iconSize
+        return half(len) - half(row) + row / 2 + (place + 0.5 - places / 2) * iconSize * gathered
+    }
+    /// Where the layout has each icon, by key, and how far the bands reach,
+    /// along the edge from the clock's middle. Worked out from `list` alone:
+    /// what else follows from it may not have been told yet.
+    function bandLayout(list) {
+        const split = centered ? Math.ceil(list.length / 2) : 0
+        const layout = { at: {}, before: 0, after: 0 }
+        for (const [name, part] of [["before", list.slice(0, split)], ["after", list.slice(split)]]) {
+            const side = bandSide(name), len = bandLength(part.length)
+            const start = side < 0 ? -coreReach - len : coreReach
+            part.forEach((icon, i) => layout.at[icon.key] = start + iconAlong(len, part.length, i, 1))
+            layout[name] = coreReach + len
+        }
+        return layout
+    }
+    /// How far an icon is still drawn from where it belongs. One that goes to
+    /// the other band takes its new place at once, as ever, when the others
+    /// are half-way: the study shows no icon crossing the clock.
+    function closeShift(key) {
+        const from = closeFrom[key]
+        return !from ? 0 : !from.crosses ? from.by * (1 - closeT) : closeT < 0.5 ? from.by : 0
+    }
+    function closeReach(name) { return reachFrom[name] * (1 - closeT) }
+    function closeBands() {
+        const was = bandsNow, now = bandLayout(icons)
+        bandsNow = now
+        if (!was || JSON.stringify(was) === JSON.stringify(now)) return
+        const gone = Object.keys(was.at).filter(key => !(key in now.at))
+        const back = Object.keys(leavingAt).filter(key => key in now.at)
+        if (motionScale <= 0 || !shown) { settleBands(); return }
+        if (gone.length === 0 && back.length === 0 && closeT >= 1) return
+        // From where each is drawn now, which may be half-way already.
+        const leaving = {}, from = {}
+        for (const key in leavingAt) if (!(key in now.at)) leaving[key] = leavingAt[key]
+        for (const key of gone) leaving[key] = was.at[key] + closeShift(key)
+        for (const key in now.at) {
+            const drawn = key in leavingAt ? leavingAt[key] : key in was.at ? was.at[key] + closeShift(key) : now.at[key]
+            if (drawn !== now.at[key]) from[key] = { by: drawn - now.at[key], crosses: drawn < 0 !== now.at[key] < 0 }
+        }
+        const reach = name => Math.max(0, was[name] + closeReach(name) - now[name])
+        const reaches = { before: reach("before"), after: reach("after") }
+        const waits = closing && closeT === 0 // it goes on from there, with one more
+        const moves = closing && closeT > 0
+        leavingAt = leaving
+        closeFrom = from
+        reachFrom = reaches
+        if (waits) return
+        closeAnimation.stop()
+        closeT = 0
+        closeDelay.duration = moves ? 0 : closeDelayMs
+        closeAnimation.start()
+    }
+    /// The others are where they belong; an icon that leaves goes on fading.
+    function finishClosing() {
+        if (!closing) return
+        closeAnimation.stop()
+        closeT = 1
+    }
+    /// Everything at once, the leaving icons too.
+    function settleBands() {
+        closeAnimation.stop()
+        closeT = 1
+        leavingAt = {}
+        closeFrom = {}
+        reachFrom = { before: 0, after: 0 }
+        bandsNow = bandLayout(icons)
+    }
+    onIconsChanged: closeBands()
+    /// Another edge, size or face, or no motion: what was measured is void.
+    readonly property string bandMetrics: [vertical, centered, controller.orderDirection, clockLength, buttonSize, iconSize, bandPadding, motionScale > 0].join()
+    onBandMetricsChanged: settleBands()
+    SequentialAnimation {
+        id: closeAnimation
+        PauseAnimation { id: closeDelay }
+        NumberAnimation { target: root; property: "closeT"; from: 0; to: 1; duration: root.closeMs; easing.type: Easing.InOutCubic }
+    }
+
     /// Rule 4.15 (artbook 5.13, plate p. 92): let go, it glides into the lit
     /// placement in 280 ms.
     readonly property int glideMs: 280 * motionScale
@@ -1632,6 +1746,7 @@ Item {
         // destination while the clock is drawn elsewhere (the audit of
         // 2026-12-13).
         if (poseAnimation.running) poseAnimation.complete()
+        finishClosing()
         fanOpening(kind)
         // The home pie and the Timepiece pie ("tray") radiate from the clock,
         // whatever asked for them (rule 4.15).
@@ -2165,13 +2280,25 @@ Item {
                 id: bandPill
                 required property var modelData
                 readonly property rect band: modelData.key === "before" ? root.drawnBefore : root.drawnAfter
-                readonly property bool has: band.width > 0 && band.height > 0
-                readonly property real s: body.axisStart(band)
-                readonly property real e: body.axisEnd(band)
+                /// An icon has left: still this much longer than it belongs.
+                /// Not rounded to pixels, as it moves; the other edges stay.
+                readonly property real more: root.closeReach(modelData.key) * root.unfold
+                readonly property bool holds: band.width > 0 && band.height > 0
+                readonly property bool has: holds || more > 0
+                /// Its last icon has left: it goes in under the core pill's end.
+                readonly property real gone: body.clockAt + root.bandSide(modelData.key) * root.coreReach * root.unfold
+                readonly property real s: holds ? body.axisStart(band) : gone
+                readonly property real e: holds ? body.axisEnd(band) : gone
                 /// The outer end is the one away from the clock.
                 readonly property bool outerAtStart: (s + e) / 2 < body.clockAt
-                readonly property rect r: !has ? Qt.rect(0, 0, 0, 0)
-                    : body.pillRect(outerAtStart ? s : body.clockAt, outerAtStart ? body.clockAt : e, root.pillDrawThickness)
+                readonly property rect r: {
+                    if (!has) return Qt.rect(0, 0, 0, 0)
+                    const p = body.pillRect(outerAtStart ? s : body.clockAt, outerAtStart ? body.clockAt : e, root.pillDrawThickness)
+                    if (more === 0) return p
+                    const out = outerAtStart ? -more : more // the outer end's way
+                    return root.vertical ? Qt.rect(p.x - more / 2, p.y + out / 2, p.width + more, p.height)
+                                         : Qt.rect(p.x + Math.min(0, out), p.y, p.width + more, p.height)
+                }
                 /// The round outer end's length: half the thickness, a semicircle.
                 readonly property real cap: Math.min(height / 2, width)
                 objectName: "bandPill-" + modelData.key
@@ -2364,44 +2491,87 @@ Item {
         // their hover and their animations alone. Centered, the icons are
         // split evenly (rule 4.8), so one that goes can send another across
         // the clock: it only moves to the other band, it is not a new one.
+        // One that has left keeps its item until it has faded.
         property Item beforeBand: null
         property Item afterBand: null
         /// The icons of the start are there: those created after it arrive.
         property bool iconsShown: false
         Component.onCompleted: Qt.callLater(() => { iconsShown = true })
+        /// Each icon's number in the list, by key: the rows also hold the
+        /// icons that are leaving.
+        readonly property var iconOrder: {
+            const order = {}
+            root.icons.forEach((icon, i) => order[icon.key] = i)
+            return order
+        }
+        BandIconModel {
+            id: bandIconModel
+            keepsLeaving: root.motionScale > 0 && root.shown
+            items: root.icons
+        }
+        /// Icons that have faded out, by key. Their rows go, unless they are
+        /// back meanwhile.
+        property var fadedIcons: []
+        function dropFaded() {
+            const rest = Object.assign({}, root.leavingAt)
+            for (const key of fadedIcons) {
+                bandIconModel.drop(key)
+                delete rest[key]
+            }
+            fadedIcons = []
+            root.leavingAt = rest
+        }
+        // Icons that are leaving, over the pills as in their band.
+        Item {
+            id: leavingIcons
+            objectName: "leavingIcons"
+            anchors.fill: parent
+            z: 0.29
+            opacity: root.unfold
+        }
         Repeater {
-            model: BandIconModel { items: root.icons }
+            model: bandIconModel
             delegate: Item {
                 id: slot
                 required property var entry
                 required property int index
-                readonly property bool before: index < root.splitAt
+                required property bool leaving
+                readonly property int order: body.iconOrder[entry.key] ?? 0
+                readonly property bool before: order < root.splitAt
                 readonly property Item band: before ? body.beforeBand : body.afterBand
-                readonly property int place: before ? index : index - root.splitAt
+                readonly property int place: before ? order : order - root.splitAt
                 readonly property int places: before ? root.splitAt : root.icons.length - root.splitAt
-                readonly property real gathered: band ? band.gathered : 1
-                /// Its middle in the band: a row centred there, on whole
-                /// pixels (as anchors.centerIn does), gathered to its middle.
-                function half(v) { const w = Math.floor(v); return w % 2 ? (w + 1) / 2 : w / 2 }
+                readonly property real gathered: band && !leaving ? band.gathered : root.unfold
+                /// Its middle in what it is drawn in: its band, or, leaving,
+                /// the whole body.
                 readonly property point middle: {
                     if (!band) return Qt.point(0, 0)
-                    const size = root.iconSize, row = places * size
-                    const along = half(root.vertical ? band.height : band.width) - half(row) + row / 2
-                                  + (place + 0.5 - places / 2) * size * gathered
-                    const across = half(root.vertical ? band.width : band.height) - half(size) + size / 2
+                    const size = root.iconSize, thick = root.vertical ? band.width : band.height
+                    let along = 0, across = root.half(leaving ? root.pillThickness : thick) - root.half(size) + size / 2
+                    if (leaving) {
+                        along = body.clockAt + (root.leavingAt[entry.key] ?? 0) * gathered
+                        across += body.crossAt - root.pillThickness / 2
+                    } else {
+                        along = root.iconAlong(root.vertical ? band.height : band.width, places, place, gathered)
+                                + root.closeShift(entry.key) * gathered
+                    }
                     return root.vertical ? Qt.point(across, along) : Qt.point(along, across)
                 }
+                onLeavingChanged: fade.restartTo(leaving ? 0 : 1)
                 Item {
                     id: icon
                     readonly property var entry: slot.entry
                     objectName: "icon-" + entry.id
                     // Drawn in its band (its place, its hover and, for screen
                     // readers, its group), and in the band's order there.
-                    parent: slot.band || slot
+                    parent: slot.leaving ? leavingIcons : slot.band || slot
                     z: slot.index / 1000
                     x: slot.middle.x - width / 2; y: slot.middle.y - height / 2
                     scale: slot.gathered
+                    // With nothing to measure it by (the layout changed), gone at once.
+                    visible: !slot.leaving || entry.key in root.leavingAt
                     // A status icon reads its state; a tray app says when it needs attention.
+                    Accessible.ignored: slot.leaving // gone, for a screen reader
                     Accessible.role: Accessible.Button
                     Accessible.name: entry.label
                     Accessible.description: entry.kind === "status" ? root.indicatorState(entry.id)
@@ -2409,18 +2579,30 @@ Item {
                     // A screen reader's press does what a click does (TP-15).
                     Accessible.onPressAction: root.pressIcon(entry)
                     rotation: -root.turnAngle // upright while the pills turn
-                    // An icon that comes while the bands are shown
-                    // fades in; the others stay as they are.
-                    // PLACEHOLDER: no motion study covers an icon
-                    // arriving (open point); 240 ms, as the hover
-                    // outline's 120 ms shown doubled.
-                    NumberAnimation on opacity {
-                        id: arrive
-                        running: false
-                        from: 0; to: 1
-                        duration: 240 * root.motionScale
+                    // An icon that comes while the bands are shown fades in
+                    // (PLACEHOLDER time, as the hover outline's 120 ms shown
+                    // doubled), and one that leaves fades out as it came
+                    // (motion study 5 of 2026-12-16). From where it is: one
+                    // that comes back while it fades lights up again. The
+                    // others stay as they are.
+                    NumberAnimation {
+                        id: fade
+                        target: icon
+                        property: "opacity"
+                        duration: root.iconFadeMs
+                        function restartTo(opacity) {
+                            stop()
+                            to = opacity
+                            start()
+                        }
+                        // Later: its row holds this very animation.
+                        onFinished: {
+                            if (!slot.leaving) return
+                            body.fadedIcons.push(slot.entry.key)
+                            Qt.callLater(body.dropFaded)
+                        }
                     }
-                    Component.onCompleted: if (body.iconsShown) arrive.start()
+                    Component.onCompleted: if (body.iconsShown) { opacity = 0; fade.restartTo(1) }
                     width: root.iconSize; height: root.iconSize
                     // In use (the microphone, rule 4.12): an amber disc
                     // under a dark glyph (plate p. 103).
@@ -2490,7 +2672,7 @@ Item {
                         border.color: root.attentionAmber
                         border.width: 1.5 * root.drawScale
                         opacity: iconArea.containsMouse ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 240 * root.motionScale } }
+                        Behavior on opacity { NumberAnimation { duration: root.hoverMs } }
                     }
                     // The number of connected Bluetooth devices.
                     Text {
@@ -2506,7 +2688,7 @@ Item {
                     // press with the move modifier still moves.
                     MouseArea {
                         anchors.fill: parent
-                        enabled: icon.entry.kind === "status" && root.shown
+                        enabled: icon.entry.kind === "status" && root.shown && !slot.leaving
                         readonly property bool level: icon.entry.id === "volume" || icon.entry.id === "microphone"
                         acceptedButtons: level ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
                         onWheel: (wheel) => {
@@ -2518,6 +2700,7 @@ Item {
                                 root.toggleMute(icon.entry.id)
                                 return
                             }
+                            root.finishClosing() // its pie opens from where it belongs
                             const r = mapToItem(root, 0, 0, width, height)
                             const id = icon.entry.id
                             root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y))
@@ -2541,11 +2724,12 @@ Item {
                     MouseArea {
                         id: iconArea
                         anchors.fill: parent
-                        enabled: icon.entry.kind === "tray" && root.shown
+                        enabled: icon.entry.kind === "tray" && root.shown && !slot.leaving
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onPressed: (mouse) => {
                             root.controller.noteActivity()
+                            root.finishClosing()
                             const r = mapToItem(root, 0, 0, width, height)
                             if (mouse.button === Qt.RightButton || icon.entry.itemIsMenu) {
                                 root.openFan("app:" + icon.entry.id, mouse.button === Qt.RightButton, r)
@@ -2748,6 +2932,7 @@ Item {
                 hovered: clockArea.containsMouse
                 amber: root.amber
                 handMs: root.handMs
+                ringMs: root.hoverMs
             }
 
             // Hover or focus (ct-states): a plate names the home pie and its
@@ -2755,12 +2940,23 @@ Item {
             Timer {
                 id: tipDelay
                 interval: 600
-                running: clockArea.containsMouse && !pie.open && !root.folded && root.dragging === ""
+                running: clockTip.over && !clockTip.due
+                onTriggered: clockTip.due = true
             }
             Rectangle {
+                id: clockTip
                 antialiasing: true
                 objectName: "clockTip"
-                visible: clockArea.containsMouse && !tipDelay.running && !pie.open && !root.folded && root.dragging === ""
+                readonly property bool over: clockArea.containsMouse && !pie.open && !root.folded && root.dragging === ""
+                property bool due: false
+                onOverChanged: if (!over) due = false
+                // In and out as the ring does (motion studies of 2026-12-16).
+                opacity: over && due ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity {
+                    enabled: root.hoverMs > 0
+                    NumberAnimation { duration: root.hoverMs }
+                }
                 // On the clock's screen side: above it on the bottom edge,
                 // below on the top, beside it on a side edge; kept on screen
                 // both ways, and sized with The Timepiece (TP-14).
