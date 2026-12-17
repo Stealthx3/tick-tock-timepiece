@@ -1657,13 +1657,19 @@ Item {
     onZoomScaleChanged: { zoomSettling = true; zoomSettle.restart() }
     Timer { id: zoomSettle; interval: 50; onTriggered: root.zoomSettling = false }
 
-    // ---- An icon leaves (motion study 5 of 2026-12-16) -------------------
+    // ---- An icon leaves (motion study 5 of 2026-12-16), arrives or crosses
+    // the clock (the maintainer, 2026-12-17, round 33) -------------------
     // Where the icons belong and how long the bands are changes at once
     // (LW-35, above), and with it what takes input and what the host
-    // publishes. Only the drawing catches up: the icon that left fades where
-    // it was, and from closeDelayMs on the others close the gap and the bands
-    // get shorter. Nothing slides when an icon comes: the studies leave that
-    // open.
+    // publishes. Only the drawing catches up:
+    // - one that left fades where it was, and from closeDelayMs on the
+    //   others close the gap and the bands get shorter;
+    // - for one that arrives, the others slide apart and the bands get longer
+    //   at once (closeMs, as they close a gap), and the new one fades in, in
+    //   the gap, from closeDelayMs on (its delegate): the leave in reverse;
+    // - one that has to go to the other side of the clock fades out where it
+    //   was, and fades in at its new place once the others have made room
+    //   (crossingAt). It never slides across the clock.
     readonly property int iconFadeMs: 240 * motionScale
     readonly property int closeDelayMs: 120 * motionScale
     readonly property int closeMs: 240 * motionScale
@@ -1674,6 +1680,14 @@ Item {
     /// Along the edge, from the clock's middle: where each leaving icon
     /// stays, by key.
     property var leavingAt: ({})
+    /// Along the edge, from the clock's middle: where each icon that goes to
+    /// the other band fades out, by key. It leaves the list once it has
+    /// faded out and the others have made room.
+    property var crossingAt: ({})
+    /// Those of them that have faded out.
+    property var crossedOut: []
+    /// settleBands() is done: every icon that stays is fully shown at once.
+    signal bandsSettled()
     /// How far each icon's old place is from where it belongs, by key.
     property var closeFrom: ({})
     /// How much further out the bands reached.
@@ -1706,12 +1720,10 @@ Item {
         }
         return layout
     }
-    /// How far an icon is still drawn from where it belongs. One that goes to
-    /// the other band takes its new place at once, as ever, when the others
-    /// are half-way: the study shows no icon crossing the clock.
+    /// How far an icon is still drawn from where it belongs.
     function closeShift(key) {
         const from = closeFrom[key]
-        return !from ? 0 : !from.crosses ? from.by * (1 - closeT) : closeT < 0.5 ? from.by : 0
+        return from ? from.by * (1 - closeT) : 0
     }
     function closeReach(name) { return reachFrom[name] * (1 - closeT) }
     function closeBands() {
@@ -1719,29 +1731,53 @@ Item {
         bandsNow = now
         if (!was || JSON.stringify(was) === JSON.stringify(now)) return
         const gone = Object.keys(was.at).filter(key => !(key in now.at))
-        const back = Object.keys(leavingAt).filter(key => key in now.at)
         if (motionScale <= 0 || !shown) { settleBands(); return }
-        if (gone.length === 0 && back.length === 0 && closeT >= 1) return
-        // From where each is drawn now, which may be half-way already.
-        const leaving = {}, from = {}
+        // From where each is drawn now, which may be half-way already. One
+        // that arrives is drawn where it belongs from the start.
+        const drawnAt = key => key in leavingAt ? leavingAt[key]
+                             : key in crossingAt ? crossingAt[key]
+                             : key in was.at ? was.at[key] + closeShift(key) : undefined
+        const leaving = {}, from = {}, crossing = {}
         for (const key in leavingAt) if (!(key in now.at)) leaving[key] = leavingAt[key]
-        for (const key of gone) leaving[key] = was.at[key] + closeShift(key)
+        for (const key of gone) leaving[key] = drawnAt(key)
         for (const key in now.at) {
-            const drawn = key in leavingAt ? leavingAt[key] : key in was.at ? was.at[key] + closeShift(key) : now.at[key]
-            if (drawn !== now.at[key]) from[key] = { by: drawn - now.at[key], crosses: drawn < 0 !== now.at[key] < 0 }
+            const drawn = drawnAt(key)
+            if (drawn === undefined || drawn === now.at[key]) continue
+            // The other side of the clock: it fades across, from where it is.
+            if (drawn < 0 !== now.at[key] < 0) crossing[key] = drawn
+            else from[key] = { by: drawn - now.at[key] }
         }
-        const reach = name => Math.max(0, was[name] + closeReach(name) - now[name])
+        // Negative: the band is still shorter than it belongs.
+        const reach = name => was[name] + closeReach(name) - now[name]
         const reaches = { before: reach("before"), after: reach("after") }
         const waits = closing && closeT === 0 // it goes on from there, with one more
         const moves = closing && closeT > 0
         leavingAt = leaving
+        crossingAt = crossing
+        crossedOut = crossedOut.filter(key => key in crossing)
         closeFrom = from
         reachFrom = reaches
         if (waits) return
         closeAnimation.stop()
         closeT = 0
-        closeDelay.duration = moves ? 0 : closeDelayMs
+        // The others wait for one that leaves to fade a little, and make room
+        // for one that arrives at once.
+        closeDelay.duration = moves || gone.length === 0 ? 0 : closeDelayMs
         closeAnimation.start()
+    }
+    /// An icon that crosses the clock has faded out: it comes in at its new
+    /// place once the others have made room.
+    function crossedOver(key) {
+        if (!(key in crossingAt) || crossedOut.indexOf(key) >= 0) return
+        crossedOut = crossedOut.concat([key])
+        releaseCrossed()
+    }
+    function releaseCrossed() {
+        if (closing || crossedOut.length === 0) return
+        const rest = Object.assign({}, crossingAt)
+        for (const key of crossedOut) delete rest[key]
+        crossedOut = []
+        crossingAt = rest
     }
     /// The others are where they belong; an icon that leaves goes on fading.
     function finishClosing() {
@@ -1749,14 +1785,17 @@ Item {
         closeAnimation.stop()
         closeT = 1
     }
-    /// Everything at once, the leaving icons too.
+    /// Everything at once, the leaving and crossing icons too.
     function settleBands() {
         closeAnimation.stop()
         closeT = 1
         leavingAt = {}
+        crossingAt = {}
+        crossedOut = []
         closeFrom = {}
         reachFrom = { before: 0, after: 0 }
         bandsNow = bandLayout(icons)
+        bandsSettled()
     }
     onIconsChanged: closeBands()
     /// Another edge, size or face, or no motion: what was measured is void.
@@ -1766,6 +1805,8 @@ Item {
         id: closeAnimation
         PauseAnimation { id: closeDelay }
         NumberAnimation { target: root; property: "closeT"; from: 0; to: 1; duration: root.closeMs; easing.type: Easing.InOutCubic }
+        // Later: a restart stops it and starts it again in one go.
+        onRunningChanged: if (!running) Qt.callLater(root.releaseCrossed)
     }
 
     /// Rule 4.15 (artbook 5.13, plate p. 92): let go, it glides into the lit
@@ -2320,8 +2361,9 @@ Item {
                 id: bandPill
                 required property var modelData
                 readonly property rect band: modelData.key === "before" ? root.drawnBefore : root.drawnAfter
-                /// An icon has left: still this much longer than it belongs.
-                /// Not rounded to pixels, as it moves; the other edges stay.
+                /// An icon has left: still this much longer than it belongs;
+                /// one has come: shorter (negative). Not rounded to pixels,
+                /// as it moves; the other edges stay.
                 readonly property real more: root.closeReach(modelData.key) * root.unfold
                 readonly property bool holds: band.width > 0 && band.height > 0
                 readonly property bool has: holds || more > 0
@@ -2337,7 +2379,7 @@ Item {
                     if (more === 0) return p
                     const out = outerAtStart ? -more : more // the outer end's way
                     return root.vertical ? Qt.rect(p.x - more / 2, p.y + out / 2, p.width + more, p.height)
-                                         : Qt.rect(p.x + Math.min(0, out), p.y, p.width + more, p.height)
+                                         : Qt.rect(p.x + (outerAtStart ? out : 0), p.y, p.width + more, p.height)
                 }
                 /// The round outer end's length: half the thickness, a semicircle.
                 readonly property real cap: Math.min(height / 2, width)
@@ -2576,20 +2618,24 @@ Item {
                 required property var entry
                 required property int index
                 required property bool leaving
+                /// On its way to the other band: fading out where it was.
+                readonly property bool crossing: entry.key in root.crossingAt
+                /// Drawn over the pills, out of its band: leaving or crossing.
+                readonly property bool away: leaving || crossing
                 readonly property int order: body.iconOrder[entry.key] ?? 0
                 readonly property bool before: order < root.splitAt
                 readonly property Item band: before ? body.beforeBand : body.afterBand
                 readonly property int place: before ? order : order - root.splitAt
                 readonly property int places: before ? root.splitAt : root.icons.length - root.splitAt
-                readonly property real gathered: band && !leaving ? band.gathered : root.unfold
-                /// Its middle in what it is drawn in: its band, or, leaving,
-                /// the whole body.
+                readonly property real gathered: band && !away ? band.gathered : root.unfold
+                /// Its middle in what it is drawn in: its band, or, leaving or
+                /// crossing, the whole body.
                 readonly property point middle: {
                     if (!band) return Qt.point(0, 0)
                     const size = root.iconSize, thick = root.vertical ? band.width : band.height
-                    let along = 0, across = root.half(leaving ? root.pillThickness : thick) - root.half(size) + size / 2
-                    if (leaving) {
-                        along = body.clockAt + (root.leavingAt[entry.key] ?? 0) * gathered
+                    let along = 0, across = root.half(away ? root.pillThickness : thick) - root.half(size) + size / 2
+                    if (away) {
+                        along = body.clockAt + ((leaving ? root.leavingAt[entry.key] : root.crossingAt[entry.key]) ?? 0) * gathered
                         across += body.crossAt - root.pillThickness / 2
                     } else {
                         along = root.iconAlong(root.vertical ? band.height : band.width, places, place, gathered)
@@ -2597,14 +2643,24 @@ Item {
                     }
                     return root.vertical ? Qt.point(across, along) : Qt.point(along, across)
                 }
-                onLeavingChanged: fade.restartTo(leaving ? 0 : 1)
+                // Out as it leaves or crosses, in again from where it is.
+                onAwayChanged: fade.restartTo(away ? 0 : 1, 0)
+                // Settled (another edge, no motion): there at once.
+                Connections {
+                    target: root
+                    function onBandsSettled() {
+                        if (slot.away) return
+                        fade.stop()
+                        icon.opacity = 1
+                    }
+                }
                 Item {
                     id: icon
                     readonly property var entry: slot.entry
                     objectName: "icon-" + entry.id
                     // Drawn in its band (its place, its hover and, for screen
                     // readers, its group), and in the band's order there.
-                    parent: slot.leaving ? leavingIcons : slot.band || slot
+                    parent: slot.away ? leavingIcons : slot.band || slot
                     z: slot.index / 1000
                     x: slot.middle.x - width / 2; y: slot.middle.y - height / 2
                     scale: slot.gathered
@@ -2619,30 +2675,34 @@ Item {
                     // A screen reader's press does what a click does (TP-15).
                     Accessible.onPressAction: root.pressIcon(entry)
                     rotation: -root.turnAngle // upright while the pills turn
-                    // An icon that comes while the bands are shown fades in
-                    // (PLACEHOLDER time, as the hover outline's 120 ms shown
-                    // doubled), and one that leaves fades out as it came
-                    // (motion study 5 of 2026-12-16). From where it is: one
-                    // that comes back while it fades lights up again. The
-                    // others stay as they are.
-                    NumberAnimation {
+                    // One that leaves fades out where it was (motion study 5
+                    // of 2026-12-16). One that comes while the bands are
+                    // shown fades in, in the gap the others make, from
+                    // closeDelayMs on, as a leave in reverse; one that
+                    // crosses the clock fades out and in again (the
+                    // maintainer, 2026-12-17, round 33; the times are those
+                    // of the leave). From where it is: one that comes back
+                    // while it fades lights up again. The others stay as
+                    // they are.
+                    SequentialAnimation {
                         id: fade
-                        target: icon
-                        property: "opacity"
-                        duration: root.iconFadeMs
-                        function restartTo(opacity) {
+                        function restartTo(opacity, wait) {
                             stop()
-                            to = opacity
+                            fadeWait.duration = wait
+                            fadeTo.to = opacity
                             start()
                         }
+                        PauseAnimation { id: fadeWait }
+                        NumberAnimation { id: fadeTo; target: icon; property: "opacity"; duration: root.iconFadeMs }
                         // Later: its row holds this very animation.
                         onFinished: {
+                            if (slot.crossing && fadeTo.to === 0) root.crossedOver(slot.entry.key)
                             if (!slot.leaving) return
                             body.fadedIcons.push(slot.entry.key)
                             Qt.callLater(body.dropFaded)
                         }
                     }
-                    Component.onCompleted: if (body.iconsShown) { opacity = 0; fade.restartTo(1) }
+                    Component.onCompleted: if (body.iconsShown) { opacity = 0; fade.restartTo(1, root.closeDelayMs) }
                     width: root.iconSize; height: root.iconSize
                     // In use (the microphone, rule 4.12): an amber disc
                     // under a dark glyph (plate p. 103).
@@ -2728,7 +2788,7 @@ Item {
                     // press with the move modifier still moves.
                     MouseArea {
                         anchors.fill: parent
-                        enabled: icon.entry.kind === "status" && root.shown && !slot.leaving
+                        enabled: icon.entry.kind === "status" && root.shown && !slot.away
                         readonly property bool level: icon.entry.id === "volume" || icon.entry.id === "microphone"
                         acceptedButtons: level ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
                         onWheel: (wheel) => {
@@ -2764,7 +2824,7 @@ Item {
                     MouseArea {
                         id: iconArea
                         anchors.fill: parent
-                        enabled: icon.entry.kind === "tray" && root.shown && !slot.leaving
+                        enabled: icon.entry.kind === "tray" && root.shown && !slot.away
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onPressed: (mouse) => {
@@ -2991,12 +3051,18 @@ Item {
                 property bool due: false
                 onOverChanged: if (!over) due = false
                 // In and out as the ring does (motion studies of 2026-12-16).
-                opacity: over && due ? 1 : 0
-                visible: opacity > 0
-                Behavior on opacity {
+                property real shownT: over && due ? 1 : 0
+                Behavior on shownT {
                     enabled: root.hoverMs > 0
                     NumberAnimation { duration: root.hoverMs }
                 }
+                // A click on the clock puts it away at once, with no fade
+                // (the maintainer, 2026-12-17, round 33), until it is due
+                // again.
+                property bool clicked: false
+                onDueChanged: if (due) clicked = false
+                opacity: clicked ? 0 : shownT
+                visible: opacity > 0
                 // On the clock's screen side: above it on the bottom edge,
                 // below on the top, beside it on a side edge; kept on screen
                 // both ways, and sized with The Timepiece (TP-14).
@@ -3050,6 +3116,7 @@ Item {
                 enabled: root.presence !== "behind" && !(root.presence === "sliver" && !root.controller.revealed)
                 onPressed: (mouse) => {
                     root.controller.noteActivity()
+                    clockTip.clicked = true
                     const at = mapToItem(root, mouse.x, mouse.y)
                     if (root.presence === "bead") {
                         // Click opens it, click, hold and drag moves it (rule 4.18);
