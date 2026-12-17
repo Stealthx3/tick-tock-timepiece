@@ -27,7 +27,8 @@
 //  3. Neither: The Timepiece's placeholder home menu.
 //
 // Each method is found by introspection with its exact signature, again
-// whenever the service's owner changes; a call that fails counts as failed
+// whenever the service's owner changes, and again shortly while a home that is
+// there does not answer; a call that fails counts as failed
 // (and a missing method or service as no longer offered).
 
 #pragma once
@@ -97,6 +98,7 @@ private:
 
     QDBusConnection m_bus;
     bool m_available = false;
+    int m_askedAgain = 0; ///< Times check() was repeated for a home that did not answer.
     bool m_menuAvailable = false;
     bool m_hostMenuAvailable = false;
     bool m_showsMusic = false;
