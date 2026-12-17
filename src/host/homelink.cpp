@@ -8,6 +8,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusServiceWatcher>
 #include <QLoggingCategory>
+#include <QTimer>
 
 using namespace Qt::StringLiterals;
 
@@ -20,6 +21,8 @@ const QString homePath = u"/Home"_s;
 const QString homeInterface = u"org.ticktock.Home"_s;
 const QString method = u"SummonAnchored"_s;
 const QString signature = u"iiss"_s;
+constexpr int askAgainMs = 500; ///< A home that did not answer what it offers is asked again after this,
+constexpr int askAgainTimes = 20; ///< at most this often.
 constexpr int stayingMs = 60000; ///< An app may take long to start; a home that goes away answers at once.
 
 } // namespace
@@ -29,7 +32,10 @@ HomeLink::HomeLink(QObject *parent, const QDBusConnection &bus)
     , m_bus(bus)
 {
     auto *w = new QDBusServiceWatcher(homeService, m_bus, QDBusServiceWatcher::WatchForOwnerChange, this);
-    connect(w, &QDBusServiceWatcher::serviceOwnerChanged, this, &HomeLink::check);
+    connect(w, &QDBusServiceWatcher::serviceOwnerChanged, this, [this] {
+        m_askedAgain = 0;
+        check();
+    });
     m_bus.connect(homeService, homePath, homeInterface, u"MenuItemChanged"_s, this, SIGNAL(itemChanged(QString, QString)));
     check();
 }
@@ -56,6 +62,14 @@ void HomeLink::check()
     connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
         c->deleteLater();
         const QDBusMessage reply = c->reply();
+        if (reply.errorName() == u"org.freedesktop.DBus.Error.NoReply"_s && m_askedAgain < askAgainTimes) {
+            // There, but busy: tick-tock-home's start can hold its event loop
+            // longer than we wait. Asked again, or the clock kept the
+            // placeholder home pie until home started anew.
+            ++m_askedAgain;
+            QTimer::singleShot(askAgainMs, this, &HomeLink::check);
+            return;
+        }
         if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
             m_hostMenuAvailable = false;
             setAvailable(false);

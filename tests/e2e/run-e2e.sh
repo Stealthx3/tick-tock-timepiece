@@ -107,12 +107,49 @@ fi
 mkdir -p "$home/config" "$home/runtime" "$home/data"
 chmod 700 "$home/runtime"
 
+# A session that stands still says nothing about where. Shortly before the limit
+# its processes are listed, each with its age, its state, what it waits for in
+# the kernel and its command line, and the result so far shows the last thing
+# that was done (a time with every line).
+LIMIT=150
+stalled() {
+    read -r up _ </proc/uptime
+    hz=$(getconf CLK_TCK)
+    for e in $(grep -lsz "^XDG_RUNTIME_DIR=$home/runtime\$" /proc/[0-9]*/environ); do
+        p="${e%/environ}"
+        # Fields after the name, which may hold spaces: state, parent, ..., start time.
+        rest=$(sed 's/^.*) //' "$p/stat" 2>/dev/null) || continue
+        # shellcheck disable=SC2086
+        set -- $rest
+        [ $# -ge 20 ] || continue
+        printf '%6s parent %6s  %5s s  %s  %-24s %s\n' "${p#/proc/}" "$2" $((${up%.*} - ${20} / hz)) "$1" \
+            "$(cat "$p/wchan" 2>/dev/null)" "$(tr '\0\n' '  ' <"$p/cmdline" 2>/dev/null | cut -c1-300)"
+    done
+}
+( # No output of the test's own held open, and no sleep left behind.
+    sleep $((LIMIT - 5)) & nap=$!
+    trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+    wait "$nap" && stalled >"$home/stalled"
+) >/dev/null 2>&1 &
+watchdog=$!
+
+# One desktop for KWin and every program the case starts, as startplasma sets
+# it. KWin and tick-tock-home share KService's database, and which
+# mimeapps.list files belong in it depends on XDG_CURRENT_DESKTOP. Set for home
+# alone, each took the other's database for out of date and built it again,
+# over and over, and kbuildsycoca6 in the case waited for its lock for minutes
+# (2026-12-16). Not for the bus: the services it starts stay as they were (with
+# it, Arch's KDE portal held The Timepiece's start).
+desktop=""
+[ "$CASE" = homemusic ] && desktop="XDG_CURRENT_DESKTOP=KDE XDG_MENU_PREFIX=plasma-"
+
 SIZE="${TICKTOCK_TEST_SIZE:-1280x800}"
 OUTPUTS="${TICKTOCK_TEST_OUTPUTS:-1}"
 TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_E2E="$E2E" TT_HOME="$home" TT_CASE="$CASE" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_TRAYAPP="$TRAYAPP" TT_HOMEAPP="$HOMEAPP" TT_EDGES="${TICKTOCK_TEST_EDGES:-}" TT_NOCORE="${TICKTOCK_TEST_NOCORE:-}" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/runtime" KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
-    QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="${TICKTOCK_KWIN_LOGGING:-}" timeout 150 dbus-run-session -- kwin_wayland --virtual --width "${SIZE%x*}" --height "${SIZE#*x}" --output-count "$OUTPUTS" --no-lockscreen \
+    QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="${TICKTOCK_KWIN_LOGGING:-}" timeout "$LIMIT" dbus-run-session -- env $desktop kwin_wayland --virtual --width "${SIZE%x*}" --height "${SIZE#*x}" --output-count "$OUTPUTS" --no-lockscreen \
     --exit-with-session "$E2E/session.sh" >"$home/kwin.log" 2>&1
+kill "$watchdog" 2>/dev/null
 
 echo "--- result ($CASE)"; cat "$home/result" 2>/dev/null
 # A binding loop leaves values that are no longer true (2026-12-16).
@@ -126,6 +163,12 @@ if [ -s "$home/result" ] && ! grep -q '^check .* FAIL' "$home/result" && grep -q
     echo "ok: $CASE"
     exit 0
 fi
+if [ -s "$home/stalled" ]; then
+    echo "--- still running after $((LIMIT - 5)) s of $LIMIT"; sort -n "$home/stalled"
+fi
 echo "--- app"; tail -n 30 "$home/app.log" 2>/dev/null
+for log in home sycoca; do # homemusic's: tick-tock-home, kbuildsycoca6
+    if [ -s "$home/$log.log" ]; then echo "--- $log"; tail -n 40 "$home/$log.log"; fi
+done
 echo "--- kwin"; grep -v '^dbus-daemon' "$home/kwin.log" | tail -n 15
 exit 1

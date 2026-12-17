@@ -40,6 +40,8 @@ The maintainer approved eight motion studies on 2026-12-16; number 5 is The Time
 - The shell's job without Plasma runs the renderer test on Arch's newest Qt; this project's own CI does not run it. Try a change to pointer tests there too.
 - In a test, never move the pointer twice to the same pixel and expect a move (#173).
 - KWin's virtual screen cannot be turned off; `idle` pauses the nested KWin instead.
+- `XDG_CURRENT_DESKTOP` is the same for every program of a session, KWin too: set it in `run-e2e.sh`, not in the case. Otherwise KWin and the programs build KService's database over each other without end (`docs/status/2026-12-16-homemusic-stall.md`).
+- A case that fails shows a time with every line, and one that nears the 150 s limit lists its processes.
 - Useful D-Bus properties for tests: `Frame`, `FramesDrawn`, `ClockRect`, `Footprint`, `ClockText`; methods `SetNow`, `SetReleaseVelocity`, `Snapshot`.
 
 ## The icons in a band are kept by key (2026-12-10, branch `fix/band-icons-keyed`, after #139)

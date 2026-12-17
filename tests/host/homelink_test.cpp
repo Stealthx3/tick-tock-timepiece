@@ -282,6 +282,32 @@ private Q_SLOTS:
         thread.wait();
     }
 
+    // A home that is there but busy as it starts (its event loop held for
+    // longer than the Timepiece waits for its answer) is asked again: else
+    // the clock kept the placeholder home pie until home started anew (an
+    // e2e run on Arch, 2026-12-16).
+    void aBusyHomeIsAskedAgain()
+    {
+        HomeLink link(nullptr, QDBusConnection::sessionBus());
+        FullHome home;
+        Server server;
+        server.object = &home;
+        QThread thread;
+        home.moveToThread(&thread);
+        server.moveToThread(&thread);
+        thread.start();
+        QMetaObject::invokeMethod(&server, "start", Qt::BlockingQueuedConnection, Q_ARG(QString, u"busy"_s));
+        QMetaObject::invokeMethod(&server, [] { QThread::msleep(1600); }); // busy right after it appeared
+        QTest::qWait(1300);
+        QVERIFY(!link.menuAvailable()); // it has not answered yet
+        QTRY_VERIFY_WITH_TIMEOUT(link.menuAvailable(), 4000);
+        QVERIFY(link.available());
+        stop(u"busy"_s);
+        QTRY_VERIFY(!link.menuAvailable());
+        thread.quit();
+        thread.wait();
+    }
+
     void anotherSignatureCountsAsMissing()
     {
         OldHome old;
