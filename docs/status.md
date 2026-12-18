@@ -14,6 +14,10 @@ A tray icon or a status that leaves fades, and the others close the gap; the clo
 
 An icon that has to cross the clock fades across it, one that arrives gets a gap that opens for it, and a click puts the clock's hint away at once: `docs/status/2026-12-17-tray-motion-r33.md`.
 
+### Done since: the status icons and the core's buttons light up and name themselves (round 35)
+
+The tray apps' hover outline for the status icons and the recall and overview buttons, with a plate like the clock's that names them and their state: `docs/status/2026-12-18-system-item-hints.md`.
+
 ### Also open
 
 - Not explained: `renderer.timepiece` once stood still for an hour in a container (2026-12-16, 11 s of CPU used), and not in the runs since. If it happens again, take its stacks before ending it.

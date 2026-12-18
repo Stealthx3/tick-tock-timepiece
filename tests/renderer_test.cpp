@@ -1541,6 +1541,13 @@ private:
         if (QQuickItem *tip = findItem(w->contentItem(), QStringLiteral("clockTip")); tip && tip->isVisible()) {
             area |= tip->mapRectToItem(m_view, QRectF(0, 0, tip->width(), tip->height()));
         }
+        if (QQuickItem *layer = findItem(w->contentItem(), QStringLiteral("hintLayer"))) {
+            for (QQuickItem *tip : layer->childItems()) {
+                if (tip->isVisible()) {
+                    area |= tip->mapRectToItem(m_view, QRectF(0, 0, tip->width(), tip->height()));
+                }
+            }
+        }
         const QImage frame = w->grabWindow().copy(area.adjusted(-24, -24, 24, 24).toAlignedRect());
         QDir().mkpath(out);
         QVERIFY(frame.scaled(frame.size() * 2, Qt::KeepAspectRatio, Qt::SmoothTransformation).save(out + u'/' + name + QStringLiteral(".png")));
@@ -1802,6 +1809,92 @@ private Q_SLOTS:
     // The maintainer, 2026-12-17 (round 33): the clock's hint goes at once
     // when the clock is clicked, with either button; it does not fade over
     // the pie that opens.
+    // The maintainer, 2026-12-18 (round 35): the status icons and the core's
+    // two buttons light up under the pointer as the tray apps' icons do, and
+    // name themselves (and their state) on a plate as the clock does: after
+    // its wait, fading in; a press puts it away at once, and it comes back on
+    // the next hover.
+    void systemItemsLightAndNameThemselves()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        for (const char *fake : {"network", "bluetooth", "power", "microphone"}) {
+            m_view->setProperty(fake, m_root->property(fake));
+        }
+        QQmlListReference list(m_root.data(), "testBindings");
+        QList<QObject *> bindings;
+        for (qsizetype i = 0; i < list.count(); ++i) {
+            bindings << list.at(i);
+        }
+        m_view->setProperty("bindings", QVariant::fromValue(bindings));
+        const QStringList ids{QStringLiteral("volume"), QStringLiteral("microphone"), QStringLiteral("network"),
+                              QStringLiteral("bluetooth"), QStringLiteral("vpn"), QStringLiteral("battery")};
+        m_view->setProperty("alwaysShown", ids);
+        m_view->setProperty("recallCount", 2);
+        m_view->setProperty("motionScale", 2.0);
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QVERIFY(pie);
+        const auto middle = [&](QQuickItem *i) { return i->mapToScene(QPointF(i->width() / 2, i->height() / 2)).toPoint(); };
+        struct Thing {
+            QString item, hint, words;
+        };
+        QList<Thing> things{{QStringLiteral("icon-volume"), QStringLiteral("iconHint-volume"), QStringLiteral("Volume · 50% · click opens its pie")},
+                            {QStringLiteral("icon-microphone"), QStringLiteral("iconHint-microphone"), QStringLiteral("Microphone · In use · click opens its pie")},
+                            {QStringLiteral("icon-network"), QStringLiteral("iconHint-network"), QStringLiteral("Wi-Fi · Home · click opens its pie")},
+                            {QStringLiteral("icon-bluetooth"), QStringLiteral("iconHint-bluetooth"), QStringLiteral("Bluetooth · Headset · click opens its pie")},
+                            {QStringLiteral("icon-vpn"), QStringLiteral("iconHint-vpn"), QStringLiteral("VPN · Off · click opens its pie")},
+                            {QStringLiteral("icon-battery"), QStringLiteral("iconHint-battery"), QStringLiteral("Battery · 81% · click opens its pie")},
+                            {QStringLiteral("core-recall"), QStringLiteral("coreHint-recall"), QStringLiteral("Notifications · 2 waiting · click shows them")},
+                            {QStringLiteral("core-overview"), QStringLiteral("coreHint-overview"), QStringLiteral("Window overview · not available")}};
+        for (const Thing &t : things) {
+            QQuickItem *item = findItem(w->contentItem(), t.item);
+            QQuickItem *hint = findItem(w->contentItem(), t.hint);
+            QVERIFY2(item && hint, qPrintable(t.item));
+            QQuickItem *outline = findItem(item, QStringLiteral("hoverOutline"));
+            QVERIFY2(outline, qPrintable(t.item));
+            QCOMPARE(findItem(hint, QStringLiteral("hintText"))->property("text").toString(), t.words);
+            const QPoint at = middle(item);
+            QTest::mouseMove(w, QPoint(10, 10));
+            QTRY_VERIFY2(!outline->isVisible() && !hint->isVisible(), qPrintable(t.item));
+            QTest::mouseMove(w, at);
+            QTRY_COMPARE(outline->opacity(), 1.0);
+            QTRY_COMPARE(hint->opacity(), 1.0);
+            // On the screen side of it (the bottom edge: above), and on screen.
+            const QRectF plate = hint->mapRectToScene(QRectF(0, 0, hint->width(), hint->height()));
+            QVERIFY2(plate.bottom() < item->mapToScene(QPointF(0, 0)).y() && plate.top() >= 0, qPrintable(t.item));
+            shot(QStringLiteral("hover-") + t.item.section(u'-', 1));
+            // A press: gone at once, no fade.
+            QTest::mousePress(w, Qt::LeftButton, {}, at);
+            QVERIFY2(!hint->isVisible() && hint->opacity() == 0.0, qPrintable(t.item));
+            QTest::qWait(60);
+            QVERIFY(!hint->isVisible());
+            QTest::mouseRelease(w, Qt::LeftButton, {}, at);
+            QVERIFY(!hint->isVisible());
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+                QTRY_VERIFY(!pie->property("open").toBool());
+            }
+            // Back on the next hover, fading in as before.
+            QTest::mouseMove(w, QPoint(10, 10));
+            QTRY_VERIFY(!hint->isVisible());
+            QTest::mouseMove(w, at + QPoint(1, 0));
+            QTRY_VERIFY(hint->opacity() > 0 && hint->opacity() < 1);
+            QTRY_COMPARE(hint->opacity(), 1.0);
+        }
+        // A tray app's icon, as it was, for the frames beside these.
+        QQuickItem *app = findItem(w->contentItem(), QStringLiteral("icon-app/StatusNotifierItem"));
+        QVERIFY(app);
+        QTest::mouseMove(w, QPoint(10, 10));
+        QTest::mouseMove(w, middle(app));
+        QTRY_COMPARE(findItem(app, QStringLiteral("hoverOutline"))->opacity(), 1.0);
+        QTest::qWait(900);
+        shot(QStringLiteral("hover-tray-app"));
+        QTest::mouseMove(w, QPoint(10, 10));
+        m_view->setProperty("motionScale", 0.0);
+        m_view->setProperty("recallCount", 0);
+        m_view->setProperty("alwaysShown", QStringList{QStringLiteral("volume")});
+    }
+
     void hintGoesAtOnceOnClick()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());

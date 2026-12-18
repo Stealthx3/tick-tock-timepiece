@@ -715,6 +715,20 @@ Item {
         if (id === "battery") return power && power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : unknownValue
         return ""
     }
+    /// A status icon's hint (the maintainer, 2026-12-18): its name, its state
+    /// as its pie's hub says it, and what a click does. PLACEHOLDER wording.
+    function statusHint(id) {
+        const s = statusItems.find(x => x.id === id)
+        if (!s) return ""
+        const state = indicatorState(id)
+        return [id === "network" ? "Wi-Fi" : s.label, state, "click opens its pie"].filter(t => t !== "").join(" · ")
+    }
+    /// The core buttons' hints (the maintainer, 2026-12-18). PLACEHOLDER wording.
+    function coreHint(name) {
+        if (name === "recall")
+            return "Notifications · " + (recallCount > 0 ? recallCount + " waiting" : "none waiting") + " · click shows them"
+        return overviewAvailable ? "Window overview · click shows every window" : "Window overview · not available"
+    }
     function indicatorItems(id) {
         if (id === "network") {
             let found = []
@@ -2762,17 +2776,23 @@ Item {
                         color: root.attentionAmber
                     }
                     // Hovering a tray icon lights an amber outline round it
-                    // (motion study "A tray app's pie": 120 ms, shown doubled).
-                    Rectangle {
-                        antialiasing: true
-                        objectName: "hoverOutline"
-                        anchors.fill: parent
-                        radius: width / 2
-                        color: "transparent"
-                        border.color: root.attentionAmber
-                        border.width: 1.5 * root.drawScale
-                        opacity: iconArea.containsMouse ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: root.hoverMs } }
+                    // (motion study "A tray app's pie": 120 ms, shown doubled);
+                    // a status icon too (the maintainer, 2026-12-18).
+                    HoverOutline {
+                        timepiece: root
+                        lit: iconArea.containsMouse || statusArea.containsMouse
+                    }
+                    // A status icon names itself and its state (the
+                    // maintainer, 2026-12-18), drawn over the bands.
+                    HoverHint {
+                        id: iconHint
+                        objectName: "iconHint-" + icon.entry.id
+                        parent: hintLayer
+                        timepiece: root
+                        over: statusArea.containsMouse && !pie.open && !root.folded && root.dragging === ""
+                        onOverChanged: if (over) target = icon.mapToItem(hintLayer, 0, 0, icon.width, icon.height)
+                        bounds: Qt.rect(0, 0, hintLayer.width, hintLayer.height)
+                        text: root.statusHint(icon.entry.id)
                     }
                     // The number of connected Bluetooth devices.
                     Text {
@@ -2787,8 +2807,10 @@ Item {
                     // An indicator opens its own pie (openIndicator); a
                     // press with the move modifier still moves.
                     MouseArea {
+                        id: statusArea
                         anchors.fill: parent
                         enabled: icon.entry.kind === "status" && root.shown && !slot.away
+                        hoverEnabled: true
                         readonly property bool level: icon.entry.id === "volume" || icon.entry.id === "microphone"
                         acceptedButtons: level ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
                         onWheel: (wheel) => {
@@ -2796,6 +2818,7 @@ Item {
                         }
                         onPressed: (mouse) => {
                             root.controller.noteActivity()
+                            iconHint.dismiss()
                             if (mouse.button === Qt.MiddleButton) {
                                 root.toggleMute(icon.entry.id)
                                 return
@@ -2921,10 +2944,33 @@ Item {
                         font.bold: true
                     }
                 }
+                // Lit and named under the pointer, as the icons in the bands
+                // (the maintainer, 2026-12-18).
+                HoverOutline {
+                    timepiece: root
+                    lit: coreArea.containsMouse
+                    // Inside the core pill, as the overview's own ring.
+                    anchors.fill: undefined
+                    anchors.centerIn: parent
+                    width: root.coreThickness - 6 * root.drawScale; height: width
+                }
+                HoverHint {
+                    id: coreHint
+                    objectName: "coreHint-" + coreButton.modelData
+                    parent: hintLayer
+                    timepiece: root
+                    over: coreArea.containsMouse && !pie.open && !root.folded && root.dragging === ""
+                    onOverChanged: if (over) target = coreButton.mapToItem(hintLayer, 0, 0, coreButton.width, coreButton.height)
+                    bounds: Qt.rect(0, 0, hintLayer.width, hintLayer.height)
+                    text: root.coreHint(coreButton.modelData)
+                }
                 MouseArea {
+                    id: coreArea
                     anchors.fill: parent
                     enabled: root.shown
+                    hoverEnabled: true
                     acceptedButtons: coreButton.isRecall ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
+                    onPressed: coreHint.dismiss()
                     onClicked: (mouse) => {
                         root.controller.noteActivity()
                         if (!coreButton.isRecall) {
@@ -3036,54 +3082,16 @@ Item {
             }
 
             // Hover or focus (ct-states): a plate names the home pie and its
-            // key. PLACEHOLDER delay.
-            Timer {
-                id: tipDelay
-                interval: 600
-                running: clockTip.over && !clockTip.due
-                onTriggered: clockTip.due = true
-            }
-            Rectangle {
+            // key. A click on the clock puts it away at once (the maintainer,
+            // 2026-12-17, round 33).
+            HoverHint {
                 id: clockTip
-                antialiasing: true
                 objectName: "clockTip"
-                readonly property bool over: clockArea.containsMouse && !pie.open && !root.folded && root.dragging === ""
-                property bool due: false
-                onOverChanged: if (!over) due = false
-                // In and out as the ring does (motion studies of 2026-12-16).
-                property real shownT: over && due ? 1 : 0
-                Behavior on shownT {
-                    enabled: root.hoverMs > 0
-                    NumberAnimation { duration: root.hoverMs }
-                }
-                // A click on the clock puts it away at once, with no fade
-                // (the maintainer, 2026-12-17, round 33), until it is due
-                // again.
-                property bool clicked: false
-                onDueChanged: if (due) clicked = false
-                opacity: clicked ? 0 : shownT
-                visible: opacity > 0
-                // On the clock's screen side: above it on the bottom edge,
-                // below on the top, beside it on a side edge; kept on screen
-                // both ways, and sized with The Timepiece (TP-14).
-                readonly property string edge: root.controller.edge
-                readonly property real gap: 8 * root.drawScale
-                readonly property real wantX: edge === "left" ? clock.width + gap : edge === "right" ? -width - gap : (clock.width - width) / 2
-                readonly property real wantY: edge === "top" ? clock.height + gap : edge === "bottom" ? -height - gap : (clock.height - height) / 2
-                width: tip.implicitWidth + 16 * root.drawScale; height: tip.implicitHeight + 8 * root.drawScale
-                radius: height / 2
-                color: themePalette.window
-                border.color: themePalette.mid
-                x: Math.max(-clock.x + 4, Math.min(root.width - clock.x - width - 4, wantX))
-                y: Math.max(-clock.y + 4, Math.min(root.height - clock.y - height - 4, wantY))
-                Text {
-                    renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
-                    id: tip
-                    anchors.centerIn: parent
-                    text: "Home pie · Meta opens it at the pointer" // PLACEHOLDER (ct-states)
-                    color: themePalette.text
-                    font.pixelSize: Math.round(12 * root.drawScale)
-                }
+                timepiece: root
+                over: clockArea.containsMouse && !pie.open && !root.folded && root.dragging === ""
+                target: Qt.rect(0, 0, clock.width, clock.height)
+                bounds: Qt.rect(-clock.x, -clock.y, root.width, root.height)
+                text: "Home pie · Meta opens it at the pointer" // PLACEHOLDER (ct-states)
             }
 
             HoverHandler { id: beadHover; enabled: root.presence === "bead" }
@@ -3116,7 +3124,7 @@ Item {
                 enabled: root.presence !== "behind" && !(root.presence === "sliver" && !root.controller.revealed)
                 onPressed: (mouse) => {
                     root.controller.noteActivity()
-                    clockTip.clicked = true
+                    clockTip.dismiss()
                     const at = mapToItem(root, mouse.x, mouse.y)
                     if (root.presence === "bead") {
                         // Click opens it, click, hold and drag moves it (rule 4.18);
@@ -3194,6 +3202,14 @@ Item {
             }
             // A push into the edge brings it back (plate p. 96).
             HoverHandler { onHoveredChanged: if (hovered) root.controller.setSliverRevealed(true) }
+        }
+
+        // The status icons' and the core buttons' hints, over everything else.
+        Item {
+            id: hintLayer
+            objectName: "hintLayer"
+            anchors.fill: parent
+            z: 0.9
         }
 
         // Activity on an opened bead, and the pointer leaving a revealed sliver.
