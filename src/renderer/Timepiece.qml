@@ -482,7 +482,10 @@ Item {
     }
     function statusIcon(id, slice) {
         const off = slice.control && slice.control.type === "flip" && !slice.checked
-        if (id === "wifi") return off ? "network-wireless-disconnected" : "tt-wifi"
+        // The icon set's glyphs (artbook edition 5.17, p. 19, "Status and
+        // tray"): Wi-Fi switched off is the band's own offline glyph, and Night
+        // light has one glyph, dimmed with its switch.
+        if (id === "wifi") return off ? "tt-offline" : "tt-wifi"
         if (id === "bluetooth") return off ? "tt-bluetooth-off" : bluetoothIcon()
         if (id === "brightness") return "tt-sun"
         if (id === "volume") {
@@ -490,7 +493,7 @@ Item {
             return b && b.available && b.hasToggle && b.toggled ? "tt-mute" : "tt-volume"
         }
         if (id === "dnd") return "tt-dnd"
-        if (id === "nightlight") return off ? "redshift-status-off" : "redshift-status-on"
+        if (id === "nightlight") return "tt-nightlight"
         if (id === "battery") return power && power.charging ? "tt-charging" : power && power.low ? "tt-batlow" : "tt-battery"
         if (id === "trayapps") return "tt-apps"
         return ""
