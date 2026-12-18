@@ -10,6 +10,10 @@ For the next session on The Timepiece. Everything up to #174 is merged; in revie
 
 A tray icon or a status that leaves fades, and the others close the gap; the clock's ring and its hint fade in and out. What it does, and what the studies leave open (an icon that crosses the clock, one that arrives): `docs/status/2026-12-16-leaving-icons.md`.
 
+### Done since: three motion decisions of 2026-12-17 (round 33)
+
+An icon that has to cross the clock fades across it, one that arrives gets a gap that opens for it, and a click puts the clock's hint away at once: `docs/status/2026-12-17-tray-motion-r33.md`.
+
 ### Also open
 
 - Not explained: `renderer.timepiece` once stood still for an hour in a container (2026-12-16, 11 s of CPU used), and not in the runs since. If it happens again, take its stacks before ending it.
@@ -21,7 +25,7 @@ A tray icon or a status that leaves fades, and the others close the gap; the clo
 
 - **Where it is and how long its parts are:** the core's `Parts` (`src/core/placement.h`), one property on the controller, written as a whole and never worked out from the controller's own answers. That was the binding loop of #163.
 - **Every change of place or shape** is one transition, `pose` in `Timepiece.qml`: the outline, how far it is folded (`bead`) and which face shows (`faces`). `ClockFace.qml` draws from those numbers (`fold`, `weights`) and starts no transition of its own for them, so plate and contents agree in every frame. The table of every animation against the five faces is in `docs/status/2026-12-16-face-motion.md`.
-- **An icon that leaves** is the exception: the layout, the input region and what the host publishes change at once, and only the drawing catches up (`closeBands()` in `Timepiece.qml`, `leaving` rows in `BandIconModel`).
+- **An icon that leaves, arrives or crosses the clock** is the exception: the layout, the input region and what the host publishes change at once, and only the drawing catches up (`closeBands()` in `Timepiece.qml`, `leaving` rows in `BandIconModel`, `crossingAt`).
 - **The time** is written by one object, `TimeFormat.qml`, for the faces, the bead's length, the screen reader and the schedules. `src/host/plasmatime.*` follows Plasma's files.
 - **What costs frames:** nothing may run while nothing happens. Seconds are followed only where the second hand can be seen (`secondsSeen`); e2e `idle` counts the frames.
 - **Controls in Tray settings** are drawn whole here. Plasma gives the host Breeze's control style, and a style's own text does not survive a background of ours.
