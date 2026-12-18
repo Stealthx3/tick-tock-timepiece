@@ -1807,9 +1807,9 @@ motion)
     # missing or render from weird places"): each presence transition is
     # sampled frame by frame (D-Bus Frame, as fast as it answers) at twice
     # the standard durations (--motion 2), and checked: an animation runs
-    # (several distinct frames), its first frame is where The Timepiece was
-    # drawn before (within 6 px), and its last is where it belongs
-    # (ClockRect, within 2 px). Coming back from behind a fullscreen app it
+    # (several distinct frames of the clock's place or size), its first
+    # frame is where The Timepiece was drawn before (within 6 px), and its
+    # last is where it belongs, at its size (ClockRect, within 2 px). Coming back from behind a fullscreen app it
     # fades in where it now belongs, after a dodge that happened unseen,
     # never sliding from its old spot. TICKTOCK_TEST_SCALE runs it at a
     # fractional output scale.
@@ -1842,16 +1842,22 @@ motion)
         "$@"
         wait "$sampler"
     }
-    # moved name from-centre: animated, from there, to ClockRect.
+    # moved name from-centre: animated, from there, to ClockRect. A frame
+    # is the drawn clock's centre and size: a woken bead opens and refolds
+    # with its clock on the bead's spot when the layout of its zone fits
+    # there (the maintainer, 2026-12-18), so only its size changes, the
+    # bead's growing to the open clock's and back, while the parts unfold
+    # (folded). The last frame is the clock as it now belongs, size too.
     moved() {
         target=$(prop ClockRect)
         res=$(awk -F'[|,]' -v from="$2" -v t="$target" '
             BEGIN { split(from, f, ","); split(t, c, ","); tx = c[1] + c[3] / 2; ty = c[2] + c[4] / 2 }
-            NF >= 6 { n++; x[n] = $1; y[n] = $2; k = sprintf("%.0f,%.0f", $1, $2); if (!(k in seen)) { seen[k] = 1; d++ } }
+            NF >= 6 { n++; x[n] = $1; y[n] = $2; w[n] = $3; hh[n] = $4; k = sprintf("%.0f,%.0f,%.0f,%.0f", $1, $2, $3, $4); if (!(k in seen)) { seen[k] = 1; d++ } }
             END {
                 if (n == 0) { print "no-frames"; exit }
                 d0 = sqrt((x[1] - f[1]) ^ 2 + (y[1] - f[2]) ^ 2); d1 = sqrt((x[n] - tx) ^ 2 + (y[n] - ty) ^ 2)
-                printf "%s first-off=%.1f last-off=%.1f distinct=%d frames=%d", (d0 <= 6 && d1 <= 2 && d >= 4) ? "ok" : "bad", d0, d1, d, n }' "$h/frames-$1")
+                s1 = w[n] - c[3]; if (s1 < 0) s1 = -s1; s = hh[n] - c[4]; if (s < 0) s = -s; if (s > s1) s1 = s
+                printf "%s first-off=%.1f last-off=%.1f last-size-off=%.1f distinct=%d frames=%d", (d0 <= 6 && d1 <= 2 && s1 <= 2 && d >= 4) ? "ok" : "bad", d0, d1, s1, d, n }' "$h/frames-$1")
         info "$1: from $2 to $target: $res"
         checkmatch "$1-animates-from-where-it-was" "ok *" "$res"
     }
