@@ -2137,19 +2137,24 @@ private Q_SLOTS:
         QTest::addColumn<QPoint>("drop");
         QTest::addColumn<QString>("placement");
         QTest::addColumn<QString>("clockAt"); // where the clock is in the opened Timepiece: start, middle, end
-        QTest::addRow("bottom-right corner") << QPoint(1278, 798) << u"bottom-right"_s << u"end"_s;
-        QTest::addRow("bottom edge, right zone") << QPoint(1080, 798) << u"bottom-right"_s << u"end"_s;
-        QTest::addRow("bottom-left corner") << QPoint(2, 798) << u"bottom-left"_s << u"start"_s;
-        QTest::addRow("bottom edge, middle") << QPoint(760, 798) << u"bottom-center"_s << u"middle"_s;
-        QTest::addRow("top edge, right zone") << QPoint(1100, 2) << u"top-right"_s << u"end"_s;
-        QTest::addRow("right edge, bottom zone") << QPoint(1278, 560) << u"right-bottom"_s << u"end"_s;
-        QTest::addRow("left edge, top zone") << QPoint(2, 260) << u"left-top"_s << u"start"_s;
+        // Quarter fans only in a real corner; elsewhere the half fan of the
+        // edge, the aligned look too (the maintainer, 2026-12-18).
+        QTest::addColumn<bool>("quarterFan");
+        QTest::addRow("bottom-right corner") << QPoint(1278, 798) << u"bottom-right"_s << u"end"_s << true;
+        QTest::addRow("bottom edge, right zone") << QPoint(1080, 798) << u"bottom-right"_s << u"end"_s << false;
+        QTest::addRow("bottom-left corner") << QPoint(2, 798) << u"bottom-left"_s << u"start"_s << true;
+        QTest::addRow("bottom edge, middle") << QPoint(760, 798) << u"bottom-center"_s << u"middle"_s << false;
+        QTest::addRow("top edge, right zone") << QPoint(1100, 2) << u"top-right"_s << u"end"_s << false;
+        QTest::addRow("right edge, bottom zone") << QPoint(1278, 560) << u"right-bottom"_s << u"end"_s << false;
+        QTest::addRow("right edge, bottom corner") << QPoint(1279, 790) << u"right-bottom"_s << u"end"_s << true;
+        QTest::addRow("left edge, top zone") << QPoint(2, 260) << u"left-top"_s << u"start"_s << false;
     }
     void wokenBeadTakesTheLookOfWhereItSits()
     {
         QFETCH(QPoint, drop);
         QFETCH(QString, placement);
         QFETCH(QString, clockAt);
+        QFETCH(bool, quarterFan);
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
         QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("bottom-center"));
@@ -2220,6 +2225,11 @@ private Q_SLOTS:
         } else {
             QVERIFY2(lo > start + 1 && hi < end - 1, qPrintable(u"clock %1 to %2 in %3 to %4"_s.arg(lo).arg(hi).arg(start).arg(end)));
         }
+        // The fan from its clock: a quarter only in a real corner.
+        QVariantMap fan;
+        QVERIFY(QMetaObject::invokeMethod(m_controller, "fanAt", Q_RETURN_ARG(QVariantMap, fan),
+                                          Q_ARG(qreal, vertical ? bead.y() : bead.x()), Q_ARG(qreal, 0), Q_ARG(bool, true), Q_ARG(bool, true)));
+        QCOMPARE(fan.value(u"corner"_s).toBool(), quarterFan);
         // Afterwards (rule 4.18): it stays where it woke, and left alone it
         // folds back into the bead on the same spot.
         m_view->setProperty("motionScale", 0.0);

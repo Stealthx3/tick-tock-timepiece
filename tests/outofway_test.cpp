@@ -355,13 +355,15 @@ private Q_SLOTS:
         QTest::addColumn<double>("y");
         QTest::addColumn<int>("zoneIndex"); // a Placement
         QTest::addColumn<int>("clockAt"); // -1 the start of its footprint, 0 between, +1 the end
-        QTest::addRow("bottom-right corner") << 1919.0 << 1079.0 << int(Placement::BottomRight) << 1;
-        QTest::addRow("bottom, right of the middle") << 1500.0 << 1079.0 << int(Placement::BottomRight) << 1;
-        QTest::addRow("bottom-left corner") << 3.0 << 1079.0 << int(Placement::BottomLeft) << -1;
-        QTest::addRow("bottom, middle") << 1100.0 << 1079.0 << int(Placement::BottomCenter) << 0;
-        QTest::addRow("top, left") << 300.0 << 0.0 << int(Placement::TopLeft) << -1;
-        QTest::addRow("left, low") << 0.0 << 800.0 << int(Placement::LeftBottom) << 1;
-        QTest::addRow("right, high") << 1919.0 << 200.0 << int(Placement::RightTop) << -1;
+        QTest::addColumn<bool>("corner"); // in a real corner: quarter fans
+        QTest::addRow("bottom-right corner") << 1919.0 << 1079.0 << int(Placement::BottomRight) << 1 << true;
+        QTest::addRow("bottom, right of the middle") << 1500.0 << 1079.0 << int(Placement::BottomRight) << 1 << false;
+        QTest::addRow("bottom-left corner") << 3.0 << 1079.0 << int(Placement::BottomLeft) << -1 << true;
+        QTest::addRow("bottom, middle") << 1100.0 << 1079.0 << int(Placement::BottomCenter) << 0 << false;
+        QTest::addRow("top, left") << 300.0 << 0.0 << int(Placement::TopLeft) << -1 << false;
+        QTest::addRow("left, low") << 0.0 << 800.0 << int(Placement::LeftBottom) << 1 << false;
+        QTest::addRow("left, bottom corner") << 0.0 << 1070.0 << int(Placement::LeftBottom) << 1 << true;
+        QTest::addRow("right, high") << 1919.0 << 200.0 << int(Placement::RightTop) << -1 << false;
     }
     void openedBeadTakesItsZonesLayout()
     {
@@ -370,6 +372,7 @@ private Q_SLOTS:
         QFETCH(int, zoneIndex);
         const auto zone = Placement(zoneIndex);
         QFETCH(int, clockAt);
+        QFETCH(bool, corner);
         OutOfWay o = make();
         o.setParts({44, 44, 80, 60, 130});
         o.setWindows({maximized("editor")});
@@ -380,6 +383,7 @@ private Q_SLOTS:
         QCOMPARE(o.state().presence, Presence::OpenBead);
         QCOMPARE(o.state().placement, zone);
         QCOMPARE(o.state().centeredLayout, clockAt == 0);
+        QCOMPARE(o.state().corner, corner);
         QCOMPARE(o.state().clock, bead);
         const Rect f = o.state().footprint;
         QVERIFY(screen.contains(f));

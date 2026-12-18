@@ -62,6 +62,11 @@ struct OutOfWayState {
     /// The layout: centered (the clock in the middle, icons split evenly) or
     /// aligned to the corner (the clock at the corner end, rule 4.8).
     bool centeredLayout = true;
+    /// In a real corner: at a placement aligned to a corner (rule 4.8), and
+    /// an opened bead only when it sits at that placement's own spot, at the
+    /// corner end of its edge. Its fans are quarter fans only then (rule 4.2;
+    /// the maintainer, 2026-12-18: "only in a real corner").
+    bool corner = false;
     /// Why, for logs and tests: "default free", "dodged", "no room",
     /// "bead opened", "fullscreen", "borderless fullscreen", "maximized media".
     std::string reason;

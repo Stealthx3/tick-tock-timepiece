@@ -4,6 +4,7 @@
 #include "outofway.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <utility>
 
@@ -184,6 +185,7 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
     s.reason = std::move(reason);
     s.dodged = presence == Presence::Placed && p != m_config.defaultPlacement;
     s.centeredLayout = isCentered(p);
+    s.corner = isInCorner(p);
     const Edge edge = edgeOf(p);
     const Rect full = footprintAt(p);
     switch (presence) {
@@ -229,6 +231,10 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
             s.clock = {f.x + off, f.y + f.height / 2};
         }
         s.footprint = f;
+        // Aligned, it is in the corner only where the placement itself sits;
+        // woken further along the edge it has the aligned look but not the
+        // corner's quarter fans (the maintainer, 2026-12-18).
+        s.corner = s.corner && std::abs(isVertical(p) ? f.y - full.y : f.x - full.x) < 0.5;
         break;
     }
     case Presence::Sliver:
