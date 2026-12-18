@@ -145,8 +145,8 @@ struct Parts {
     }
     /// Rule 4.22: folded into the bead the clock is 75 % of its size.
     static constexpr double beadScale = 0.75;
-    /// Laid out centered: at the centered placements, and an opened bead on
-    /// any edge.
+    /// Laid out centered: at the centered placements, and an opened bead in
+    /// their zones.
     Extent centered() const
     {
         return {before + clock + after, thickness, before + clock / 2};

@@ -36,7 +36,7 @@ struct WindowInfo {
 enum class Presence {
     Placed, ///< At a placement: the default, or one it dodged to (rule 4.17).
     Bead, ///< Folded into its clock: no placement is free (rule 4.18).
-    OpenBead, ///< The bead was clicked: the default layout where the bead sits, until it folds back (rule 4.18).
+    OpenBead, ///< The bead was clicked: opened where the bead sits, in the layout of its zone, until it folds back (rule 4.18).
     Sliver, ///< A thin line on its edge over a maximized window playing media (rule 4.19).
     Behind, ///< Wholly behind a fullscreen app (rule 4.20).
 };
@@ -108,7 +108,10 @@ public:
         return m_held;
     }
 
-    /// A click on the bead: open the default layout where the bead sits.
+    /// A click on the bead: open The Timepiece where the bead sits, laid out
+    /// as at the placement of the bead's zone (state().placement): aligned
+    /// near an end of its edge, centered near the middle (the maintainer,
+    /// 2026-12-18).
     void openBead(double nowMs);
     /// The bead dragged and dropped at `to` (rule 4.18: "click, hold and drag
     /// moves the bead to any edge"): it settles onto the nearest edge at that

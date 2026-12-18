@@ -127,10 +127,10 @@ QVariantMap TimepieceController::fanAt(qreal along, qreal radius, bool quarterHo
 {
     const OutOfWayState &s = m_core->state();
     const Edge e = edgeOf(s.placement);
-    // In an opened bead the layout is the centered one, so its fans are half
-    // circles; otherwise the placement decides, and whether a quarter holds
-    // the fan's slices when it opens from a band (LW-11).
-    const FanFacing usual = s.presence == Presence::OpenBead ? fanFacing(e) : fanFacing(s.placement, quarterHolds, fromClock);
+    // The placement decides, an opened bead's too (it takes the layout of
+    // its zone, the maintainer, 2026-12-18), and whether a quarter holds the
+    // fan's slices when it opens from a band (LW-11).
+    const FanFacing usual = fanFacing(s.placement, quarterHolds, fromClock);
     const Point at = fanApex(e, s.footprint, m_pillThickness, along);
     const FanPlacement fit = radius > 0 ? fittingFan(usual, e, at, radius, fromQt(m_screen)) : FanPlacement{usual, at};
     const FanFacing &f = fit.facing;
