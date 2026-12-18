@@ -4,6 +4,7 @@
 #include "outofway.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <utility>
 
@@ -184,6 +185,7 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
     s.reason = std::move(reason);
     s.dodged = presence == Presence::Placed && p != m_config.defaultPlacement;
     s.centeredLayout = isCentered(p);
+    s.corner = isInCorner(p);
     const Edge edge = edgeOf(p);
     const Rect full = footprintAt(p);
     switch (presence) {
@@ -203,14 +205,20 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
         break;
     }
     case Presence::OpenBead: {
-        // The default (centered) layout right where the bead sits, running
-        // along the side edge if the bead is on one (rule 4.18); it moves in
-        // from the edge as far as it must to fit (motion studies, beadopen).
+        // Right where the bead sits, running along the side edge if the bead
+        // is on one (rule 4.18), with the layout of the zone the bead is in:
+        // p, the placement on its edge whose clock spot is nearest (moveBead),
+        // so aligned to the right end near the right end of an edge, to the
+        // left near the left, centered near the middle, and to the top or
+        // bottom end of a side edge, whatever the default placement (the
+        // maintainer, 2026-12-18; before, always the centered layout). The
+        // clock stays on the bead's spot; the rest moves in from the edge as
+        // far as it must to fit (motion studies, beadopen).
         const Point bead = m_beadSpot.value_or(clockAt(p));
-        const Extent e = m_parts.centered();
-        const double off = e.centeredClockOffset();
+        const Point home = clockAt(p);
+        // From the start of the footprint (left or top) to the clock, as at p.
+        const double off = isVertical(p) ? home.y - full.y : home.x - full.x;
         Rect f = full;
-        (isVertical(p) ? f.height : f.width) = e.length;
         // Longer than the edge between its margins (many tray icons on a
         // side edge): centred on the screen. std::clamp with its bounds the
         // wrong way round is undefined (TP-05).
@@ -223,7 +231,10 @@ void OutOfWay::place(Presence presence, Placement p, std::string reason)
             s.clock = {f.x + off, f.y + f.height / 2};
         }
         s.footprint = f;
-        s.centeredLayout = true;
+        // Aligned, it is in the corner only where the placement itself sits;
+        // woken further along the edge it has the aligned look but not the
+        // corner's quarter fans (the maintainer, 2026-12-18).
+        s.corner = s.corner && std::abs(isVertical(p) ? f.y - full.y : f.x - full.x) < 0.5;
         break;
     }
     case Presence::Sliver:

@@ -264,12 +264,16 @@ private Q_SLOTS:
         QCOMPARE(o.state().placement, Placement::BottomRight);
         QCOMPARE(o.state().footprint, (Rect{1914 - 174, 1030, 174, 44}));
         o.setHeld(false);
-        // An opened bead is centered along its edge, a side edge too.
+        // An opened bead takes the layout of its zone, on a side edge too (the
+        // maintainer, 2026-12-18): near the top of the right edge, aligned to
+        // its top end at its own length, the clock on the bead's spot.
         o.setParts(parts);
         o.setWindows({maximized("editor")});
         o.moveBead({1919, 500});
+        QCOMPARE(o.state().placement, Placement::RightTop);
         o.openBead(0);
-        QCOMPARE(o.state().footprint.height, 244.0);
+        QVERIFY(!o.state().centeredLayout);
+        QCOMPARE(o.state().footprint, (Rect{1870, 500 - 52, 44, 234}));
         QCOMPARE(o.state().clock, (Point{1892, 500}));
     }
 
@@ -311,7 +315,7 @@ private Q_SLOTS:
         o.setWindows({maximized("editor")});
         o.openBead(1000);
         QCOMPARE(o.state().presence, Presence::OpenBead);
-        QVERIFY(o.state().centeredLayout);
+        QVERIFY(!o.state().centeredLayout); // the bead is in the bottom-right corner (LW-77)
         QCOMPARE(o.state().footprint.width, 300.0);
         QCOMPARE(o.rebeadDeadline().value(), 7000.0);
         o.advance(6000);
@@ -324,17 +328,80 @@ private Q_SLOTS:
         QVERIFY(!o.rebeadDeadline());
     }
 
-    void openedBeadInACornerMovesInFromTheEdge()
+    // In a corner it opens aligned to that corner, the clock on the bead
+    // (the maintainer, 2026-12-18; it used to open centered, moved in).
+    void openedBeadInACornerIsAlignedToIt()
     {
         OutOfWay o = make();
         o.setWindows({window("editor", {600, 600, 700, 470})});
         o.setWindows({maximized("editor")});
         QCOMPARE(o.state().placement, Placement::BottomRight);
+        const Point bead = o.state().clock;
         o.openBead(0);
         QCOMPARE(o.state().presence, Presence::OpenBead);
         QVERIFY(screen.contains(o.state().footprint));
         QCOMPARE(o.state().footprint.right(), 1914.0);
-        QVERIFY(o.state().centeredLayout);
+        QVERIFY(!o.state().centeredLayout);
+        QCOMPARE(o.state().clock, bead);
+        QCOMPARE(o.state().clock.x, 1914.0 - 22);
+    }
+
+    // The maintainer, 2026-12-18: woken, the bead opens with the layout of
+    // the zone it sits in (the placement on its edge whose clock spot is
+    // nearest), not of the default placement, from the bead's own spot.
+    void openedBeadTakesItsZonesLayout_data()
+    {
+        QTest::addColumn<double>("x");
+        QTest::addColumn<double>("y");
+        QTest::addColumn<int>("zoneIndex"); // a Placement
+        QTest::addColumn<int>("clockAt"); // -1 the start of its footprint, 0 between, +1 the end
+        QTest::addColumn<bool>("corner"); // in a real corner: quarter fans
+        QTest::addRow("bottom-right corner") << 1919.0 << 1079.0 << int(Placement::BottomRight) << 1 << true;
+        QTest::addRow("bottom, right of the middle") << 1500.0 << 1079.0 << int(Placement::BottomRight) << 1 << false;
+        QTest::addRow("bottom-left corner") << 3.0 << 1079.0 << int(Placement::BottomLeft) << -1 << true;
+        QTest::addRow("bottom, middle") << 1100.0 << 1079.0 << int(Placement::BottomCenter) << 0 << false;
+        QTest::addRow("top, left") << 300.0 << 0.0 << int(Placement::TopLeft) << -1 << false;
+        QTest::addRow("left, low") << 0.0 << 800.0 << int(Placement::LeftBottom) << 1 << false;
+        QTest::addRow("left, bottom corner") << 0.0 << 1070.0 << int(Placement::LeftBottom) << 1 << true;
+        QTest::addRow("right, high") << 1919.0 << 200.0 << int(Placement::RightTop) << -1 << false;
+    }
+    void openedBeadTakesItsZonesLayout()
+    {
+        QFETCH(double, x);
+        QFETCH(double, y);
+        QFETCH(int, zoneIndex);
+        const auto zone = Placement(zoneIndex);
+        QFETCH(int, clockAt);
+        QFETCH(bool, corner);
+        OutOfWay o = make();
+        o.setParts({44, 44, 80, 60, 130});
+        o.setWindows({maximized("editor")});
+        o.moveBead({x, y});
+        QCOMPARE(o.state().placement, zone);
+        const Point bead = o.state().clock;
+        o.openBead(0);
+        QCOMPARE(o.state().presence, Presence::OpenBead);
+        QCOMPARE(o.state().placement, zone);
+        QCOMPARE(o.state().centeredLayout, clockAt == 0);
+        QCOMPARE(o.state().corner, corner);
+        QCOMPARE(o.state().clock, bead);
+        const Rect f = o.state().footprint;
+        QVERIFY(screen.contains(f));
+        const bool side = isVertical(zone);
+        QCOMPARE(side ? f.height : f.width, clockAt == 0 ? 44.0 + 140 : 44.0 + 130);
+        const double start = side ? f.y : f.x, end = side ? f.bottom() : f.right(), c = side ? bead.y : bead.x;
+        if (clockAt < 0) {
+            QCOMPARE(c, start + 22);
+        } else if (clockAt > 0) {
+            QCOMPARE(c, end - 22);
+        } else {
+            QCOMPARE(c, start + 80 + 22);
+        }
+        // Afterwards it stays where it woke (rule 4.18): left alone it folds
+        // back on the same spot.
+        o.advance(6000);
+        QCOMPARE(o.state().presence, Presence::Bead);
+        QCOMPARE(o.state().clock, bead);
     }
 
     void openedBeadHeldOpenByAPie()

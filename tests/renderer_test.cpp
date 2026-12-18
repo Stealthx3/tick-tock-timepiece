@@ -2218,6 +2218,119 @@ private Q_SLOTS:
         QVERIFY(m_controller->property("vertical").toBool());
     }
 
+    // Woken, the bead opens with the look of the zone it sits in now, not of
+    // its default placement (the maintainer, 2026-12-18): right-aligned near
+    // the right end of an edge, left-aligned near the left, centered near the
+    // middle; on a side edge aligned to its top or bottom end (no side
+    // placement is centered). The zones are the placements' own: the one on
+    // the bead's edge whose clock spot is nearest. It opens from the bead's
+    // spot, not from home. The default stays bottom center throughout.
+    void wokenBeadTakesTheLookOfWhereItSits_data()
+    {
+        QTest::addColumn<QPoint>("drop");
+        QTest::addColumn<QString>("placement");
+        QTest::addColumn<QString>("clockAt"); // where the clock is in the opened Timepiece: start, middle, end
+        // Quarter fans only in a real corner; elsewhere the half fan of the
+        // edge, the aligned look too (the maintainer, 2026-12-18).
+        QTest::addColumn<bool>("quarterFan");
+        QTest::addRow("bottom-right corner") << QPoint(1278, 798) << u"bottom-right"_s << u"end"_s << true;
+        QTest::addRow("bottom edge, right zone") << QPoint(1080, 798) << u"bottom-right"_s << u"end"_s << false;
+        QTest::addRow("bottom-left corner") << QPoint(2, 798) << u"bottom-left"_s << u"start"_s << true;
+        QTest::addRow("bottom edge, middle") << QPoint(760, 798) << u"bottom-center"_s << u"middle"_s << false;
+        QTest::addRow("top edge, right zone") << QPoint(1100, 2) << u"top-right"_s << u"end"_s << false;
+        QTest::addRow("right edge, bottom zone") << QPoint(1278, 560) << u"right-bottom"_s << u"end"_s << false;
+        QTest::addRow("right edge, bottom corner") << QPoint(1279, 790) << u"right-bottom"_s << u"end"_s << true;
+        QTest::addRow("left edge, top zone") << QPoint(2, 260) << u"left-top"_s << u"start"_s << false;
+    }
+    void wokenBeadTakesTheLookOfWhereItSits()
+    {
+        QFETCH(QPoint, drop);
+        QFETCH(QString, placement);
+        QFETCH(QString, clockAt);
+        QFETCH(bool, quarterFan);
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("bottom-center"));
+        // Frames of the corner case: the bead, halfway open, open.
+        const QByteArray shots = placement == u"bottom-right"_s && drop.x() > 1200 ? qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT") : QByteArray();
+        // Set before the bead exists (a new delay starts the core afresh).
+        m_controller->setProperty("rebeadDelay", shots.isEmpty() ? 1000 : 4000);
+        QMetaObject::invokeMethod(m_controller, "setWindows",
+                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
+        const auto clear = qScopeGuard([&] {
+            m_view->setProperty("motionScale", 0.0);
+            QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList{}));
+        });
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+        // Dragged there by hand, slowly enough not to be flicked on.
+        const QPoint c = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mousePress(w, Qt::LeftButton, {}, c);
+        QPoint p = c;
+        for (int i = 1; i <= 10; ++i) {
+            p = c + (drop - c) * i / 10;
+            QTest::mouseMove(w, p);
+        }
+        QCOMPARE(m_view->property("dragging").toString(), QStringLiteral("bead"));
+        QTest::qWait(200); // held still: no flick
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+        QCOMPARE(m_controller->property("placement").toString(), placement);
+        const QPointF bead = m_controller->property("clock").toPointF();
+        QTRY_COMPARE(m_view->property("clockRect").toRectF().center(), bead);
+
+        const auto shot = [&](const char *name) {
+            if (!shots.isEmpty()) {
+                QVERIFY(w->grabWindow().save(QString::fromLocal8Bit(shots) + QStringLiteral("-bead-wake-") + QLatin1String(name) + QStringLiteral(".png")));
+            }
+        };
+        shot("0-bead");
+        if (!shots.isEmpty()) {
+            m_view->setProperty("motionScale", 2.0); // the opening at 1200 ms, caught halfway
+        }
+        QTest::mouseClick(w, Qt::LeftButton, {}, bead.toPoint());
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("open-bead"));
+        if (!shots.isEmpty()) {
+            QTest::qWait(600);
+            shot("1-mid");
+            QTest::qWait(1200);
+            QTRY_VERIFY(!m_view->property("morphing").toBool());
+            shot("2-open");
+        }
+        // The look of the zone it sits in, whatever the default.
+        QCOMPARE(m_controller->property("placement").toString(), placement);
+        QCOMPARE(m_controller->property("centeredLayout").toBool(), clockAt == u"middle"_s);
+        // It opens from the bead's spot: the clock stays where the bead was.
+        QCOMPARE(m_controller->property("clock").toPointF(), bead);
+        QTRY_COMPARE(m_view->property("clockRect").toRectF().center(), bead);
+        // Drawn that way: the clock at the end of the pills it sits at, or
+        // between them when centered.
+        const QRectF fp = m_controller->property("footprint").toRectF();
+        const QRectF clock = m_view->property("clockRect").toRectF();
+        const bool vertical = m_controller->property("vertical").toBool();
+        const double start = vertical ? fp.top() : fp.left(), end = vertical ? fp.bottom() : fp.right();
+        const double lo = vertical ? clock.top() : clock.left(), hi = vertical ? clock.bottom() : clock.right();
+        QVERIFY(QRectF(0, 0, 1280, 800).contains(fp));
+        QVERIFY2(fp.contains(clock.adjusted(0.5, 0.5, -0.5, -0.5)), qPrintable(u"footprint %1,%2 %3x%4"_s.arg(fp.x()).arg(fp.y()).arg(fp.width()).arg(fp.height())));
+        if (clockAt == u"start"_s) {
+            QVERIFY2(qAbs(lo - start) < 0.5, qPrintable(u"clock from %1, footprint from %2"_s.arg(lo).arg(start)));
+        } else if (clockAt == u"end"_s) {
+            QVERIFY2(qAbs(hi - end) < 0.5, qPrintable(u"clock to %1, footprint to %2"_s.arg(hi).arg(end)));
+        } else {
+            QVERIFY2(lo > start + 1 && hi < end - 1, qPrintable(u"clock %1 to %2 in %3 to %4"_s.arg(lo).arg(hi).arg(start).arg(end)));
+        }
+        // The fan from its clock: a quarter only in a real corner.
+        QVariantMap fan;
+        QVERIFY(QMetaObject::invokeMethod(m_controller, "fanAt", Q_RETURN_ARG(QVariantMap, fan),
+                                          Q_ARG(qreal, vertical ? bead.y() : bead.x()), Q_ARG(qreal, 0), Q_ARG(bool, true), Q_ARG(bool, true)));
+        QCOMPARE(fan.value(u"corner"_s).toBool(), quarterFan);
+        // Afterwards (rule 4.18): it stays where it woke, and left alone it
+        // folds back into the bead on the same spot.
+        m_view->setProperty("motionScale", 0.0);
+        QTRY_COMPARE_WITH_TIMEOUT(m_controller->property("presence").toString(), QStringLiteral("bead"), 6000);
+        QCOMPARE(m_controller->property("placement").toString(), placement);
+        QCOMPARE(m_controller->property("clock").toPointF(), bead);
+    }
+
     // Rules 4.12 and 4.14: a tray app asking for attention shows with its
     // icon; a click activates it; a right-click opens its own menu as a fan
 
