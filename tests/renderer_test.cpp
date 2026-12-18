@@ -2920,6 +2920,13 @@ private Q_SLOTS:
         QVERIFY(bySlice[QStringLiteral("dnd")].toMap().value(QStringLiteral("flip")).toBool());
         QVERIFY(!bySlice[QStringLiteral("dnd")].toMap().value(QStringLiteral("checked")).toBool());
         QVERIFY(bySlice[QStringLiteral("nightlight")].toMap().value(QStringLiteral("checked")).toBool());
+        // Every status slice draws the icon set's glyph (artbook edition 5.17,
+        // p. 19, "Status and tray"): Night light's is its own.
+        for (auto it = bySlice.cbegin(); it != bySlice.cend(); ++it) {
+            const QString icon = it.value().toMap().value(QStringLiteral("icon")).toString();
+            QVERIFY2(icon.isEmpty() || icon.startsWith(QLatin1String("tt-")), qPrintable(it.key() + QLatin1String(": ") + icon));
+        }
+        QCOMPARE(bySlice[QStringLiteral("nightlight")].toMap().value(QStringLiteral("icon")).toString(), QStringLiteral("tt-nightlight"));
 
         // A click on a flip slice flips its binding and the pie stays open (rule 2.26).
         QPoint p = slicePoint(pie, QStringLiteral("Do not disturb"));

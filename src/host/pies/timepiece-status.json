@@ -33,7 +33,7 @@
     {
       "id": "nightlight",
       "label": "Night light",
-      "icon": "redshift-status-on"
+      "icon": "tt-nightlight"
     },
     {
       "id": "battery",
