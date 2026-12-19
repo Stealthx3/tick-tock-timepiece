@@ -1967,10 +1967,14 @@ motion)
     settle() { i=0; while [ "$i" -lt 60 ] && [ "$(prop Morphing)" = "boolean true" ]; do sleep 0.1; i=$((i + 1)); done; sleep 0.3; }
     settle
     centre() { prop Frame | cut -d'|' -f1 | cut -d, -f1,2; }
+    # A busy machine may start or draw a transition late: one still running
+    # at the end is recorded to its own end (6 s more at most).
     sample() { # tenths name: frames into $h/frames-<name>, one per line
         f="$h/frames-$2"; : >"$f"
-        end=$(( $(date +%s%N) + $1 * 100000000 ))
+        end=$(( $(date +%s%N) + $1 * 100000000 )); last=$((end + 6000000000))
         while [ "$(date +%s%N)" -lt "$end" ]; do printf '%s\n' "$(prop Frame)" >>"$f"; done
+        while [ "$(date +%s%N)" -lt "$last" ] && [ "$(prop Morphing)" = "boolean true" ]; do printf '%s\n' "$(prop Frame)" >>"$f"; done
+        printf '%s\n' "$(prop Frame)" >>"$f"
     }
     # during tenths name command...: sampling starts before the command, so
     # the first frame is from before the move.
