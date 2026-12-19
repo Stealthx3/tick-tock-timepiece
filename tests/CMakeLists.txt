@@ -230,7 +230,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
     if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE AND TARGET KF6::StatusNotifierItem AND TARGET Qt6::Widgets)
         add_executable(timepiece-test-trayapp e2e/trayapp.cpp)
         target_link_libraries(timepiece-test-trayapp PRIVATE Qt6::Widgets Qt6::DBus KF6::StatusNotifierItem)
-        list(APPEND _cases tray peek trayrules trayband plasmatray)
+        list(APPEND _cases tray traylive peek trayrules trayband plasmatray)
         set(_trayapp $<TARGET_FILE:timepiece-test-trayapp>)
     else()
         set(_trayapp none)

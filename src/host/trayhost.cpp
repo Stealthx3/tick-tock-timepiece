@@ -6,12 +6,16 @@
 
 #ifdef TICKTOCK_TIMEPIECE_HAVE_CONTEXTPIES
 #include <contextmenu.h>
+#include <latecontent.h>
 #include <menureaders.h>
+#include <menuwatch.h>
 #include <slotmemory.h>
 
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QStandardPaths>
+#include <QTimer>
 #endif
 
 #include <QCoreApplication>
@@ -641,7 +645,9 @@ void TrayHost::requestMenu(const QString &id)
         return;
     }
     const int mark = m_activePie->mark();
-    fetchDBusMenuLayoutAsync(i->service, i->menuPath, this, [this, id, mark](const QVariant &layout) {
+    // Heard from before the menu is read, so no change is missed.
+    const std::shared_ptr<Followed> opening = watchMenu(id, i->service, i->menuPath);
+    fetchDBusMenuLayoutAsync(i->service, i->menuPath, this, [this, id, mark, opening](const QVariant &layout) {
         // Another program's pie opened meanwhile: the person moved on, and
         // opening this one would close theirs (one pie at a time).
         if (m_activePie->otherOpenedSince(mark)) {
@@ -651,11 +657,137 @@ void TrayHost::requestMenu(const QString &id)
         }
         // The item may have gone, or changed, while the menu was read.
         const Item *now = find(id);
-        Q_EMIT menuReady(id, now ? menuDocument(*now, layout) : QString());
+        const QString json = now ? menuDocument(*now, layout, opening.get()) : QString();
+        m_opening = opening;
+        Q_EMIT menuReady(id, json);
+        m_opening.reset(); // no pie opened with it: nothing to follow
     });
 }
 
-QString TrayHost::menuDocument(const Item &item, const QVariant &layout) const
+#ifdef TICKTOCK_TIMEPIECE_HAVE_CONTEXTPIES
+namespace cp = ticktock::contextpies;
+
+struct TrayHost::Followed {
+    QString id, service, menuPath;
+    cp::TranslateOptions options; ///< As its pie opened, without the memory.
+    bool remembered = false; ///< Laid out with the slot memory.
+    cp::SourceMenu opened; ///< The menu as its pie opened with it.
+    QString document; ///< What the pie shows.
+    std::unique_ptr<cp::MenuWatch> watch;
+};
+
+namespace
+{
+/// PLACEHOLDER location, tick-tock-context-pies' own (its docs/dbus-api.md).
+QString slotMemoryPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + u"/tick-tock/context-pie-slots"_s;
+}
+
+/// The app's menu for the translator. Every leaf is "tray.menu", with the
+/// DBusMenu id as its ref.
+cp::SourceMenu sourceMenu(const cp::DBusMenuNode &node, const QString &service, const QString &menuPath, const QString &id)
+{
+    cp::SourceMenu menu = cp::dbusMenuSource(node, service, menuPath);
+    menu.actionType = "tray.menu";
+    menu.actionArgs = {{"item", id.toStdString()}};
+    return menu;
+}
+
+QVariantList slicesOf(const QList<cp::LateChange> &changes)
+{
+    QVariantList out;
+    for (const cp::LateChange &change : changes) {
+        out << QVariantMap{{u"path"_s, change.path}, {u"item"_s, QString::fromUtf8(QJsonDocument(change.item).toJson(QJsonDocument::Compact))}};
+    }
+    return out;
+}
+}
+#else
+struct TrayHost::Followed {
+};
+#endif
+
+std::shared_ptr<TrayHost::Followed> TrayHost::watchMenu(const QString &id, const QString &service, const QString &menuPath)
+{
+#ifdef TICKTOCK_TIMEPIECE_HAVE_CONTEXTPIES
+    auto followed = std::make_shared<Followed>();
+    followed->id = id;
+    followed->service = service;
+    followed->menuPath = menuPath;
+    // The watch is the Followed's own, and goes with it.
+    followed->watch = std::make_unique<cp::MenuWatch>(service, menuPath, [this, f = followed.get()](const cp::DBusMenuNode &node) {
+        const auto changes = cp::followMenu(f->document, sourceMenu(node, f->service, f->menuPath, f->id), f->opened, [f](const cp::SourceMenu &menu) {
+            // The same places again, and nothing written.
+            cp::TranslateOptions options = f->options;
+            cp::SlotMemory memory;
+            if (f->remembered) {
+                if (QFile in(slotMemoryPath()); in.open(QIODevice::ReadOnly)) {
+                    memory.load(in.readAll().toStdString());
+                }
+                options.memory = &memory;
+            }
+            return QString::fromStdString(cp::toMenuDocument(cp::translate(menu, options)));
+        });
+        if (changes.isEmpty()) {
+            return;
+        }
+        QList<QStringList> paths;
+        for (const cp::LateChange &change : changes) {
+            paths << change.path;
+        }
+        qCDebug(lcTray) << "tray:" << f->id << "changed" << paths;
+        Q_EMIT menuChanged(f->id, f->document, slicesOf(changes + cp::around(f->document, paths)));
+    });
+    return followed;
+#else
+    Q_UNUSED(id)
+    Q_UNUSED(service)
+    Q_UNUSED(menuPath)
+    return nullptr;
+#endif
+}
+
+void TrayHost::followMenu(const QString &id)
+{
+#ifdef TICKTOCK_TIMEPIECE_HAVE_CONTEXTPIES
+    m_followed.reset();
+    if (m_opening && m_opening->id == id && !m_opening->document.isEmpty()) {
+        m_followed = m_opening;
+        m_followed->watch->start();
+    }
+#else
+    Q_UNUSED(id)
+#endif
+}
+
+void TrayHost::unfollowMenu()
+{
+    m_followed.reset();
+}
+
+void TrayHost::menuSwitched(const QVariantMap &args, bool checked)
+{
+#ifdef TICKTOCK_TIMEPIECE_HAVE_CONTEXTPIES
+    if (!m_followed) {
+        return;
+    }
+    const QList<QStringList> paths = cp::setSwitches(m_followed->document, args, checked);
+    m_followed->watch->chosen();
+    // Later: the pie is still at the flip itself.
+    QTimer::singleShot(0, this, [this, paths, document = m_followed->document, flipped = std::weak_ptr(m_followed)] {
+        const auto f = flipped.lock();
+        if (f && f == m_followed && f->document == document) {
+            Q_EMIT menuChanged(f->id, document, slicesOf(cp::around(document, paths)));
+        }
+    });
+#else
+    Q_UNUSED(args)
+    Q_UNUSED(checked)
+#endif
+}
+
+QString TrayHost::menuDocument(const Item &item, const QVariant &layout, Followed *followed) const
 {
     if (!layout.isValid()) {
         return {};
@@ -669,18 +801,14 @@ QString TrayHost::menuDocument(const Item &item, const QVariant &layout) const
     // items at the fan's far end, and slot memory by the item's own Id, shared
     // with tick-tock-context-pies' ShowTrayMenu (same file, same key). Every
     // leaf stays "tray.menu", with the DBusMenu id as its ref.
-    namespace cp = ticktock::contextpies;
     const cp::DBusMenuNode node = cp::readDBusMenuLayout(layout.value<QDBusArgument>());
-    cp::SourceMenu menu = cp::dbusMenuSource(node, i->service, i->menuPath);
+    cp::SourceMenu menu = sourceMenu(node, i->service, i->menuPath, i->id);
     if (menu.items.empty()) {
         return {};
     }
     menu.title = (i->title.isEmpty() ? i->appId : i->title).toStdString();
     menu.description = status.toStdString();
-    menu.actionType = "tray.menu";
-    menu.actionArgs = {{"item", i->id.toStdString()}};
-    // PLACEHOLDER location, tick-tock-context-pies' own (its docs/dbus-api.md).
-    const QString memoryPath = QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + u"/tick-tock/context-pie-slots"_s;
+    const QString memoryPath = slotMemoryPath();
     QDir().mkpath(QFileInfo(memoryPath).absolutePath());
     cp::TranslateOptions options;
     options.app = (i->appId.isEmpty() ? i->id : i->appId).toStdString();
@@ -699,8 +827,16 @@ QString TrayHost::menuDocument(const Item &item, const QVariant &layout) const
         options.memory = nullptr;
         document = cp::toMenuDocument(cp::translate(menu, options));
     }
+    if (followed && followed->service == i->service && followed->menuPath == i->menuPath) {
+        options.memory = nullptr; // it was this function's
+        followed->options = options;
+        followed->remembered = remembered;
+        followed->opened = menu;
+        followed->document = QString::fromStdString(document);
+    }
     return QString::fromStdString(document);
 #else
+    Q_UNUSED(followed)
     return dbusMenuDocument(readDBusMenuLayout(layout.value<QDBusArgument>()), i->id, i->title, status);
 #endif
 }

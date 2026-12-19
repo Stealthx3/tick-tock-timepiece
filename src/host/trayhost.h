@@ -8,7 +8,8 @@
 // kded provides one), it becomes the watcher itself, so items can register.
 //
 // Timepiece.qml reads it as its `tray` object: `items`, `menuJson(id)`,
-// `activate(id, x, y)` and `menuEvent(id, menuItemId)`.
+// `activate(id, x, y)`, `menuEvent(id, menuItemId)`, and, for an app that
+// changes its menu while its pie is open, `followMenu(id)`.
 
 #pragma once
 
@@ -19,6 +20,9 @@
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
+
+#include <memory>
 
 class QDBusServiceWatcher;
 
@@ -136,6 +140,18 @@ public:
     /// A menu item was chosen in the app's pie.
     Q_INVOKABLE void menuEvent(const QString &id, int menuItemId);
 
+    /// The pie of the app `id` is open, with the menu menuReady() just gave:
+    /// called while that signal is sent. What the app changes in its menu from
+    /// then on comes as menuChanged(), a few times a second at most (rule
+    /// 2.23), until unfollowMenu(). With tick-tock-context-pies' readers in the
+    /// build only (MenuWatch, followMenu()); else the three do nothing.
+    Q_INVOKABLE void followMenu(const QString &id);
+    /// That pie closed: the app's menu is not read any more.
+    Q_INVOKABLE void unfollowMenu();
+    /// The person flipped the switch that runs `args` there: what the app says
+    /// next is compared with that.
+    Q_INVOKABLE void menuSwitched(const QVariantMap &args, bool checked);
+
     /// "title status [appId]" per item, for logs and tests.
     QStringList describe() const;
 
@@ -153,6 +169,11 @@ Q_SIGNALS:
     /// "" too when another program's pie opened while the menu was read
     /// (one pie at a time): the person has moved on.
     void menuReady(const QString &id, const QString &json);
+    /// The followed menu says something else now. `slices` are the ones to
+    /// replace in its pie, in this order, each { path (ids from the root down),
+    /// item (its JSON) } for the pie engine's setItem(); no slice moves, comes
+    /// or goes. `json` is the whole menu as the pie then shows it.
+    void menuChanged(const QString &id, const QString &json, const QVariantList &slices);
 
 private Q_SLOTS:
     void onItemChanged();
@@ -184,8 +205,17 @@ private:
     /// Looks up an item's unique bus name once, without blocking.
     void resolveOwner(const QString &id, const QString &service);
     Item *find(const QString &id);
+    /// An app's menu that a pie opens with, or has open, and what hears its
+    /// changes (trayhost.cpp).
+    struct Followed;
+    /// Hears what `service` changes in its menu, from now until the result is
+    /// gone. Nullptr without tick-tock-context-pies' readers.
+    std::shared_ptr<Followed> watchMenu(const QString &id, const QString &service, const QString &menuPath);
     /// menuJson()'s document from a fetched layout (fetchDBusMenuLayout).
-    QString menuDocument(const Item &i, const QVariant &layout) const;
+    /// `followed` gets what following it takes.
+    QString menuDocument(const Item &i, const QVariant &layout, Followed *followed = nullptr) const;
+    std::shared_ptr<Followed> m_opening; ///< While menuReady() is sent.
+    std::shared_ptr<Followed> m_followed; ///< Its pie is open.
 
     StatusNotifierWatcher *m_ownWatcher = nullptr;
     QDBusServiceWatcher *m_watcherWatch = nullptr; ///< Owner changes of org.kde.StatusNotifierWatcher.
