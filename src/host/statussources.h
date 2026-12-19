@@ -26,6 +26,9 @@ class NetworkStatus : public QObject
     Q_PROPERTY(bool wifiEnabled READ wifiEnabled NOTIFY changed)
     /// The active Wi-Fi connection's name, or "".
     Q_PROPERTY(QString wifiName READ wifiName NOTIFY changed)
+    /// How strong the active Wi-Fi connection is, 0 to 100, or -1 with none.
+    /// Its own signal: it changes every few seconds.
+    Q_PROPERTY(int wifiStrength READ wifiStrength NOTIFY wifiStrengthChanged)
     /// No connection beyond this machine. GUESS (open point): NetworkManager's
     /// State below "connected (local)".
     Q_PROPERTY(bool offline READ offline NOTIFY changed)
@@ -61,6 +64,10 @@ public:
     QString wifiName() const
     {
         return m_wifiName;
+    }
+    int wifiStrength() const
+    {
+        return m_wifiStrength;
     }
     bool offline() const
     {
@@ -120,6 +127,7 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     void changed();
+    void wifiStrengthChanged();
     void networksChanged();
 
 private Q_SLOTS:
@@ -128,8 +136,11 @@ private Q_SLOTS:
     void onPropertiesChanged(const QDBusMessage &message);
 
 private:
+    void setWifiStrength(int strength);
     QDBusConnection m_bus;
     QString m_wifiDevice; ///< The first Wi-Fi device's path.
+    QString m_accessPoint; ///< The access point it is connected to: its strength is followed.
+    int m_wifiStrength = -1;
     bool m_hasWired = false;
     bool m_wiredActive = false;
     bool m_available = false;

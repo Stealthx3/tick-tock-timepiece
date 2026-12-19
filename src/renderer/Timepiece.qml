@@ -234,7 +234,8 @@ Item {
     /// placeholder.
     property var power: null
     /// NetworkManager, from the host: `available`, `wifiEnabled`, `wifiName`,
-    /// `offline`, `vpn`, `vpnName`. Null: Wi-Fi shows "…".
+    /// `wifiStrength` (0 to 100, -1 unknown), `offline`, `vpn`, `vpnName`.
+    /// Null: Wi-Fi shows "…".
     property var network: null
     /// BlueZ, from the host: `available`, `powered`, `connected` (device
     /// names). Null: Bluetooth shows "…".
@@ -244,7 +245,7 @@ Item {
     /// Null: its glyph never shows.
     property var microphone: null
     /// The audio devices, from the host (audiodevices.h): `available`,
-    /// `outputs` ({name, label, current}), `setOutput(name)`. Null: the Volume
+    /// `outputs` ({name, label, current, headphones}), `setOutput(name)`. Null: the Volume
     /// pie lists no outputs.
     property var audio: null
     /// tick-tock-home, from the host (homelink.h; integration decision 42):
@@ -456,22 +457,36 @@ Item {
     }
     /// Whether a tray icon is a picture the app sends or ships, not a name.
     function ownPicture(icon) { return !icon || icon.startsWith("tray-pixmap/") || icon.startsWith("/") }
+    /// The pictures of a level (tick-tock-themes' docs/icons.md, "Levels"):
+    /// a reading between two takes the nearer one, as its icon names do.
+    /// An unknown strength draws the full one.
+    function wifiGlyph(strength) {
+        return strength === undefined || strength < 0 || strength >= 70 ? "tt-wifi" : strength >= 30 ? "tt-wifi-2" : strength >= 10 ? "tt-wifi-1" : "tt-wifi-0"
+    }
+    /// Plasma's steps: up to a quarter is low, up to three quarters medium;
+    /// nothing at all is the muted speaker.
+    function volumeGlyph(b) {
+        if (!b || !b.available) return "tt-volume"
+        if (b.hasToggle && b.toggled) return "tt-mute"
+        return b.value <= 0 ? "tt-mute" : b.value <= 0.25 ? "tt-volume-low" : b.value <= 0.75 ? "tt-volume" : "tt-volume-high"
+    }
+    function batteryGlyph(p) {
+        if (!p) return "tt-battery"
+        if (p.charging) return "tt-charging"
+        if (p.low) return "tt-batlow"
+        const n = p.percentage
+        return n === undefined || n < 0 ? "tt-battery" : n <= 5 ? "tt-battery-empty" : n < 38 ? "tt-battery-25" : n < 63 ? "tt-battery-50" : n < 88 ? "tt-battery" : "tt-battery-full"
+    }
     function bandIcon(i) {
         if (i.kind !== "status") return ""
-        if (i.id === "volume") {
-            const b = bindingFor("output-volume")
-            return b && b.available && b.hasToggle && b.toggled ? "tt-mute" : "tt-volume"
-        }
+        if (i.id === "volume") return volumeGlyph(bindingFor("output-volume"))
         if (i.id === "network") {
             if (!network || !network.available || network.offline) return "tt-offline"
             // On a wired connection with no Wi-Fi one: Ember's placeholder
             // glyph, until the artbook draws it.
-            return network.wired && !network.wifiName ? "tt-wired" : "tt-wifi"
+            return network.wired && !network.wifiName ? "tt-wired" : wifiGlyph(network.wifiName ? network.wifiStrength : -1)
         }
-        if (i.id === "battery") {
-            if (power && power.charging) return "tt-charging"
-            return power && power.low ? "tt-batlow" : "tt-battery"
-        }
+        if (i.id === "battery") return batteryGlyph(power)
         if (i.id === "bluetooth") return bluetoothIcon()
         return ({ microphone: "tt-mic", vpn: "tt-vpn" })[i.id] || ""
     }
@@ -484,17 +499,14 @@ Item {
         // The icon set's glyphs (artbook edition 5.17, p. 19, "Status and
         // tray"): Wi-Fi switched off is the band's own offline glyph, and Night
         // light has one glyph, dimmed with its switch.
-        if (id === "wifi") return off ? "tt-offline" : "tt-wifi"
+        if (id === "wifi") return off ? "tt-offline" : wifiGlyph(network && network.wifiName ? network.wifiStrength : -1)
         if (id === "bluetooth") return off ? "tt-bluetooth-off" : bluetoothIcon()
         if (id === "brightness") return "tt-sun"
-        if (id === "volume") {
-            const b = bindingFor("output-volume")
-            return b && b.available && b.hasToggle && b.toggled ? "tt-mute" : "tt-volume"
-        }
+        if (id === "volume") return volumeGlyph(bindingFor("output-volume"))
         if (id === "dnd") return "tt-dnd"
         if (id === "nightlight") return "tt-nightlight"
-        if (id === "battery") return power && power.charging ? "tt-charging" : power && power.low ? "tt-batlow" : "tt-battery"
-        if (id === "trayapps") return "tt-apps"
+        if (id === "battery") return batteryGlyph(power)
+        if (id === "trayapps") return "tt-tray"
         return ""
     }
     function statusSlice(s) {
@@ -737,7 +749,7 @@ Item {
             if (network && network.scanning)
                 found = [menuItem("searching", "Searching…", "tt-wifi", "status.none", {}, { busy: true, enabled: false })]
             else if (network && network.wifiEnabled)
-                found = network.networks.slice(0, 6).map((n, i) => menuItem("n" + i, n.ssid, "tt-wifi", "wifi.connect", { ssid: n.ssid },
+                found = network.networks.slice(0, 6).map((n, i) => menuItem("n" + i, n.ssid, wifiGlyph(n.strength), "wifi.connect", { ssid: n.ssid },
                     { description: n.active ? "Connected" : n.strength + "%" + (n.secured && !n.known ? " · password" : "") }))
             return [flipItem("wifi", "Wi-Fi", "tt-wifi", "wifi")].concat(found, [settingsItem("Network settings…", "kcm_networkmanagement")])
         }
@@ -748,7 +760,7 @@ Item {
         }
         if (id === "volume") {
             const outputs = !audio || !audio.available ? [] : audio.outputs.slice(0, 5).map((o, i) =>
-                menuItem("o" + i, o.label, "tt-audio", "timepiece.output", { name: o.name }, { description: o.current ? "Current" : "" }))
+                menuItem("o" + i, o.label, o.headphones ? "tt-headphones" : "tt-audio", "timepiece.output", { name: o.name }, { description: o.current ? "Current" : "" }))
             return [dialItem("volume", "Volume", "tt-volume", "output-volume"), flipItem("mute", "Mute", "tt-mute", "output-mute")]
                 .concat(outputs, [settingsItem("Sound settings…", "kcm_pulseaudio")])
         }
@@ -964,11 +976,11 @@ Item {
     readonly property string trayPieMenu: JSON.stringify({
         format: "org.ticktock.menu", version: 2,
         menu: { id: "tray", label: "Timepiece", description: "Settings", items: arranged("timepiece", [
-            { id: "move", label: "Move", icon: "tt-moveto", description: placementLabel(controller.defaultPlacement),
+            { id: "move", label: "Move", icon: "tt-resize", description: placementLabel(controller.defaultPlacement),
               items: controller.placements().map(p => ({ id: p, label: placementLabel(p),
                   description: p === controller.defaultPlacement ? "Current" : "",
                   action: { type: "timepiece.move", args: { placement: p } } })) },
-            { id: "size", label: "Size", icon: "tt-resize", description: sizeLabels[sizeName],
+            { id: "size", label: "Size", icon: "tt-fullscreen", description: sizeLabels[sizeName],
               items: Object.keys(sizeFactors).map(k => ({ id: k, label: sizeLabels[k],
                   description: k === sizeName ? "Current" : "",
                   action: { type: "timepiece.size", args: { size: k } } })) },
@@ -976,7 +988,7 @@ Item {
               items: controller.faces().map(f => ({ id: f, label: controller.faceLabel(f),
                   description: f === face ? "Current" : "",
                   action: { type: "timepiece.face", args: { face: f } } })) },
-            { id: "always", label: "Always show", icon: "tt-pin",
+            { id: "always", label: "Always show", icon: "tt-favorite",
               items: alwaysCandidates.map(c => ({ id: c.id, label: c.label, control: { type: "flip" },
                   checked: alwaysShown.indexOf(c.id) >= 0,
                   action: { type: "timepiece.always-show", args: { icon: c.id } } })) },

@@ -4,6 +4,7 @@
 // Which tray apps show (rules 4.12, 4.15; shell settings list "Tray app
 // visibility") and the five faces (rule 4.3).
 
+#include "outputkind.h"
 #include "tray.h"
 
 #include <QTest>
@@ -21,6 +22,15 @@ private Q_SLOTS:
         QVERIFY(!trayItemShows(TrayStatus::Passive, defaultTrayVisibility, false));
         QVERIFY(!trayItemShows(TrayStatus::Active, defaultTrayVisibility, false));
         QVERIFY(trayItemShows(TrayStatus::NeedsAttention, defaultTrayVisibility, false));
+    }
+
+    void headphonesAreTold()
+    {
+        QVERIFY(isHeadphones("headphone", "", "bluez_output.1"));
+        QVERIFY(isHeadphones("", "audio-headset-bluetooth", "bluez_output.1"));
+        QVERIFY(isHeadphones("internal", "audio-card-analog", "alsa_output.pci-0000_00_1f.3.HiFi__Headphones__sink"));
+        QVERIFY(!isHeadphones("internal", "audio-card-analog", "alsa_output.pci-0000_00_1f.3.HiFi__Speaker__sink"));
+        QVERIFY(!isHeadphones("", "", ""));
     }
 
     void alwaysAndNever()

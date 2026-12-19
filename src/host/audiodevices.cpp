@@ -3,6 +3,8 @@
 
 #include "audiodevices.h"
 
+#include "outputkind.h"
+
 #include <QLoggingCategory>
 #include <QTimerEvent>
 
@@ -223,6 +225,9 @@ void AudioDevices::refresh()
                 }
                 outputs << QVariantMap{{QStringLiteral("name"), name},
                                        {QStringLiteral("label"), label},
+                                       {QStringLiteral("headphones"),
+                                        ticktock::timepiece::isHeadphones(property("device.form-factor").toStdString(),
+                                                                          property("device.icon-name").toStdString(), name.toStdString())},
                                        {QStringLiteral("current"), wp_proxy_get_bound_id(WP_PROXY(obj)) == sink}};
             }
             g_value_unset(&item);

@@ -304,6 +304,74 @@ private Q_SLOTS:
         thread.wait();
     }
 
+    // The strength of the connected network, for the clock's picture of it:
+    // read once, then followed by its own signals, with no read per signal.
+    void wifiStrengthIsFollowed()
+    {
+        Service nm(u"org.freedesktop.NetworkManager"_s, nmPath);
+        const QString device = nmPath + u"/Devices/3"_s, ap1 = nmPath + u"/AccessPoint/1"_s, ap2 = nmPath + u"/AccessPoint/2"_s;
+        const QString apInterface = u"org.freedesktop.NetworkManager.AccessPoint"_s;
+        const QString wireless = u"org.freedesktop.NetworkManager.Device.Wireless"_s;
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            nm.standIn.properties[nmPath][u"org.freedesktop.NetworkManager"_s] = {
+                {u"WirelessEnabled"_s, true}, {u"State"_s, 70u},
+                {u"Devices"_s, QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(device)})},
+                {u"ActiveConnections"_s, QVariant::fromValue(QList<QDBusObjectPath>{})}};
+            nm.standIn.properties[device][u"org.freedesktop.NetworkManager.Device"_s] = {{u"DeviceType"_s, 2u}};
+            nm.standIn.properties[device][wireless] = {{u"ActiveAccessPoint"_s, QVariant::fromValue(QDBusObjectPath(ap1))}};
+            nm.standIn.properties[ap1][apInterface] = {{u"Strength"_s, QVariant::fromValue(uchar(80))}};
+            nm.standIn.properties[ap2][apInterface] = {{u"Strength"_s, QVariant::fromValue(uchar(30))}};
+        }
+        QThread thread;
+        run(&nm, &thread);
+        NetworkStatus network(nullptr, QDBusConnection::sessionBus());
+        QTRY_COMPARE(network.wifiStrength(), 80);
+
+        // Weaker: the signal's own value, and nothing is read again.
+        int reads = 0;
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            reads = nm.standIn.getAllCount[nmPath];
+        }
+        QSignalSpy others(&network, &NetworkStatus::changed);
+        const auto signal = [&nm](const QString &path, const QString &interface, const QVariantMap &values) {
+            QMetaObject::invokeMethod(&nm, [=] {
+                QDBusMessage s = QDBusMessage::createSignal(path, u"org.freedesktop.DBus.Properties"_s, u"PropertiesChanged"_s);
+                s << interface << values << QStringList();
+                QDBusConnection(u"org.freedesktop.NetworkManager"_s).send(s);
+            });
+        };
+        signal(ap2, apInterface, {{u"Strength"_s, QVariant::fromValue(uchar(10))}}); // another one's: not ours
+        signal(ap1, apInterface, {{u"Strength"_s, QVariant::fromValue(uchar(44))}});
+        QTRY_COMPARE(network.wifiStrength(), 44);
+        QTest::qWait(400); // past the debounce
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            QCOMPARE(nm.standIn.getAllCount[nmPath], reads);
+        }
+        QCOMPARE(others.count(), 0);
+
+        // Roamed to another access point.
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            nm.standIn.properties[device][wireless][u"ActiveAccessPoint"_s] = QVariant::fromValue(QDBusObjectPath(ap2));
+        }
+        signal(device, wireless, {{u"ActiveAccessPoint"_s, QVariant::fromValue(QDBusObjectPath(ap2))}});
+        QTRY_COMPARE(network.wifiStrength(), 30);
+
+        // Disconnected: unknown.
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            nm.standIn.properties[device][wireless][u"ActiveAccessPoint"_s] = QVariant::fromValue(QDBusObjectPath(u"/"_s));
+        }
+        signal(device, wireless, {{u"ActiveAccessPoint"_s, QVariant::fromValue(QDBusObjectPath(u"/"_s))}});
+        QTRY_COMPARE(network.wifiStrength(), -1);
+
+        thread.quit();
+        thread.wait();
+    }
+
     // Maintainer decision 31: Wi-Fi's list of networks and its switch, and
     // connecting to a saved or a new network.
     void wifiNetworksAndConnect()
