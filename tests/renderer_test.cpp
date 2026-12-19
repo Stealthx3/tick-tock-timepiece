@@ -1437,10 +1437,13 @@ private Q_SLOTS:
         QVERIFY(before < start);
         m_view->setProperty("alwaysShown", QStringList{ids.at(3), ids.at(4)});
         QCoreApplication::processEvents();
-        QVERIFY2(batteryAt() <= before && batteryAt() > before - 3, qPrintable(QStringLiteral("%1 then %2").arg(before).arg(batteryAt())));
+        // The place is worked out again from where the icon was drawn, so it
+        // can round up a little: that is no step back.
+        const double rounding = 0.01;
+        QVERIFY2(batteryAt() <= before + rounding && batteryAt() > before - 3, qPrintable(QStringLiteral("%1 then %2").arg(before, 0, 'g', 17).arg(batteryAt(), 0, 'g', 17)));
         double last = batteryAt();
         while (m_view->property("closing").toBool()) {
-            QVERIFY(batteryAt() <= last);
+            QVERIFY2(batteryAt() <= last + rounding, qPrintable(QStringLiteral("%1 after %2").arg(batteryAt(), 0, 'g', 17).arg(last, 0, 'g', 17)));
             last = batteryAt();
             QTest::qWait(8);
         }
