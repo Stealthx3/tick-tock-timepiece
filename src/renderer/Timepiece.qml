@@ -1924,6 +1924,7 @@ Item {
                    : fromClock ? clockSize / 2 + (clockSize - pillThickness) / 2 + 2
                    : Math.max(pillThickness, (vertical ? r.height : r.width) / 2) + 4
         openPie = kind
+        appMenu = isApp ? json : ""
         handFollowsPointer = false // until the pointer moves in this pie
         // The clock's two pies sit under The Timepiece; every other pie is
         // drawn above it, its hub whole (rules 4.13, 4.14).
@@ -1972,6 +1973,24 @@ Item {
         return ok
     }
     function closePie() { if (pie.open) pie.dismiss() }
+    /// The open tray app's menu document.
+    property string appMenu: ""
+    /// The open tray menu has more than eight entries: the common ones are on
+    /// its pie and again in More (rule 2.21). A switch flipped in one place
+    /// shows its new state in the other.
+    function showSwitchEverywhere(path, args, checked) {
+        if (!appMenu) return
+        const same = a => Object.keys(a).length === Object.keys(args).length && Object.keys(a).every(k => a[k] === args[k])
+        const walk = (items, at) => {
+            for (const item of items || []) {
+                const here = at.concat([item.id])
+                if (item.control && item.control.type === "flip" && item.action && same(item.action.args || {}) && here.join("/") !== path.join("/"))
+                    pie.setChecked(here, checked)
+                walk(item.items, here)
+            }
+        }
+        walk(JSON.parse(appMenu).menu.items, [])
+    }
     /// A tray app's menu being read (open point 23): { kind, held, from }.
     property var pendingAppMenu: null
     /// A tray icon is held down: a menu that arrives before the release
@@ -2269,7 +2288,10 @@ Item {
         }
         onActivated: (path, actionType, args) => root.runAction(root.openPie, path, actionType, args)
         // Flip slices (rule 2.26): Always show in the Timepiece pie, check items in a tray app's menu.
-        onToggled: (path, checked, binding, actionType, args) => root.runAction(root.openPie, path, actionType, args, checked)
+        onToggled: (path, checked, binding, actionType, args) => {
+            root.runAction(root.openPie, path, actionType, args, checked)
+            if (root.openPie.startsWith("app:")) root.showSwitchEverywhere(path, args, checked)
+        }
     }
 
     // A deliberate click on the hub of a status, indicator, Timepiece or tray
