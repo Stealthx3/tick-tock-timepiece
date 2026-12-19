@@ -21,6 +21,13 @@ ask() { # method [args...]: its string reply
     m="$1"; shift
     dbus-send --session --print-reply=literal --dest=org.ticktock.Timepiece /Timepiece "org.ticktock.Timepiece.$m" "$@" 2>/dev/null | sed 's/^ *//; s/ *$//'
 }
+outward() { # cx cy x y: fake-input moves from (x, y) straight away from (cx, cy), past the rim and the notch (rule 2.14)
+    awk -v cx="$1" -v cy="$2" -v x="$3" -v y="$4" 'BEGIN {
+        r = sqrt((x - cx) ^ 2 + (y - cy) ^ 2)
+        for (d = 20; d <= 300; d += 20)
+            printf " move %d %d sleep 20", x + (x - cx) / r * d, y + (y - cy) / r * d
+    }'
+}
 px() { echo "$1" | cut -d, -f1; }
 py() { echo "$1" | cut -d, -f2; }
 # Every line of the result ends in the time since the session started, so a run
@@ -876,6 +883,33 @@ tray)
     else
         info "tray menus read by this project's own reader"
     fi
+    # Rule 2.29: an app's own "Quit <its name>", with no icon and first in its
+    # menu, is pulled past the rim at the fan's far end; "Exit Nodes" is not.
+    "$TT_TRAYAPP" "$h/trayapp-quit.log" --named-quit >"$h/trayapp-quit-out.log" 2>&1 &
+    quitapp=$!
+    i=0
+    while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Sample Player")" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    qid=$(ask TrayItemId "string:Sample Player")
+    qicon=$(ask IconRect "string:$qid"); info "Sample Player's icon=$qicon"
+    "$TT_FAKE" move "$(cx "$qicon")" "$(cy "$qicon")" sleep 150 click right sleep 600
+    check quit-pie "app:$qid" "$(prop OpenPie)"
+    check quit-at-the-far-end "Open|Exit Nodes|Quit Sample Player" "$(prop Slices)"
+    call Snapshot "string:$h/tray-quit-pie.png"
+    p=$(ask SlicePoint "string:Quit Sample Player"); info "Quit at $p"
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 200 click left sleep 800
+    check click-does-not-quit "" "$(grep -x quit "$h/trayapp-quit.log")"
+    check pie-still-open "boolean true" "$(prop PieOpen)"
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 200 down left sleep 150 $(outward "$(cx "$qicon")" "$(cy "$qicon")" "$(px "$p")" "$(py "$p")") \
+        sleep 400 up left sleep 800
+    check pull-quits quit "$(grep -x quit "$h/trayapp-quit.log")"
+    check pulled-pie-closed "boolean false" "$(prop PieOpen)"
+    kill "$quitapp" 2>/dev/null
+    wait "$quitapp" 2>/dev/null
+    i=0
+    while [ "$i" -lt 50 ] && [ -n "$(ask TrayItemId "string:Sample Player")" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    icon=$(ask IconRect "string:$id")
     # A click activates the app. KStatusNotifierItem then turns NeedsAttention
     # into Active; an app shows by default (the maintainer, 2026-12-13: "all
     # non-system tray apps"), so its icon stays in the band, without the dot.

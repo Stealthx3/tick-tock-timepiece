@@ -31,7 +31,9 @@ DBusMenuNode readDBusMenuLayout(const QDBusArgument &argument);
 /// status, which its hub shows (rule 4.14). Items keep the menu's order and
 /// ids ("m<id>"); hidden items and separators are left out; mnemonics are
 /// removed; disabled items stay, dimmed (rule 2.30); check and radio items
-/// are flip slices showing their state (rule 2.26). Every leaf's action is
+/// are flip slices showing their state (rule 2.26). The app's Quit ("Quit" or
+/// "Exit", alone or with `title`, or its icon) is pulled past the rim, at the
+/// fan's far end (rules 2.14, 2.29). Every leaf's action is
 /// "tray.menu" with args { item, id } for menuEvent().
 /// PLACEHOLDER (open point): radio items are flip slices of their own rather
 /// than one slice with its options in a ring (rule 2.27), because DBusMenu
