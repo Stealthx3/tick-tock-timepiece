@@ -4407,6 +4407,67 @@ private Q_SLOTS:
         QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("top-left"));
     }
 
+    // A slide round the A to Z reel's letters keeps its pointer until it is
+    // let go (the maintainer, 2026-12-18): the right button and a second
+    // finger on the clock, which closes or switches an open pie, do nothing.
+    void aReelSlideKeepsThePointer()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        std::unique_ptr<QPointingDevice> screen(QTest::createTouchDevice(QInputDevice::DeviceType::TouchScreen));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QObject *controls = m_view->property("controls").value<QObject *>();
+        if (!controls->property("ownsPointer").isValid()) {
+            QSKIP("tick-tock-controls without ownsPointer");
+        }
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mouseClick(w, Qt::RightButton, {}, clock);
+        const QPoint move = slicePoint(pie, QStringLiteral("Move"));
+        QTest::mouseMove(w, move);
+        QTest::mouseClick(w, Qt::LeftButton, {}, move);
+        QTRY_COMPARE(controls->property("activeType").toString(), QStringLiteral("reel"));
+        QPointer<QObject> reel = controls->property("reel").value<QObject *>();
+        const auto letter = [&](const char *name) {
+            for (const QVariant &v : reel->property("letters").toList()) {
+                const QVariantMap l = v.toMap();
+                if (l.value(QStringLiteral("letter")).toString() == QLatin1String(name)) {
+                    return QPointF(l.value(QStringLiteral("x")).toDouble(), l.value(QStringLiteral("y")).toDouble()).toPoint();
+                }
+            }
+            return QPoint();
+        };
+        const auto sliding = [&] {
+            return pie->property("open").toBool() && reel && reel == controls->property("reel").value<QObject *>()
+                && reel->property("scrubbing").toBool() && controls->property("ownsPointer").toBool();
+        };
+        // The mouse, from R to T, with the right button clicked on the way.
+        QTest::mousePress(w, Qt::LeftButton, {}, letter("R"));
+        QTest::mouseMove(w, letter("T"));
+        QVERIFY(sliding());
+        QTest::mousePress(w, Qt::RightButton, {}, letter("T"));
+        QTest::mouseRelease(w, Qt::RightButton, {}, letter("T"));
+        QVERIFY(sliding());
+        // Let go over the clock itself: the reel lands, and the pie stays.
+        QTest::mouseMove(w, clock);
+        QVERIFY(sliding());
+        QTest::mouseRelease(w, Qt::LeftButton, {}, clock);
+        QVERIFY(pie->property("open").toBool());
+        QVERIFY(reel && !reel->property("scrubbing").toBool());
+        // A finger, and a second one tapping the clock.
+        QTest::touchEvent(w, screen.get()).press(0, letter("R"));
+        QTest::touchEvent(w, screen.get()).move(0, letter("T"));
+        QTRY_VERIFY(sliding()); // Qt Quick sends a finger's moves with the next frame
+        QTest::touchEvent(w, screen.get()).move(0, letter("T") + QPoint(0, 1)).press(1, clock);
+        QTest::touchEvent(w, screen.get()).move(0, letter("T")).release(1, clock);
+        QVERIFY(sliding());
+        QTest::touchEvent(w, screen.get()).release(0, letter("T"));
+        QVERIFY(pie->property("open").toBool());
+        QVERIFY(reel && !controls->property("ownsPointer").toBool());
+        // Then the clock answers again: a click there goes to its own pie.
+        QTest::mouseClick(w, Qt::LeftButton, {}, clock);
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
+    }
+
     // The parts follow each other along the edge with no overlap, for every
     // face, after every way of getting anywhere (the maintainer, 2026-12-16:
     // the wide clock lay over the notification and overview buttons after a
