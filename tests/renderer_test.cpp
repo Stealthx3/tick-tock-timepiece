@@ -2500,7 +2500,7 @@ private Q_SLOTS:
         QVariant icon;
         const QVariant networkEntry = QVariantMap{{QStringLiteral("kind"), QStringLiteral("status")}, {QStringLiteral("id"), QStringLiteral("network")}};
         QMetaObject::invokeMethod(m_view, "bandIcon", Q_RETURN_ARG(QVariant, icon), Q_ARG(QVariant, networkEntry));
-        QCOMPARE(icon.toString(), QStringLiteral("network-wired"));
+        QCOMPARE(icon.toString(), QStringLiteral("tt-wired"));
         network->setProperty("wifiName", QStringLiteral("Home"));
         QMetaObject::invokeMethod(m_view, "bandIcon", Q_RETURN_ARG(QVariant, icon), Q_ARG(QVariant, networkEntry));
         QCOMPARE(icon.toString(), QStringLiteral("tt-wifi"));
@@ -3190,8 +3190,8 @@ private Q_SLOTS:
                     current << sl.value(QStringLiteral("label")).toString();
                 }
             }
-            icons.removeDuplicates();
-            QCOMPARE(icons.size(), 3);
+            // (2026-12-18, the icon audit: Performance wore Shut down's glyph.)
+            QCOMPARE(icons, (QStringList{QStringLiteral("tt-saver"), QStringLiteral("tt-balanced"), QStringLiteral("tt-performance")}));
             QCOMPARE(current, QStringList{QStringLiteral("Balanced")});
         }
         p = slicePoint(pie, QStringLiteral("Performance"));
