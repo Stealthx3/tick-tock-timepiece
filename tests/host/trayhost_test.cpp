@@ -289,9 +289,47 @@ private Q_SLOTS:
         QCOMPARE(items.size(), 3);
         QCOMPARE(items[0].toObject().value(u"label"_s).toString(), u"Recent"_s);
         QVERIFY(!items[0].toObject().contains(u"action"_s));
-        QCOMPARE(items[1].toObject().value(u"action"_s).toObject().value(u"type"_s).toString(), u"tray.menu"_s);
-        QVERIFY(!items[2].toObject().contains(u"action"_s));
-        QCOMPARE(items[2].toObject().value(u"items"_s).toArray().size(), 1);
+        QVERIFY(!items[1].toObject().contains(u"action"_s));
+        QCOMPARE(items[1].toObject().value(u"items"_s).toArray().size(), 1);
+        // Quit, at the fan's far end.
+        QCOMPARE(items[2].toObject().value(u"action"_s).toObject().value(u"type"_s).toString(), u"tray.menu"_s);
+    }
+
+    // Rule 2.29: the app's Quit is pulled past the rim, at the fan's far end,
+    // also when it names the app and has no icon; leaving something inside
+    // the app is an ordinary slice.
+    void quitIsPulledAtTheFarEnd()
+    {
+        const auto leaf = [](int id, QVariantMap properties) {
+            DBusMenuNode n;
+            n.id = id;
+            n.properties = std::move(properties);
+            return n;
+        };
+        const auto slices = [&leaf](const QVariantMap &first) {
+            DBusMenuNode root;
+            root.children << leaf(1, first) << leaf(2, {{u"label"_s, u"_Open"_s}});
+            const QString document = dbusMenuDocument(root, u"app/Item"_s, u"Sample Player"_s, QString());
+            return QJsonDocument::fromJson(document.toUtf8()).object().value(u"menu"_s).toObject().value(u"items"_s).toArray();
+        };
+        for (const QVariantMap &quit : {QVariantMap{{u"label"_s, u"_Quit"_s}}, QVariantMap{{u"label"_s, u"E_xit"_s}},
+                                        QVariantMap{{u"label"_s, u"Quit Sample Player"_s}}, QVariantMap{{u"label"_s, u"Exit sample player"_s}},
+                                        QVariantMap{{u"label"_s, u"Ende"_s}, {u"icon-name"_s, u"application-exit"_s}}}) {
+            const QJsonArray items = slices(quit);
+            QCOMPARE(items.size(), 2);
+            QCOMPARE(items[0].toObject().value(u"label"_s).toString(), u"Open"_s);
+            QVERIFY(!items[0].toObject().contains(u"icon"_s)); // the engine refuses an icon that is no string
+            QCOMPARE(items[1].toObject().value(u"control"_s).toObject().value(u"type"_s).toString(), u"pull"_s);
+            QCOMPARE(items[1].toObject().value(u"icon"_s).toString(), u"tt-quit"_s);
+        }
+        for (const QVariantMap &other : {QVariantMap{{u"label"_s, u"Exit Nodes"_s}, {u"icon-name"_s, u"globe"_s}}, QVariantMap{{u"label"_s, u"Exit full screen"_s}},
+                                         QVariantMap{{u"label"_s, u"Quit"_s}, {u"children-display"_s, u"submenu"_s}}}) {
+            const QJsonArray items = slices(other);
+            QCOMPARE(items[0].toObject().value(u"label"_s).toString(), other.value(u"label"_s).toString());
+            QVERIFY(!items[0].toObject().contains(u"control"_s));
+        }
+        const QJsonArray check = slices({{u"label"_s, u"Quit"_s}, {u"toggle-type"_s, u"checkmark"_s}});
+        QCOMPARE(check[0].toObject().value(u"control"_s).toObject().value(u"type"_s).toString(), u"flip"_s);
     }
 
     // TP-23: a reply that is not (ia{sv}av) is not read.

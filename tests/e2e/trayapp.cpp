@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// timepiece-test-trayapp <log file> [--pixmap | --theme-path DIR]: a tray app for the end-to-end tests, made
+// timepiece-test-trayapp <log file> [--pixmap | --named-quit | --theme-path DIR]: a tray app for the end-to-end tests, made
 // the way real KDE apps make one (KStatusNotifierItem). It asks for attention,
 // so it shows in a band by default (rule 4.12), and its menu has Open, a
 // checkable Mute and the standard Quit. It logs "activated" and "open".
@@ -9,8 +9,10 @@
 // (IconPixmap, no icon name), red, as some apps do. With --theme-path DIR
 // it is "Own icon tray" and ships its icon itself: a blue 48 px and a green
 // 16 px PNG in an icon theme under DIR, named in IconName, with DIR as its
-// IconThemePath. KStatusNotifierItem cannot set IconThemePath, so in that
-// mode it serves a bare org.kde.StatusNotifierItem itself.
+// IconThemePath. With --named-quit it is "Sample Player", whose menu starts
+// with "Quit Sample Player", with no icon, then Open and Exit Nodes; it logs
+// "quit", "open" and "nodes". KStatusNotifierItem cannot set IconThemePath,
+// so with --theme-path it serves a bare org.kde.StatusNotifierItem itself.
 
 #include <QApplication>
 #include <QDBusConnection>
@@ -116,8 +118,11 @@ int main(int argc, char **argv)
         return app.exec();
     }
     const bool pixmapOnly = argc > 2 && qstrcmp(argv[2], "--pixmap") == 0;
-    KStatusNotifierItem item(pixmapOnly ? QStringLiteral("ticktock-test-tray-pixmap") : QStringLiteral("ticktock-test-tray"));
-    item.setTitle(pixmapOnly ? QStringLiteral("Pixmap tray") : QStringLiteral("Test tray"));
+    const bool namedQuit = argc > 2 && qstrcmp(argv[2], "--named-quit") == 0;
+    KStatusNotifierItem item(pixmapOnly ? QStringLiteral("ticktock-test-tray-pixmap")
+                                 : namedQuit ? QStringLiteral("ticktock-test-tray-quit")
+                                             : QStringLiteral("ticktock-test-tray"));
+    item.setTitle(pixmapOnly ? QStringLiteral("Pixmap tray") : namedQuit ? QStringLiteral("Sample Player") : QStringLiteral("Test tray"));
     if (pixmapOnly) {
         QPixmap red(32, 32);
         red.fill(Qt::red);
@@ -136,9 +141,23 @@ int main(int argc, char **argv)
                        : status == "Active" ? KStatusNotifierItem::Active
                                             : KStatusNotifierItem::NeedsAttention);
     auto *menu = new QMenu;
+    if (namedQuit) {
+        item.setStandardActionsEnabled(false); // its own Quit only
+        QObject::connect(menu->addAction(QStringLiteral("Quit Sample Player")), &QAction::triggered, [&] {
+            log("quit");
+        });
+    }
     QObject::connect(menu->addAction(QStringLiteral("Open")), &QAction::triggered, [&] {
         log("open");
     });
+    if (namedQuit) {
+        QObject::connect(menu->addAction(QIcon::fromTheme(QStringLiteral("globe")), QStringLiteral("Exit Nodes")), &QAction::triggered, [&] {
+            log("nodes");
+        });
+        item.setContextMenu(menu);
+        log("ready");
+        return app.exec();
+    }
     QAction *mute = menu->addAction(QStringLiteral("Mute"));
     mute->setCheckable(true);
     QObject::connect(mute, &QAction::toggled, [&](bool on) {

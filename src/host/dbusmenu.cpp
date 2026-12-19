@@ -15,6 +15,7 @@
 #include <QJsonObject>
 
 #include <memory>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -66,9 +67,34 @@ QString withoutMnemonic(const QString &label)
     return out;
 }
 
-QJsonArray itemsOf(const DBusMenuNode &node, const QString &itemId)
+/// Whether a leaf is the app's Quit: its icon says so, or its label is
+/// "Quit" or "Exit", alone or with the app's title. tick-tock-context-pies
+/// knows more of them (other languages, other names of the app); this reader
+/// is for builds without it.
+bool isQuit(const QString &label, const QString &icon, const QString &appTitle)
+{
+    if (icon == u"application-exit"_s || icon == u"application-exit-symbolic"_s || icon == u"gtk-quit"_s) {
+        return true;
+    }
+    QString l = label.trimmed();
+    if (l.endsWith(u'…')) {
+        l.chop(1);
+    }
+    const auto is = [&l](const QString &wording) {
+        return l.compare(wording, Qt::CaseInsensitive) == 0;
+    };
+    for (const QString &word : {u"Quit"_s, u"Exit"_s}) {
+        if (is(word) || (!appTitle.isEmpty() && is(word + u' ' + appTitle))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QJsonArray itemsOf(const DBusMenuNode &node, const QString &itemId, const QString &appTitle)
 {
     QJsonArray items;
+    QJsonArray quits; // at the fan's far end (rule 2.29)
     for (const DBusMenuNode &child : node.children) {
         const QVariantMap &p = child.properties;
         if (!p.value(u"visible"_s, true).toBool() || p.value(u"type"_s).toString() == u"separator"_s) {
@@ -76,13 +102,15 @@ QJsonArray itemsOf(const DBusMenuNode &node, const QString &itemId)
         }
         QJsonObject item{{u"id"_s, u"m%1"_s.arg(child.id)},
                          {u"label"_s, withoutMnemonic(p.value(u"label"_s).toString())}};
-        if (const QString icon = p.value(u"icon-name"_s).toString(); !icon.isEmpty()) {
+        const QString icon = p.value(u"icon-name"_s).toString();
+        if (!icon.isEmpty()) {
             item[u"icon"_s] = icon;
         }
         if (!p.value(u"enabled"_s, true).toBool()) {
             item[u"enabled"_s] = false;
         }
-        const QJsonArray children = itemsOf(child, itemId);
+        const QJsonArray children = itemsOf(child, itemId, appTitle);
+        bool quit = false;
         if (!children.isEmpty()) {
             item[u"items"_s] = children;
         } else if (!isSubmenu(child)) {
@@ -95,12 +123,19 @@ QJsonArray itemsOf(const DBusMenuNode &node, const QString &itemId)
             if (toggle == u"checkmark"_s || toggle == u"radio"_s) {
                 item[u"control"_s] = QJsonObject{{u"type"_s, u"flip"_s}};
                 item[u"checked"_s] = p.value(u"toggle-state"_s).toInt() == 1;
+            } else if (isQuit(item.value(u"label"_s).toString(), icon, appTitle)) {
+                quit = true;
+                item[u"control"_s] = QJsonObject{{u"type"_s, u"pull"_s}}; // never run by a click (rule 2.14)
+                item[u"icon"_s] = u"tt-quit"_s;
             }
         }
         if (item[u"label"_s].toString().isEmpty()) {
             item[u"label"_s] = item[u"id"_s];
         }
-        items.append(item);
+        (quit ? quits : items).append(item);
+    }
+    for (const QJsonValue &quit : std::as_const(quits)) {
+        items.append(quit);
     }
     return items;
 }
@@ -130,7 +165,7 @@ DBusMenuNode readDBusMenuLayout(const QDBusArgument &argument)
 
 QString dbusMenuDocument(const DBusMenuNode &root, const QString &itemId, const QString &title, const QString &statusLine)
 {
-    const QJsonArray items = itemsOf(root, itemId);
+    const QJsonArray items = itemsOf(root, itemId, title);
     if (items.isEmpty()) {
         return {};
     }
