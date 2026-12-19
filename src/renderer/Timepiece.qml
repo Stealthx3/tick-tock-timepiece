@@ -3392,6 +3392,14 @@ Item {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         function onTimepiece(x, y, r) { return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height }
         onPressed: (mouse) => {
+            // A slide round a reel's letters keeps the pointer until it is let
+            // go (the maintainer, 2026-12-18; tick-tock-controls' ownsPointer):
+            // another button, or a second finger on the clock, is the input
+            // layer's, which does nothing with it.
+            if (controls.ownsPointer === true) {
+                mouse.accepted = false
+                return
+            }
             if (mouse.button === Qt.RightButton) {
                 // LW-13: a right press on a tray app's slice (Tray apps)
                 // opens the app's own menu, as a right-click on its icon
