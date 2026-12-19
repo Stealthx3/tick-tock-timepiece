@@ -43,7 +43,7 @@
     {
       "id": "trayapps",
       "label": "Tray apps",
-      "icon": "tt-apps"
+      "icon": "tt-tray"
     }
   ],
   "layout": [

@@ -167,6 +167,7 @@ private Q_SLOTS:
                     property var networks: []
                     property bool scanning: false
                     property int scans: 0
+                    property int wifiStrength: -1
                     function scan() { scans++; scanning = true; networks = [] }
                     function answerScan() {
                         scanning = false
@@ -469,7 +470,7 @@ private Q_SLOTS:
         }
         QVERIFY2(!icons.contains(QString()), qPrintable(icons.join(u'|')));
         QCOMPARE(icons.at(0), QStringLiteral("tt-wifi"));
-        QCOMPARE(icons.at(7), QStringLiteral("tt-apps"));
+        QCOMPARE(icons.at(7), QStringLiteral("tt-tray")); // the artbook's, not the Apps grid
         // A fan facing into the screen, apex on the band.
         QCOMPARE(level.value(QStringLiteral("form")).toInt(), 1); // EdgeFan
         // From the band: a hub (plate ct-status).
@@ -2504,6 +2505,27 @@ private Q_SLOTS:
         network->setProperty("wifiName", QStringLiteral("Home"));
         QMetaObject::invokeMethod(m_view, "bandIcon", Q_RETURN_ARG(QVariant, icon), Q_ARG(QVariant, networkEntry));
         QCOMPARE(icon.toString(), QStringLiteral("tt-wifi"));
+        // The pictures follow the readings (the maintainer, 2026-12-18), as
+        // the icon theme's names for the same readings do.
+        const auto band = [&](const char *id) {
+            QVariant out;
+            QMetaObject::invokeMethod(m_view, "bandIcon", Q_RETURN_ARG(QVariant, out),
+                                      Q_ARG(QVariant, (QVariantMap{{QStringLiteral("kind"), QStringLiteral("status")}, {QStringLiteral("id"), QLatin1String(id)}})));
+            return out.toString();
+        };
+        for (const auto &[strength, glyph] : {std::pair{-1, "tt-wifi"}, {0, "tt-wifi-0"}, {20, "tt-wifi-1"}, {40, "tt-wifi-2"}, {60, "tt-wifi-2"}, {80, "tt-wifi"}, {100, "tt-wifi"}}) {
+            network->setProperty("wifiStrength", strength);
+            QCOMPARE(band("network"), QLatin1String(glyph));
+        }
+        for (const auto &[charge, glyph] : {std::pair{3, "tt-battery-empty"}, {20, "tt-battery-25"}, {30, "tt-battery-25"}, {50, "tt-battery-50"}, {60, "tt-battery-50"},
+                                            {80, "tt-battery"}, {90, "tt-battery-full"}, {100, "tt-battery-full"}}) {
+            power->setProperty("percentage", charge);
+            QCOMPARE(band("battery"), QLatin1String(glyph));
+        }
+        power->setProperty("low", true); // Plasma's own warning level wins
+        QCOMPARE(band("battery"), QStringLiteral("tt-batlow"));
+        power->setProperty("low", false);
+        power->setProperty("percentage", 81);
         // Wi-Fi alone is network hardware too; with none, it goes.
         network->setProperty("hasWired", false);
         network->setProperty("hasWifi", true);

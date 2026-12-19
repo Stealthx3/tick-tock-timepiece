@@ -98,6 +98,8 @@ struct NetworkSnapshot {
     QString wifiName;
     QString vpnName;
     QString wifiDevice;
+    QString accessPoint; ///< What the Wi-Fi device is connected to.
+    int wifiStrength = -1;
     bool hasWired = false; ///< An Ethernet device exists.
     bool wiredActive = false; ///< A wired connection is active.
     QStringList watch; ///< Paths to re-read on (NetworkManager, its active connections).
@@ -122,6 +124,15 @@ NetworkSnapshot readNetwork(const QDBusConnection &bus)
         const uint type = getAll(bus, nmService, d.path(), nmDeviceInterface).value(u"DeviceType"_s).toUInt();
         if (type == nmDeviceTypeWifi && s.wifiDevice.isEmpty()) {
             s.wifiDevice = d.path();
+            const QString ap = getAll(bus, nmService, d.path(), nmWirelessInterface).value(u"ActiveAccessPoint"_s).value<QDBusObjectPath>().path();
+            if (!ap.isEmpty() && ap != u"/"_s) {
+                bool ok = false;
+                const QVariantMap p = getAll(bus, nmService, ap, nmAccessPointInterface, &ok);
+                if (ok) {
+                    s.accessPoint = ap;
+                    s.wifiStrength = int(p.value(u"Strength"_s).toUInt());
+                }
+            }
         } else if (type == nmDeviceTypeEthernet) {
             s.hasWired = true;
         }
@@ -182,9 +193,35 @@ void NetworkStatus::scheduleRead()
 void NetworkStatus::onPropertiesChanged(const QDBusMessage &message)
 {
     const QString interface = message.arguments().value(0).toString();
+    // The signal's strength comes with it: nothing to read again.
+    if (interface == nmAccessPointInterface) {
+        if (message.path() == m_accessPoint) {
+            const QVariantMap values = qdbus_cast<QVariantMap>(message.arguments().value(1));
+            if (values.contains(u"Strength"_s)) {
+                setWifiStrength(int(values.value(u"Strength"_s).toUInt()));
+            }
+        }
+        return;
+    }
+    // Roaming to another access point of the same network.
+    if (interface == nmWirelessInterface) {
+        if (message.path() == m_wifiDevice && qdbus_cast<QVariantMap>(message.arguments().value(1)).contains(u"ActiveAccessPoint"_s)) {
+            scheduleRead();
+        }
+        return;
+    }
     if ((interface == nmService || interface == nmActiveInterface) && m_watched.contains(message.path())) {
         scheduleRead();
     }
+}
+
+void NetworkStatus::setWifiStrength(int strength)
+{
+    if (strength == m_wifiStrength) {
+        return;
+    }
+    m_wifiStrength = strength;
+    Q_EMIT wifiStrengthChanged();
 }
 
 void NetworkStatus::read()
@@ -209,6 +246,8 @@ void NetworkStatus::read()
                 n->m_reading = false;
                 // Only what is active now: paths that went away drop out.
                 n->m_watched = QSet<QString>(s.watch.cbegin(), s.watch.cend());
+                n->m_accessPoint = s.accessPoint;
+                n->setWifiStrength(s.wifiStrength);
                 bool changed = false;
                 if (s.wifiDevice != n->m_wifiDevice || s.hasWired != n->m_hasWired || s.wiredActive != n->m_wiredActive) {
                     n->m_wifiDevice = s.wifiDevice;

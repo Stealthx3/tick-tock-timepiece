@@ -53,7 +53,7 @@ install(FILES pies/timepiece-status.json pies/timepiece.json DESTINATION ${KDE_I
 qt_add_resources(tick-tock-timepiece timepiecehost_qml
     PREFIX "/qt/qml/org/ticktock/timepiecehost"
     FILES TimepieceSurface.qml)
-target_link_libraries(tick-tock-timepiece PRIVATE
+target_link_libraries(tick-tock-timepiece PRIVATE TickTock::TimepieceCore
     Qt6::Gui Qt6::Quick Qt6::Qml Qt6::DBus
     PW::LibTaskManager LayerShellQt::Interface Wayland::Client Qt6::WaylandClient KF6::ConfigCore KF6::WindowSystem)
 # LayerShellQt 6.6 and later take a layer surface's output directly

@@ -8,12 +8,12 @@
     {
       "id": "move",
       "label": "Move",
-      "icon": "tt-moveto"
+      "icon": "tt-resize"
     },
     {
       "id": "size",
       "label": "Size",
-      "icon": "tt-resize"
+      "icon": "tt-fullscreen"
     },
     {
       "id": "face",
@@ -23,7 +23,7 @@
     {
       "id": "always",
       "label": "Always show",
-      "icon": "tt-pin"
+      "icon": "tt-favorite"
     },
     {
       "id": "order",
