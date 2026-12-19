@@ -3240,6 +3240,43 @@ private Q_SLOTS:
         QVERIFY(!pie->property("open").toBool());
     }
 
+    // A long tray menu has its common entries on the pie and in More (rule
+    // 2.21): a switch flipped in one shows its new state in the other.
+    void aSwitchInMoreToo()
+    {
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const QString item = QStringLiteral(R"({"id": "%1", "label": "%1", "control": {"type": "flip"}, "checked": false,
+            "action": {"type": "tray.menu", "args": {"item": "app/StatusNotifierItem", "action": "%1", "ref": "%2"}}})");
+        const QString mute = item.arg(QStringLiteral("mute"), QStringLiteral("2")), pause = item.arg(QStringLiteral("pause"), QStringLiteral("3"));
+        const QString menu = QStringLiteral(R"({"format": "org.ticktock.menu", "version": 2, "menu": {"id": "app", "label": "App", "items": [%1, %2,
+            {"id": "more:all", "label": "More", "items": [%2, %1]}]}})").arg(mute, pause);
+        QVariant opened;
+        QVERIFY(QMetaObject::invokeMethod(m_view, "openFan", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("app:app/StatusNotifierItem")),
+                                          Q_ARG(QVariant, false), Q_ARG(QVariant, m_view->property("statusBandRect")), Q_ARG(QVariant, false), Q_ARG(QVariant, menu)));
+        QVERIFY(opened.toBool());
+        const auto on = [pie] {
+            QStringList out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                if (v.toMap().value(QStringLiteral("checked")).toBool()) {
+                    out << v.toMap().value(QStringLiteral("id")).toString();
+                }
+            }
+            return out;
+        };
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 0)); // Mute, on the pie
+        QCOMPARE(on(), QStringList{QStringLiteral("mute")});
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 2));
+        QTRY_COMPARE(pie->property("levels").toList().size(), 2);
+        QCOMPARE(on(), QStringList{QStringLiteral("mute")}); // and in More
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 0)); // Pause, in More
+        QCOMPARE(on(), (QStringList{QStringLiteral("pause"), QStringLiteral("mute")}));
+        QMetaObject::invokeMethod(pie, "back");
+        QTRY_COMPARE(pie->property("levels").toList().size(), 1);
+        QCOMPARE(on(), (QStringList{QStringLiteral("mute"), QStringLiteral("pause")})); // and on the pie
+        QMetaObject::invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+    }
+
     // Open point 23: a tray app's menu is read without blocking, and its pie
     // opens when the menu arrives: held while the icon is still pressed, open
     // as after a click once released; not at all when the app has no menu or
