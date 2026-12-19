@@ -919,6 +919,111 @@ tray)
     checkmatch now-active "*Test tray Active*" "$(prop TrayItems)"
     check icon-stays-in-the-band yes "$([ "$(ask IconRect "string:$id" | cut -d, -f3)" -gt 0 ] && echo yes || echo no)"
     ;;
+traylive)
+    # A tray app changes its menu while its pie is open (rule 2.23): the pie
+    # follows, and no slice moves, comes or goes.
+    start_app
+    "$TT_TRAYAPP" "$h/trayapp.log" --live >"$h/trayapp-out.log" 2>&1 &
+    i=0
+    while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Sample Sync")" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    id=$(ask TrayItemId "string:Sample Sync")
+    icon=$(ask IconRect "string:$id"); info "icon=$icon"
+    ix=$(cx "$icon"); iy=$(cy "$icon")
+    tell() { # what: the app changes its menu; then the pie has had time
+        dbus-send --session --print-reply --dest=org.ticktock.TestTray /Test org.ticktock.TestTray.Do "string:$1" >/dev/null 2>&1
+        sleep "${2:-0.8}"
+    }
+    logged() { grep -cx "$1" "$h/trayapp.log"; }
+    # Every reading of the menu, from here on.
+    dbus-monitor --session "type='method_call',interface='com.canonical.dbusmenu',member='GetLayout'" >"$h/reads.log" 2>/dev/null &
+    monitor=$!
+    reads() { grep -c 'member=GetLayout' "$h/reads.log"; }
+    sleep 0.5
+    "$TT_FAKE" move "$ix" "$iy" sleep 150 click right sleep 800
+    check which-pie "app:$id" "$(prop OpenPie)"
+    if [ "$(prop TrayMenuReader)" != tick-tock-context-pies ]; then
+        # This project's own reader: the pie stays as it opened.
+        before=$(reads); opened=$(prop Slices)
+        tell label
+        check own-reader-stays "$opened" "$(prop Slices)"
+        check own-reader-reads-once 0 "$(($(reads) - before))"
+    else
+        opened=$(prop SliceStates); info "opened: $opened"
+        dimmed() { echo "$opened" | sed 's/\(action:settings@[0-9]*\)/\1 dim/'; }
+        check opens-with "Clear history|Notifications|Open|Quit Sample Sync|Settings|Sync now|" "$(prop Slices | tr '|' '\n' | LC_ALL=C sort | tr '\n' '|')"
+        # A label, with the pointer on its slice: the aim stays, the hub says it.
+        p=$(ask SlicePoint "string:Sync now")
+        "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 300
+        tell label
+        check label-in-the-hub "Sync 3 files" "$(prop HubLabel)"
+        checkmatch label-aimed-still "Sync 3 files@*" "$(prop Aim)"
+        check label-moves-nothing "$opened" "$(prop SliceStates)"
+        # A check, an entry disabled, an icon.
+        old=$(ask SliceIcon string:Open)
+        tell state
+        check states-follow "$(dimmed | sed 's/\(action:notifications@[0-9]*\)/\1 on/')" "$(prop SliceStates)"
+        info "Open's icon: '$old', then '$(ask SliceIcon string:Open)'"
+        check icon-follows ticktock-test-own-icon "$(ask SliceIcon string:Open)"
+        # An entry goes and another comes: the first is dimmed, the second waits.
+        tell swap
+        check gone-is-dimmed-new-waits "$(dimmed | sed 's/\(action:notifications@[0-9]*\)/\1 on/')" "$(prop SliceStates)"
+        call Snapshot "string:$h/traylive.png"
+        # The person's own flip, and the app's answer: one state.
+        p=$(ask SlicePoint string:Notifications)
+        "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 200 click left sleep 900
+        check flip-reaches-the-app 1 "$(logged 'notifications off')"
+        check flip-stays-flipped "$(dimmed)" "$(prop SliceStates)"
+        # Quit and Clear history say something else now: still pulled.
+        tell rename
+        for label in "Finishing 2 uploads" "History, 12 entries"; do
+            p=$(ask SlicePoint "string:$label"); info "$label at $p"
+            "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 200 click left sleep 600
+            check "click-on-$(echo "$label" | cut -c1-7 | tr -d ,)-aims-it" "$label" "$(prop HubLabel)"
+        done
+        check renamed-click-runs-nothing 00 "$(logged quit)$(logged clear)"
+        check renamed-pie-stays "boolean true" "$(prop PieOpen)"
+        # A hundred changes a second: a few readings a second, and the aim stays.
+        p=$(ask SlicePoint "string:Sync 3 files")
+        "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 300
+        before=$(reads)
+        tell fast 3
+        during=$(($(reads) - before))
+        info "read $during times in 3 s"
+        check fast-is-collected yes "$([ "$during" -ge 4 ] && [ "$during" -le 13 ] && echo yes || echo "$during")"
+        checkmatch fast-follows "Sync [0-9]*" "$(prop HubLabel)"
+        check fast-moves-nothing "$(dimmed)" "$(prop SliceStates)"
+        # Pulled while the app goes on changing: what was pulled is what runs.
+        p=$(ask SlicePoint "string:Finishing 2 uploads")
+        "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 200 down left sleep 900 $(outward "$ix" "$iy" "$(px "$p")" "$(py "$p")") \
+            sleep 400 up left sleep 800
+        check pull-through-the-changes 1 "$(logged quit)"
+        check pulled-pie-closed "boolean false" "$(prop PieOpen)"
+        # Closed: the app goes on, and nothing reads it.
+        before=$(reads)
+        sleep 1.5
+        check closed-reads-nothing 0 "$(($(reads) - before))"
+        # One press from the icon to a slice that changes under it, held there,
+        # and let go: it runs.
+        "$TT_FAKE" move "$ix" "$iy" sleep 150 click right sleep 800
+        checkmatch new-one-next-time "*Pair a device*" "$(prop Slices)"
+        s=$(prop Slices | tr '|' '\n' | grep '^Sync [0-9]*$')
+        p=$(ask SlicePoint "string:$s")
+        [ -n "$p" ] || p=$(ask SlicePoint "string:$(prop Slices | tr '|' '\n' | grep '^Sync [0-9]*$')")
+        "$TT_FAKE" key 1 sleep 500
+        check esc-closes "boolean false" "$(prop PieOpen)"
+        "$TT_FAKE" move "$ix" "$iy" sleep 150 down right sleep 700 move "$(px "$p")" "$(py "$p")" sleep 1200 up right sleep 800
+        check held-through-the-changes 1 "$(logged sync)"
+        check held-pie-closed "boolean false" "$(prop PieOpen)"
+        before=$(reads)
+        sleep 1
+        check closed-again-reads-nothing 0 "$(($(reads) - before))"
+        tell still
+        info "$(grep changed "$h/trayapp.log")"
+        check changed-all-the-time yes "$([ "$(sed -n 's/^changed //p' "$h/trayapp.log")" -gt 300 ] && echo yes)"
+    fi
+    kill "$monitor"
+    ;;
 traypie)
     # A layout stored under the pie's old id moves to the new one.
     printf '[Layouts]\ntimepiece-tray=item:configure,item:move\n' >>"$XDG_CONFIG_HOME/ticktockrc"

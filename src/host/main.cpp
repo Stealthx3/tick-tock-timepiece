@@ -602,6 +602,9 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString SliceOrder READ sliceOrder)
     /// The newest level's dimmed slices, which take no aim, "|"-joined (tests).
     Q_PROPERTY(QString DimmedSlices READ dimmedSlices)
+    /// The newest level's slices, "<id>@<drawn centre>[ on][ dim]",
+    /// "|"-joined (tests).
+    Q_PROPERTY(QString SliceStates READ sliceStates)
     /// The control open in the pie's place ("dial", "reel"), or "".
     Q_PROPERTY(QString ActiveControl READ activeControl)
     /// "bindingId=value[ toggled]" per status binding, "; "-separated.
@@ -1131,6 +1134,19 @@ public:
         }
         return labels.join(u'|');
     }
+    QString sliceStates() const
+    {
+        const QVariantList levels = m_pie->property("levels").toList();
+        QStringList out;
+        if (!levels.isEmpty()) {
+            for (const QVariant &v : levels.last().toMap().value(u"slices"_s).toList()) {
+                const QVariantMap s = v.toMap();
+                out << s.value(u"id"_s).toString() + u'@' + QString::number(qRound(s.value(u"center"_s).toDouble()))
+                        + (s.value(u"checked"_s).toBool() ? u" on"_s : QString()) + (s.value(u"enabled"_s, true).toBool() ? QString() : u" dim"_s);
+            }
+        }
+        return out.join(u'|');
+    }
     QString sliceOrder() const
     {
         const QVariantList levels = m_pie->property("levels").toList();
@@ -1208,6 +1224,18 @@ public Q_SLOTS:
             const double r = (l.value(u"innerRadius"_s).toDouble() + l.value(u"radius"_s).toDouble()) / 2;
             const double a = qDegreesToRadians(sl.value(u"center"_s).toDouble());
             return u"%1,%2"_s.arg(qRound(x + r * std::sin(a))).arg(qRound(y - r * std::cos(a)));
+        }
+        return {};
+    }
+    /// The icon of the slice named `label` in the newest level (tests).
+    QString SliceIcon(const QString &label)
+    {
+        const QVariantList levels = m_pie->property("levels").toList();
+        const QVariantList slices = levels.isEmpty() ? QVariantList() : levels.last().toMap().value(u"slices"_s).toList();
+        for (const QVariant &v : slices) {
+            if (v.toMap().value(u"label"_s).toString() == label) {
+                return v.toMap().value(u"icon"_s).toString();
+            }
         }
         return {};
     }

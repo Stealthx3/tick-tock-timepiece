@@ -218,6 +218,13 @@ private Q_SLOTS:
                     }
                     function activate(id, x, y) { lastActivated = id }
                     function menuEvent(id, menuId) { lastEvent = id + ":" + menuId }
+                    // An app that changes its menu while its pie is open.
+                    signal menuChanged(string id, string json, var slices)
+                    property string followed
+                    property string switched
+                    function followMenu(id) { followed = id }
+                    function unfollowMenu() { followed = "" }
+                    function menuSwitched(args, checked) { switched = args.id + ":" + checked }
                     // The menu without blocking, as TrayHost reads it (open
                     // point 23): answered on the next pass of the event loop,
                     // or held until answer() when holdAnswer is set.
@@ -3296,6 +3303,54 @@ private Q_SLOTS:
         QTRY_COMPARE(pie->property("levels").toList().size(), 1);
         QCOMPARE(on(), (QStringList{QStringLiteral("mute"), QStringLiteral("pause")})); // and on the pie
         QMetaObject::invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+    }
+
+    // Rule 2.23: what a tray app changes in its menu shows in its open pie, in
+    // place; its menu is followed for as long as that pie is open.
+    void aTrayAppsMenuIsFollowed()
+    {
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QObject *tray = m_view->property("tray").value<QObject *>();
+        const QString app = QStringLiteral("app/StatusNotifierItem");
+        const auto open = [&](const QString &kind) {
+            QVariant opened;
+            QMetaObject::invokeMethod(m_view, "openFan", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, kind), Q_ARG(QVariant, false),
+                                      Q_ARG(QVariant, m_view->property("statusBandRect")), Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+            return opened.toBool();
+        };
+        const auto slice = [pie](int i) {
+            return pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList().at(i).toMap();
+        };
+        const auto change = [&](const QString &id, const QString &label) {
+            const QString item = QStringLiteral(R"({"id": "m1", "label": "%1", "action": {"type": "tray.menu", "args": {"item": "app", "id": "1"}}})").arg(label);
+            const QVariantList slices{QVariantMap{{QStringLiteral("path"), QStringList{QStringLiteral("m1")}}, {QStringLiteral("item"), item}}};
+            const QString json = QStringLiteral(R"({"menu": {"items": [%1]}})").arg(item);
+            QMetaObject::invokeMethod(tray, "menuChanged", Q_ARG(QString, id), Q_ARG(QString, json), Q_ARG(QVariant, slices));
+        };
+        QVERIFY(open(QStringLiteral("app:") + app));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QCOMPARE(tray->property("followed").toString(), app);
+        const double at = slice(0).value(QStringLiteral("center")).toDouble();
+        change(app, QStringLiteral("Open 3 files"));
+        QCOMPARE(slice(0).value(QStringLiteral("label")).toString(), QStringLiteral("Open 3 files"));
+        QCOMPARE(slice(0).value(QStringLiteral("center")).toDouble(), at);
+        QVERIFY(m_view->property("appMenu").toString().contains(QStringLiteral("Open 3 files")));
+        change(QStringLiteral("another"), QStringLiteral("Not this one"));
+        QCOMPARE(slice(0).value(QStringLiteral("label")).toString(), QStringLiteral("Open 3 files"));
+        // The person's own flip is told too.
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 1));
+        QCOMPARE(tray->property("switched").toString(), QStringLiteral("2:true"));
+        // Another pie summoned over it, with no close between them.
+        QVERIFY(open(QStringLiteral("status")));
+        QCOMPARE(tray->property("followed").toString(), QString());
+        QMetaObject::invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!pie->property("open").toBool());
+        // And closed.
+        QVERIFY(open(QStringLiteral("app:") + app));
+        QTRY_COMPARE(tray->property("followed").toString(), app);
+        QMetaObject::invokeMethod(pie, "dismiss");
+        QCOMPARE(tray->property("followed").toString(), QString());
         QTRY_VERIFY(!pie->property("open").toBool());
     }
 

@@ -105,7 +105,10 @@ Item {
     /// or "" without one), `activate(id, x, y)` (global coordinates) and
     /// `menuEvent(id, menuItemId)`. Optionally `requestMenu(id)` with a
     /// `menuReady(id, json)` signal, the same menu without blocking (open
-    /// point 23), used when offered. Null: no tray.
+    /// point 23), used when offered. And, for an app that changes its menu
+    /// while its pie is open (rule 2.23), `followMenu(id)` once the pie is open,
+    /// `menuSwitched(args, checked)`, `unfollowMenu()` once it is closed, and a
+    /// `menuChanged(id, json, slices)` signal. Null: no tray.
     property var tray: null
     readonly property var trayItems: tray ? tray.items : []
     /// What settings keep a tray app by: its own Id (appId), which stays the
@@ -1931,6 +1934,7 @@ Item {
         pieAbove = !clockPie
         pieOnTop = pieAbove
         controller.held = true
+        unfollowAppMenu() // a pie summoned over an open one closes it silently
         // What it draws dimmed is recorded for the Pies settings preview
         // (LW-40, pie-engine#111) under the id System Settings knows it by:
         // the status menu (root "status") as timepiece-status, the Timepiece
@@ -1965,6 +1969,7 @@ Item {
             ok = pie.summonJson(json, f.x, f.y, PieController.NodeChain, kind === "home", held)
         }
         if (ok) fansOpened++
+        if (ok && isApp && tray && typeof tray.followMenu === "function" && typeof pie.setItem === "function") tray.followMenu(kind.slice(4))
         if (!ok) {
             console.warn("Timepiece: the", kind, "pie was refused:", pie.lastError)
             openPie = ""
@@ -1973,6 +1978,8 @@ Item {
         return ok
     }
     function closePie() { if (pie.open) pie.dismiss() }
+    /// The open tray app's pie is gone: the host stops reading its menu.
+    function unfollowAppMenu() { if (tray && typeof tray.unfollowMenu === "function") tray.unfollowMenu() }
     /// The open tray app's menu document.
     property string appMenu: ""
     /// The open tray menu has more than eight entries: the common ones are on
@@ -2010,6 +2017,14 @@ Item {
                 return
             }
             root.openFan(p.kind, p.held && root.trayIconPressed, p.from, false, json)
+        }
+        // The app changed its menu while its pie is open (rule 2.23): each
+        // slice is replaced where it is. The engine keeps the aim, and lets
+        // one that is open or being pulled wait.
+        function onMenuChanged(id, json, slices) {
+            if (!pie.open || root.openPie !== "app:" + id) return
+            root.appMenu = json
+            for (const slice of slices) pie.setItem(slice.path, slice.item)
         }
     }
 
@@ -2280,6 +2295,7 @@ Item {
         onClosed: (reason) => {
             const was = root.openPie
             root.openPie = ""
+            root.unfollowAppMenu()
             root.controller.held = false
             if (root.backToStatus !== "" && reason === PieController.Cancelled && (was.startsWith("list:") || was.startsWith("pad:")))
                 Qt.callLater(root.returnToStatus)
@@ -2290,7 +2306,10 @@ Item {
         // Flip slices (rule 2.26): Always show in the Timepiece pie, check items in a tray app's menu.
         onToggled: (path, checked, binding, actionType, args) => {
             root.runAction(root.openPie, path, actionType, args, checked)
-            if (root.openPie.startsWith("app:")) root.showSwitchEverywhere(path, args, checked)
+            if (root.openPie.startsWith("app:")) {
+                root.showSwitchEverywhere(path, args, checked)
+                if (root.tray && typeof root.tray.menuSwitched === "function") root.tray.menuSwitched(args, checked)
+            }
         }
     }
 

@@ -25,6 +25,10 @@
 #   tray       a tray app asking for attention shows in a band; a click
 #              activates it; a right-click opens its own menu as a fan with a
 #              hub naming it; choosing Open reaches the app (DBusMenu)
+#   traylive   a tray app changes its menu while its pie is open: a label under
+#              the pointer, an icon, a check, an entry disabled, gone or new,
+#              many times a second; the pie follows with no slice moved, reads
+#              the menu a few times a second, and not at all once closed
 #   plasmatray a passive tray item with no setting shows as Plasma's system tray
 #              has it (appletsrc, read live, in the tray applet of Plasma 6.6
 #              and in the tray's own containment); in neither list or with no
