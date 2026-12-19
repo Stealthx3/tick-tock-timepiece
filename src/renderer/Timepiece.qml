@@ -412,11 +412,10 @@ Item {
         const span = b.maximum - b.minimum
         return Math.round(span > 0 ? (b.value - b.minimum) / span * 100 : 0) + "%"
     }
-    /// A glyph per power profile, each its own (LW-38). PLACEHOLDER for
-    /// balanced and performance: tick-tock-themes has no tt-balanced or
-    /// tt-performance yet (asked for); tt-battery and tt-power stand in.
+    /// A glyph per power profile, each its own (LW-38). tt-balanced and
+    /// tt-performance are Ember's placeholders until the artbook draws them.
     function profileIcon(name) {
-        return name === "power-saver" ? "tt-saver" : name === "performance" ? "tt-power" : "tt-battery"
+        return name === "power-saver" ? "tt-saver" : name === "performance" ? "tt-performance" : "tt-balanced"
     }
     /// PLACEHOLDER names for power-profiles-daemon's profiles (English).
     function profileLabel(name) {
@@ -465,9 +464,9 @@ Item {
         }
         if (i.id === "network") {
             if (!network || !network.available || network.offline) return "tt-offline"
-            // On a wired connection with no Wi-Fi one: PLACEHOLDER icon from
-            // the Plasma icon theme until tick-tock-themes draws tt-wired.
-            return network.wired && !network.wifiName ? "network-wired" : "tt-wifi"
+            // On a wired connection with no Wi-Fi one: Ember's placeholder
+            // glyph, until the artbook draws it.
+            return network.wired && !network.wifiName ? "tt-wired" : "tt-wifi"
         }
         if (i.id === "battery") {
             if (power && power.charging) return "tt-charging"
