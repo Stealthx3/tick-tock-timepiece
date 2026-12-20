@@ -277,6 +277,17 @@ private Q_SLOTS:
         QString why;
         QCOMPARE(call->asOnTheLockScreen({size, scale}, &why), ok);
         QCOMPARE(why.isEmpty(), ok);
+        if (ok) {
+            // All it draws is on the surfaces made as the lock began: the
+            // picture with its ring of ticks, and the halves.
+            const LockScreenAreas areas = UnlockCall::areas({size, scale});
+            const double ring = call->diameter * 0.625;
+            QVERIFY(areas.picture.contains(QRectF(call->middle - QPointF(ring, ring), QSizeF(2 * ring, 2 * ring)).intersected(QRectF(QPointF(), size))));
+            QVERIFY(areas.left.contains(call->left));
+            QVERIFY(areas.right.contains(call->right));
+            // And they keep away from the field and from each other.
+            QVERIFY(!areas.picture.intersects(areas.left) && !areas.picture.intersects(areas.right) && !areas.left.intersects(areas.right));
+        }
     }
 
     void greeterProcess()
