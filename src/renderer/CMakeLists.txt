@@ -14,6 +14,6 @@ target_sources(TickTockTimepieceQml PRIVATE
 # renderer) for the status pie's controls, and org.ticktock.themes
 # (tick-tock-themes: ActiveTheme's look for the pies, ThemePalette's colours),
 # at run time.
-ecm_target_qml_sources(TickTockTimepieceQml SOURCES Timepiece.qml ClockFace.qml ClockOutline.qml TimeFormat.qml TraySettings.qml TrayPeek.qml HoverOutline.qml HoverHint.qml)
+ecm_target_qml_sources(TickTockTimepieceQml SOURCES Timepiece.qml ClockFace.qml ClockOutline.qml TimeFormat.qml TraySettings.qml TrayPeek.qml HoverOutline.qml HoverHint.qml ArrivalHalf.qml ArrivalPicture.qml)
 target_link_libraries(TickTockTimepieceQml PRIVATE Qt6::Qml Qt6::Quick TickTock::TimepieceCore)
 ecm_finalize_qml_module(TickTockTimepieceQml DESTINATION ${KDE_INSTALL_QMLDIR})

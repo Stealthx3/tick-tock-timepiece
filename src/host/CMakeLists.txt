@@ -35,6 +35,7 @@ add_executable(tick-tock-timepiece
     plasmatime.cpp plasmatime.h
     plasmatray.cpp plasmatray.h
     outputorder.cpp outputorder.h
+    unlockarrival.cpp unlockarrival.h
 )
 # Plasma's order of outputs (kde_output_order_v1): The Timepiece goes on
 # Plasma's primary output. The generated protocol code includes C.

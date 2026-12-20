@@ -41,6 +41,7 @@
 #include "plasmatime.h"
 #include "plasmatray.h"
 #include "trayhost.h"
+#include "unlockarrival.h"
 #include "windowwatcher.h"
 
 #include <QCommandLineParser>
@@ -117,6 +118,10 @@ Q_LOGGING_CATEGORY(lcTimepiece, "org.ticktock.timepiece.host", QtInfoMsg)
 
 namespace
 {
+/// The person's picture while The Timepiece arrives with it, and at no other
+/// time ("image://icon/unlock-picture/<n>").
+QImage unlockPicture;
+
 QString rectString(const QRectF &r)
 {
     return u"%1,%2,%3,%4"_s.arg(qRound(r.x())).arg(qRound(r.y())).arg(qRound(r.width())).arg(qRound(r.height()));
@@ -133,6 +138,12 @@ public:
     }
     QPixmap requestPixmap(const QString &id, QSize *size, const QSize &requested) override
     {
+        if (id.startsWith("unlock-picture/"_L1)) {
+            if (size) {
+                *size = unlockPicture.size();
+            }
+            return QPixmap::fromImage(unlockPicture);
+        }
         const QSize s = requested.isValid() ? requested : QSize(22, 22);
         if (size) {
             *size = s;
@@ -547,6 +558,10 @@ class TimepieceHost : public QObject
     /// surface's entrance; unfold: 1 shown, 0 folded into the clock).
     Q_PROPERTY(QString Frame READ frame)
     Q_PROPERTY(bool Morphing READ morphing)
+    /// The arrival after unlocking as drawn now (tests): "<t>|<the picture's
+    /// x,y,w,h>|<the left half's>|<the right half's>", "fade" while it only
+    /// fades in, "" while there is none.
+    Q_PROPERTY(QString Arrival READ arrival)
     /// How many frames The Timepiece has drawn since it started (tests: what
     /// it costs while nothing happens).
     Q_PROPERTY(int FramesDrawn READ framesDrawn)
@@ -736,6 +751,15 @@ public:
         readRecallCount();
         pushWindows();
         applyInputRegion();
+        // Arriving after unlocking.
+        m_picture.setSingleShot(true);
+        m_picture.setInterval(30);
+        connect(&m_picture, &QTimer::timeout, this, &TimepieceHost::getReady);
+        connect(&m_unlock, &UnlockArrival::coming, this, &TimepieceHost::onUnlockComing);
+        connect(&m_unlock, &UnlockArrival::picture, this, &TimepieceHost::onUnlockPicture);
+        connect(&m_unlock, &UnlockArrival::arrived, this, &TimepieceHost::onUnlocked);
+        connect(&m_unlock, &UnlockArrival::calledOff, this, &TimepieceHost::onUnlockCalledOff);
+        connect(m_root, SIGNAL(arrivingChanged()), this, SLOT(onArrivingChanged()));
     }
 
     QString presence() const
@@ -801,6 +825,22 @@ public:
             .arg(body ? body->opacity() : 1.0, 0, 'f', 3)
             .arg(m_root->property("unfold").toDouble(), 0, 'f', 3);
     }
+    QString arrival() const
+    {
+        if (!m_root->property("arriving").toBool()) {
+            return {};
+        }
+        if (!m_root->property("arrivalMoves").toBool()) {
+            return u"fade"_s;
+        }
+        const auto half = [this](bool low) {
+            QVariant r;
+            QMetaObject::invokeMethod(m_root, "arrivalHalfRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, low));
+            return rectString(r.toRectF());
+        };
+        return u"%1|%2|%3|%4"_s.arg(m_root->property("arrivalT").toDouble(), 0, 'f', 3)
+            .arg(rectString(m_root->property("arrivalDisc").toRectF()), half(true), half(false));
+    }
     bool morphing() const
     {
         return m_root->property("morphing").toBool();
@@ -840,6 +880,13 @@ public:
         if (watched == m_window && (event->type() == QEvent::WindowDeactivate || event->type() == QEvent::FocusOut)
             && QGuiApplication::focusWindow() == m_keys.get()) {
             return true;
+        }
+        // A press means The Timepiece as it belongs: there before Qt Quick
+        // looks for what is under it.
+        if (watched == m_window
+            && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::TouchBegin || event->type() == QEvent::TabletPress
+                || event->type() == QEvent::Wheel)) {
+            QMetaObject::invokeMethod(m_root, "endArrival");
         }
         if (watched == m_window && event->type() == QEvent::Leave) {
             if (clockKeyboard()) {
@@ -1172,6 +1219,14 @@ public:
     }
 
 public Q_SLOTS:
+    /// The lock screen, as it is about to end: where it has the person's
+    /// picture and the halves of the band (unlockarrival.h; tick-tock-shell's
+    /// docs/lock-screen.md, "The handover"). The Timepiece arrives from there
+    /// when the lock ends.
+    void UnlockFrom(const QString &json)
+    {
+        m_unlock.take(json);
+    }
     /// For tests only (TICKTOCK_TIMEPIECE_TEST_CRASH set): a real fault, as a
     /// crash is; a signal sent with kill is not, and a crash handler may
     /// return from that.
@@ -1467,9 +1522,71 @@ private Q_SLOTS:
         // The fade to behind runs first; goneChanged comes back here.
         if (behind && m_window->isVisible() && m_root->property("gone").toBool()) {
             m_window->hide();
-        } else if (!behind && !m_window->isVisible()) {
+        } else if (!behind && !m_window->isVisible() && !m_gettingReady) {
             m_window->show();
             applyInputRegion();
+        }
+    }
+
+    // ---- Arriving after unlocking. While the screen is locked KWin sends
+    // this surface no frame callbacks, so Qt can draw one more frame on it, or
+    // none where one was drawn since the lock (the minute changed): the first
+    // picture of the desktop would be The Timepiece as it was. So the surface
+    // is unmapped as the call comes, which takes no frame, and mapped again:
+    // the one frame a new surface always draws is the arrival's first. Nobody
+    // sees any of it; The Timepiece is late by a frame or two at worst.
+    void onUnlockComing(const UnlockCall &call)
+    {
+        if (!m_window->isVisible() || !screenOf(call)) {
+            return;
+        }
+        m_coming = call;
+        m_gettingReady = true;
+        m_window->hide();
+        m_picture.start(); // not waited for longer than this
+    }
+    void onUnlockPicture(const QImage &image)
+    {
+        unlockPicture = image;
+        if (m_gettingReady) {
+            getReady();
+        } else if (m_root->property("arriving").toBool()) {
+            showUnlockPicture();
+        }
+    }
+    void getReady()
+    {
+        m_picture.stop();
+        if (!std::exchange(m_gettingReady, false)) {
+            return;
+        }
+        prepareArrival(m_coming);
+        applyPresence(); // maps it
+    }
+    void onUnlocked(const UnlockCall &call)
+    {
+        if (m_gettingReady) {
+            getReady();
+        } else if (!m_root->property("arriving").toBool()) {
+            prepareArrival(call); // not known to be locked when the call came
+        }
+        QMetaObject::invokeMethod(m_root, "playArrival");
+    }
+    void onUnlockCalledOff()
+    {
+        const bool unseen = m_unlock.locked() && m_window->isVisible() && m_root->property("arriving").toBool();
+        m_picture.stop();
+        m_gettingReady = false;
+        if (unseen) {
+            m_window->hide(); // for its one frame, as above
+        }
+        QMetaObject::invokeMethod(m_root, "endArrival");
+        applyPresence();
+    }
+    void onArrivingChanged()
+    {
+        if (!m_root->property("arriving").toBool()) {
+            unlockPicture = {};
         }
     }
 
@@ -1604,6 +1721,57 @@ private Q_SLOTS:
     }
 
 private:
+    /// The screen the call is about; none where it does not fit on it.
+    static QScreen *screenOf(const UnlockCall &call)
+    {
+        for (QScreen *s : QGuiApplication::screens()) {
+            if (s->name() == call.screen) {
+                return call.fits(s->size()) ? s : nullptr;
+            }
+        }
+        return nullptr;
+    }
+    void prepareArrival(const UnlockCall &call)
+    {
+        QScreen *from = screenOf(call);
+        const QScreen *own = m_window->screen();
+        if (!from || !own) {
+            qCInfo(lcTimepiece) << "no arrival: the lock screen's places are on no screen here";
+            return;
+        }
+        const QPointF corner = from->geometry().topLeft() - own->geometry().topLeft();
+        const bool elsewhere = from != own;
+        if (elsewhere) {
+            auto *other = m_window->property("arrivalWindow").value<QQuickWindow *>();
+            bindToScreen(other, from);
+            other->setGeometry(from->geometry());
+        }
+        const QPointF middle = call.middle + corner;
+        const QVariantMap start{{u"picture"_s, QVariantMap{{u"x"_s, middle.x()}, {u"y"_s, middle.y()}, {u"d"_s, call.diameter}}},
+                                {u"left"_s, call.left.translated(corner)},
+                                {u"right"_s, call.right.translated(corner)},
+                                {u"still"_s, call.still},
+                                {u"elsewhere"_s, elsewhere},
+                                {u"corner"_s, corner}};
+        const QImage image = unlockPicture; // an arrival this one takes over from lets go of its own
+        QVariant ok;
+        QMetaObject::invokeMethod(m_root, "prepareArrival", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, start));
+        qCInfo(lcTimepiece) << "arriving from the lock screen on" << call.screen << (ok.toBool() ? "" : "left out: no clock to arrive at");
+        if (ok.toBool()) {
+            unlockPicture = image;
+            showUnlockPicture();
+        }
+    }
+    void showUnlockPicture()
+    {
+        m_root->setProperty("arrivalPicture", unlockPicture.isNull() ? QString() : u"image://icon/unlock-picture/%1"_s.arg(++m_pictures));
+    }
+
+    UnlockArrival m_unlock;
+    UnlockCall m_coming; ///< What it gets ready for.
+    QTimer m_picture; ///< How long the person's picture is waited for.
+    bool m_gettingReady = false; ///< Unmapped until the arrival's first frame can be drawn.
+    int m_pictures = 0;
     std::unique_ptr<KeyCatcher> m_keys;
     QQuickWindow *m_window;
     QQuickItem *m_root;
@@ -1951,6 +2119,20 @@ int main(int argc, char **argv)
         const int signal = peek->metaObject()->indexOfSignal("rectsChanged()");
         QObject::connect(peek, peek->metaObject()->method(signal), notifier, notifier->metaObject()->method(notifier->metaObject()->indexOfSlot("start()")));
         applyMask();
+    }
+
+    // Arriving after unlocking on another screen: as The Timepiece's own
+    // surface, on that screen (bound there when it is needed), and no input.
+    if (auto *arrivalWindow = window->property("arrivalWindow").value<QQuickWindow *>()) {
+        auto *arrivalLayer = LayerShellQt::Window::get(arrivalWindow);
+        arrivalLayer->setCloseOnDismissed(false);
+        arrivalLayer->setLayer(LayerShellQt::Window::LayerTop);
+        arrivalLayer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop | LayerShellQt::Window::AnchorBottom
+                                                               | LayerShellQt::Window::AnchorLeft | LayerShellQt::Window::AnchorRight));
+        arrivalLayer->setExclusiveZone(-1);
+        arrivalLayer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
+        arrivalLayer->setScope(u"dock"_s); // else KWin's Scale effect opens it
+        arrivalWindow->setMask(QRegion(-1, -1, 1, 1));
     }
 
     MediaWatcher media;

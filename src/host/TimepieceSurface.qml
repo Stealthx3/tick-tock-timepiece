@@ -25,6 +25,7 @@ Window {
     property alias traySettings: traySettingsWindow
     property alias peekWindow: peekWindow
     property alias peek: trayPeek
+    property alias arrivalWindow: arrivalWindow
 
     TimepieceController { id: tp }
     PlasmaClock.Clock {
@@ -61,6 +62,36 @@ Window {
             id: trayPeek
             anchors.fill: parent
             timepiece: view
+        }
+    }
+
+    // Arriving after unlocking on another screen than The Timepiece's: the
+    // lock screen's picture and halves set out on that screen, drawn here as far
+    // as they are on it (main.cpp sets it up). It takes no input at all, and is
+    // mapped only until they have arrived.
+    Window {
+        id: arrivalWindow
+        objectName: "arrival"
+        transientParent: null
+        color: "transparent"
+        flags: Qt.FramelessWindowHint
+        visible: view.arrivalMoves && !!view.arrivalFrom.elsewhere
+        /// This screen's corner in The Timepiece's coordinates.
+        readonly property point corner: visible ? view.arrivalFrom.corner : Qt.point(0, 0)
+        Item {
+            x: -arrivalWindow.corner.x; y: -arrivalWindow.corner.y
+            Repeater {
+                model: arrivalWindow.visible ? [true, false] : []
+                delegate: ArrivalHalf {
+                    required property bool modelData
+                    timepiece: view
+                    low: modelData
+                }
+            }
+            Loader {
+                active: arrivalWindow.visible
+                sourceComponent: ArrivalPicture { timepiece: view }
+            }
         }
     }
 
