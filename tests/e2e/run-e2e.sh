@@ -152,12 +152,17 @@ watchdog=$!
 desktop=""
 [ "$CASE" = homemusic ] && desktop="XDG_CURRENT_DESKTOP=KDE XDG_MENU_PREFIX=plasma-"
 
+# lockoverlay: the session runs under a stand-in for the lock screen's
+# greeter, which KWin starts as its child (tests/e2e/greeter.cpp).
+session="$E2E/session.sh"
+[ "$CASE" = lockoverlay ] && session="${TICKTOCK_TEST_GREETER:?the stand-in greeter} $E2E/session.sh"
+
 SIZE="${TICKTOCK_TEST_SIZE:-1280x800}"
 OUTPUTS="${TICKTOCK_TEST_OUTPUTS:-1}"
 TT_WAYLAND_DEBUG="${TICKTOCK_WAYLAND_DEBUG:-0}" TT_E2E="$E2E" TT_HOME="$home" TT_CASE="$CASE" TT_APP="$APP" TT_QMLPATH="$QMLPATH" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" TT_TRAYAPP="$TRAYAPP" TT_HOMEAPP="$HOMEAPP" TT_EDGES="${TICKTOCK_TEST_EDGES:-}" TT_NOCORE="${TICKTOCK_TEST_NOCORE:-}" \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/runtime" KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 \
     QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="${TICKTOCK_KWIN_LOGGING:-}" timeout "$LIMIT" dbus-run-session -- env $desktop kwin_wayland --virtual --width "${SIZE%x*}" --height "${SIZE#*x}" --output-count "$OUTPUTS" --no-lockscreen \
-    --exit-with-session "$E2E/session.sh" >"$home/kwin.log" 2>&1
+    --exit-with-session "$session" >"$home/kwin.log" 2>&1
 kill "$watchdog" 2>/dev/null
 
 echo "--- result ($CASE)"; cat "$home/result" 2>/dev/null

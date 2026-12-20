@@ -1773,7 +1773,9 @@ private Q_SLOTS:
     {
         if (!m_root->property("arriving").toBool()) {
             unlockPicture = {};
-            m_unlock.endOverlay(u"the arrival ended"_s);
+            if (!m_preparing) {
+                m_unlock.endOverlay(u"the arrival ended"_s);
+            }
         }
     }
 
@@ -1942,7 +1944,9 @@ private:
                                 {u"corner"_s, corner}};
         const QImage image = unlockPicture; // an arrival this one takes over from lets go of its own
         QVariant ok;
+        m_preparing = true; // that one ending is not this one's
         QMetaObject::invokeMethod(m_root, "prepareArrival", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, start));
+        m_preparing = false;
         qCInfo(lcTimepiece) << "arriving from the lock screen on" << call.screen << (ok.toBool() ? "" : "left out: no clock to arrive at");
         if (ok.toBool()) {
             unlockPicture = image;
@@ -1959,6 +1963,7 @@ private:
     QTimer m_picture; ///< How long the person's picture is waited for.
     bool m_gettingReady = false; ///< Unmapped until the arrival's first frame can be drawn.
     bool m_prepared = false; ///< prepareArrival() is done for it.
+    bool m_preparing = false;
     LockscreenOverlayV1 m_overlayProtocol;
     LockOverlay m_lockOverlay{[this](wl_surface *surface) {
         m_overlayProtocol.allow(surface);

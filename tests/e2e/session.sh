@@ -2252,6 +2252,96 @@ print(next((o["name"] for o in json.load(sys.stdin)["outputs"] if o["name"] != s
         check other-output-gone "" "$(prop ArrivalScreen)"
     fi
     ;;
+lockoverlay)
+    # Over the lock screen (the maintainer, 2026-12-20: "Remove the blink"):
+    # from the lock screen's call until the arrival's first frame, the picture
+    # and the halves on surfaces allowed over it. Only the greeter's own call
+    # while locked, as Ember's lock screen has it; never any input; gone after
+    # 400 ms at the latest. The greeter is a stand-in by its name that KWin
+    # started (tests/e2e/greeter.cpp); the lock is the stand-in
+    # org.freedesktop.ScreenSaver (nothing is really locked). Other calls
+    # come from this script, which is no greeter.
+    window Saver --screensaver
+    window Alpha
+    window Beta
+    TT_MOTION_ARGS="--motion 1" start_app
+    waitprop Placement bottom-center
+    lock() {
+        dbus-send --session --print-reply --dest=org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver.SetActive "boolean:$1" >/dev/null 2>&1
+    }
+    out=$(prop Screen)
+    # Ember's lock screen at 1280x800, scale 1: where it has the picture and the halves.
+    ember() { # [picture y [diameter [still]]]
+        printf '{"v":1,"screen":"%s","picture":{"x":640,"y":%s,"d":%s,"file":""},"left":{"x":17.8,"y":739.2,"w":118.5,"h":35.6},"right":{"x":1143.7,"y":739.2,"w":118.5,"h":35.6},"still":%s}' \
+            "$out" "${1:-340.8}" "${2:-118.5}" "${3:-false}"
+    }
+    greeter() { # json: from the stand-in greeter, as the lock screen sends it
+        dbus-send --session --print-reply --dest=org.ticktock.test.Greeter /Greeter org.ticktock.test.Greeter.Send "string:$1" >/dev/null 2>&1
+    }
+    gone() { # tenths of a second to wait for no overlay
+        i=0
+        while [ "$i" -lt "$1" ]; do [ -z "$(prop Overlay)" ] && return 0; sleep 0.1; i=$((i + 1)); done
+        return 1
+    }
+    # Not locked: nothing, even from the greeter.
+    greeter "$(ember)"; sleep 0.2
+    check unlocked-no-overlay "" "$(prop Overlay)"
+    check unlocked-why "refused: the screen is not locked" "$(prop OverlayNote)"
+    # Locked, and as the lock screen has it, but from another program.
+    lock true; sleep 0.5
+    call UnlockFrom "string:$(ember)"
+    check other-program-no-overlay "" "$(prop Overlay)"
+    check other-program-why "refused: not from the lock screen" "$(prop OverlayNote)"
+    # From the greeter, but not where the lock screen has it.
+    greeter "$(ember 340.8 300)"; sleep 0.2
+    check oversized-no-overlay "" "$(prop Overlay)"
+    check oversized-why "refused: the picture is larger than the login's" "$(prop OverlayNote)"
+    greeter "$(ember 520)"; sleep 0.2
+    check over-the-field-no-overlay "" "$(prop Overlay)"
+    check over-the-field-why "refused: the picture is lower than the lock screen has it" "$(prop OverlayNote)"
+    greeter "$(ember 340.8 118.5 true)"; sleep 0.2
+    check still-no-overlay "" "$(prop Overlay)"
+    # Many in a row from another program: none.
+    seen=""
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        call UnlockFrom "string:$(ember)"
+        seen="$seen$(prop Overlay)"
+    done
+    check many-no-overlay "" "$seen"
+    # The greeter's own call: drawn over the lock screen, with no input at all.
+    # A press and a key where the picture is go to the window under it.
+    # Beta has the keyboard; a press on the picture gives it to Alpha under it.
+    win Alpha "w.frameGeometry = {x: 440, y: 200, width: 400, height: 300};"
+    win Beta "w.frameGeometry = {x: 900, y: 40, width: 300, height: 200}; workspace.activeWindow = w;"
+    sleep 0.3
+    t0=$(date +%s%N)
+    greeter "$(ember)"
+    shown=$(prop Overlay)
+    "$TT_FAKE" move 640 341 click left key 30
+    t1=$(date +%s%N)
+    still=$(prop Overlay)
+    info "the press and the key $(( (t1 - t0) / 1000000 )) ms after the call, overlay then: '$still'"
+    check overlay-shown "$out|none" "$shown"
+    check overlay-takes-no-input "$out|none" "$still"
+    sleep 0.3
+    checkmatch app-under-it-has-the-key "*key a*" "$(cat "$h/window-Alpha.log")"
+    # Nothing more comes (still locked): gone after 400 ms.
+    gone 20
+    t2=$(date +%s%N)
+    info "gone $(( (t2 - t0) / 1000000 )) ms after the call: $(prop OverlayNote)"
+    checkmatch overlay-limit "ended: its time is up, after 4[01][0-9] ms" "$(prop OverlayNote)"
+    # One for each lock.
+    greeter "$(ember)"; sleep 0.1
+    check once-a-lock "refused: one for each lock" "$(prop OverlayNote)"
+    check once-a-lock-no-overlay "" "$(prop Overlay)"
+    # A new lock, and the lock ends: handed over to the arrival.
+    lock false; sleep 0.3; lock true; sleep 0.5
+    greeter "$(ember)"; sleep 0.05
+    lock false
+    gone 20
+    checkmatch handed-over "ended: handed over to the arrival, after * ms" "$(prop OverlayNote)"
+    checkmatch arrival-plays "?*" "$(prop Arrival)"
+    ;;
 textaa)
     # TP-13: the recall badge's count, drawn on the translucent surface, has
     # gray anti-aliasing: no subpixel colour fringes. Measured in a Snapshot

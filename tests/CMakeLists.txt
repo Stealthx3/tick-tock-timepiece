@@ -306,6 +306,22 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         set_tests_properties(tick-tock-timepiece.e2e.screens PROPERTIES ENVIRONMENT
             "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=1920x1080;TICKTOCK_TEST_OUTPUTS=2")
     endif()
+    if(arrival IN_LIST _cases)
+        # Over the lock screen: The Timepiece draws only for the greeter's own
+        # call, KWin's child kscreenlocker_greet. A stand-in by that name runs
+        # the case's session, as KWin's child (run-e2e.sh).
+        add_executable(timepiece-test-greeter e2e/greeter.cpp)
+        target_link_libraries(timepiece-test-greeter PRIVATE Qt6::Core Qt6::DBus)
+        set_target_properties(timepiece-test-greeter PROPERTIES OUTPUT_NAME kscreenlocker_greet
+            RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/standin-greeter)
+        add_test(NAME tick-tock-timepiece.e2e.lockoverlay
+            COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run-e2e.sh" lockoverlay
+                $<TARGET_FILE:tick-tock-timepiece> "${_qml_path}"
+                ${_fake_input} $<TARGET_FILE:timepiece-test-window>
+                "${CMAKE_CURRENT_SOURCE_DIR}/e2e" ${_trayapp})
+        set_tests_properties(tick-tock-timepiece.e2e.lockoverlay PROPERTIES LABELS e2e TIMEOUT 180
+            ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_GREETER=$<TARGET_FILE:timepiece-test-greeter>")
+    endif()
     if(arrival IN_LIST _cases AND _kscreen_doctor AND _python3)
         # With the lock screen's login on the second of two outputs.
         add_test(NAME tick-tock-timepiece.e2e.arrival-two
