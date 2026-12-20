@@ -804,8 +804,25 @@ public:
         });
         connect(&m_unlock, &UnlockArrival::overlay, this, &TimepieceHost::onOverlay);
         connect(&m_unlock, &UnlockArrival::overlayEnded, this, &TimepieceHost::onOverlayEnded);
+        // Its surfaces are made, empty, as the lock begins: a new one would
+        // be too late for the greeter's last frame.
+        connect(&m_unlock, &UnlockArrival::lockBegan, this, [this] {
+            m_lockOverlay.hide();
+            if (!LockOverlay::possible() || !m_overlayProtocol.isActive() || m_root->property("motionScale").toDouble() <= 0) {
+                return;
+            }
+            for (QScreen *s : QGuiApplication::screens()) {
+                m_lockOverlay.prepare(s, UnlockCall::areas({s->size(), s->devicePixelRatio()}));
+            }
+        });
+        connect(&m_unlock, &UnlockArrival::lockEnded, this, [this] {
+            if (!m_unlock.overlaid()) {
+                m_lockOverlay.hide();
+            }
+        });
         connect(&m_lockOverlay, &LockOverlay::allDrawn, this, [this] {
             // On the screen before The Timepiece's own surface takes its turn.
+            qCInfo(lcTimepiece) << "over the lock screen: drawn" << m_unlock.overlayAge() << "ms after the call";
             m_overlayPending = false;
             if (m_gettingReady) {
                 getReady();
@@ -1608,7 +1625,13 @@ private Q_SLOTS:
         m_coming = call;
         m_gettingReady = true;
         m_prepared = false;
-        m_window->hide();
+        // Unmapping it waits for its render thread: after the overlay's first
+        // frame (which is no later than the lock's end).
+        if (m_overlayPending) {
+            m_hideLater = true;
+        } else {
+            m_window->hide();
+        }
         m_picture.start(); // not waited for longer than this
     }
     void onUnlockPicture(const QImage &image)
@@ -1623,8 +1646,11 @@ private Q_SLOTS:
     void getReady()
     {
         m_picture.stop();
-        if (!m_gettingReady) {
-            return;
+        if (!m_gettingReady || (m_overlayPending && m_unlock.overlaid())) {
+            return; // the overlay's first frame first
+        }
+        if (std::exchange(m_hideLater, false)) {
+            m_window->hide();
         }
         if (!std::exchange(m_prepared, true)) {
             prepareArrival(m_coming);
@@ -1632,11 +1658,6 @@ private Q_SLOTS:
                 m_unlock.endOverlay(u"no arrival to hand over to"_s); // maps it
                 return;
             }
-        }
-        // The overlay's first frame first: it has some 10 ms before the
-        // greeter's window goes.
-        if (m_overlayPending && m_unlock.overlaid()) {
-            return;
         }
         m_gettingReady = false;
         m_prepared = false;
@@ -1676,7 +1697,7 @@ private Q_SLOTS:
         if (!m_overlayProtocol.isActive() || !LockOverlay::possible()) {
             return m_unlock.endOverlay(u"KWin offers no lock screen overlay"_s);
         }
-        if (!from || !m_gettingReady || m_root->property("motionScale").toDouble() <= 0) {
+        if (!from || !m_window->isVisible() || m_root->property("motionScale").toDouble() <= 0) {
             return m_unlock.endOverlay(u"no arrival to hand over to"_s);
         }
         const QObject *colors = m_window->property("themeColors").value<QObject *>();
@@ -1696,7 +1717,7 @@ private Q_SLOTS:
         look.windowText = color("windowText");
         look.font = QGuiApplication::font();
         m_overlayPending = true;
-        m_lockOverlay.show(from, look, [this, from](OverlayLook &l) {
+        const bool shown = m_lockOverlay.show(call.screen, look, [this, from](OverlayLook &l) {
             // The glyphs as the arrival's halves have them (ArrivalHalf.qml).
             const qreal side = 22 * l.left.height() / 48 * from->devicePixelRatio();
             for (const QString &name : m_root->property("arrivalGlyphs").toStringList()) {
@@ -1709,6 +1730,9 @@ private Q_SLOTS:
                 l.batteryGlyph = glyph(name.toString(), 22 * l.right.height() / 48 * from->devicePixelRatio(), l.windowText);
             }
         });
+        if (!shown) {
+            m_unlock.endOverlay(u"no surfaces were made for it"_s);
+        }
     }
     /// An icon as ThemeIcon draws it, `side` pixels across.
     QImage glyph(const QString &name, qreal side, const QColor &color)
@@ -1763,6 +1787,7 @@ private Q_SLOTS:
         m_picture.stop();
         m_gettingReady = false;
         m_prepared = false;
+        m_hideLater = false;
         if (unseen) {
             m_window->hide(); // for its one frame, as above
         }
@@ -1969,6 +1994,7 @@ private:
         m_overlayProtocol.allow(surface);
     }};
     bool m_overlayPending = false; ///< The overlay's first frame is not drawn yet.
+    bool m_hideLater = false; ///< Unmapped for the arrival once the overlay is drawn.
     QQmlComponent *m_glyphs = nullptr;
     bool m_holding = false; ///< Unlocked, the arrival waits for the overlay to go.
     int m_framesAtReady = 0; ///< m_framesDrawn as the surface was mapped for the arrival.

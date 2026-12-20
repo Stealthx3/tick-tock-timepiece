@@ -5,11 +5,13 @@
 
 #include <LayerShellQt/Window>
 
+#include <QBackingStore>
 #include <QGuiApplication>
 #include <QPainter>
 #include <QPainterPath>
 #include <QScreen>
 #include <QTimer>
+#include <QWindow>
 #ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE // Qt's private Gui headers are there
 #include <qpa/qplatformnativeinterface.h>
 #endif
@@ -25,26 +27,23 @@ QColor withAlpha(QColor c, qreal a)
     c.setAlphaF(a);
     return c;
 }
-
-/// What the picture's part covers: its ring of ticks reaches a quarter of
-/// the diameter past the picture's edge.
-QRectF pictureArea(const OverlayLook &look)
-{
-    const double r = look.diameter * 0.625 + 2;
-    return {look.middle - QPointF(r, r), QSizeF(2 * r, 2 * r)};
-}
 }
 
-/// One small layer surface over the lock screen: no keyboard, and an input
-/// region of one pixel off the surface, so no pointer or touch either.
-class LockOverlay::Part : public QRasterWindow
+/// One layer surface over the lock screen, made empty as the lock begins and
+/// given its one picture by a call: no keyboard, and an input region of one
+/// pixel off the surface, so no pointer or touch either. Its own backing
+/// store: nothing is drawn on it, so nothing is shown, until draw().
+class LockOverlay::Part : public QWindow
 {
 public:
-    Part(LockOverlay *owner, QScreen *screen, const QRect &area, std::function<void(QPainter &, qreal)> paint)
+    enum Kind { Picture, Left, Right };
+
+    Part(LockOverlay *owner, QScreen *screen, const QRect &area, Kind kind)
         : m_owner(owner)
         , m_area(area)
-        , m_paint(std::move(paint))
+        , m_kind(kind)
     {
+        setSurfaceType(QSurface::RasterSurface);
         setFlags(Qt::FramelessWindowHint | Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus);
         QSurfaceFormat transparent = format();
         transparent.setAlphaBufferSize(8);
@@ -63,33 +62,62 @@ public:
         layer->setScreen(screen);
 #endif
         setMask(QRegion(-1, -1, 1, 1));
+        m_store = std::make_unique<QBackingStore>(this);
     }
+    ~Part() override
+    {
+        m_store.reset();
+    }
+
+    /// Its picture, now, or as soon as the compositor has answered.
+    void draw()
+    {
+        wanted = true;
+        if (isExposed()) {
+            paint();
+        }
+    }
+    bool wanted = false; ///< A call's picture is to be on it.
     bool drawn = false;
 
 protected:
-    void paintEvent(QPaintEvent *) override
+    bool event(QEvent *e) override
     {
-        QPainter p(this);
-        p.setCompositionMode(QPainter::CompositionMode_Source);
-        p.fillRect(QRect(QPoint(), size()), Qt::transparent);
-        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-        p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-        p.translate(-QPointF(m_area.topLeft()));
-        m_paint(p, 1 / devicePixelRatio());
-        if (!std::exchange(drawn, true)) {
-            // After this returns the frame is sent.
-            QTimer::singleShot(0, m_owner, [owner = m_owner] {
-                if (owner->drawn()) {
-                    Q_EMIT owner->allDrawn();
-                }
-            });
+        if (e->type() == QEvent::Expose && wanted && !drawn && isExposed()) {
+            paint();
         }
+        return QWindow::event(e);
     }
 
 private:
+    void paint()
+    {
+        const QRect all(QPoint(), size());
+        m_store->resize(size());
+        m_store->beginPaint(all);
+        {
+            QPainter p(m_store->paintDevice());
+            p.setCompositionMode(QPainter::CompositionMode_Source);
+            p.fillRect(all, Qt::transparent);
+            p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+            p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+            p.translate(-QPointF(m_area.topLeft()));
+            if (m_kind == Picture) {
+                paintPicture(p, m_owner->m_look);
+            } else {
+                paintHalf(p, m_owner->m_look, m_kind == Left, 1 / devicePixelRatio());
+            }
+        }
+        m_store->endPaint();
+        m_store->flush(all);
+        drawn = true;
+        QTimer::singleShot(0, m_owner, &LockOverlay::check); // the frame is sent
+    }
+
     LockOverlay *m_owner;
     QRect m_area;
-    std::function<void(QPainter &, qreal)> m_paint;
+    Kind m_kind;
+    std::unique_ptr<QBackingStore> m_store;
 };
 
 LockOverlay::LockOverlay(std::function<void(wl_surface *)> allow, QObject *parent)
@@ -100,38 +128,6 @@ LockOverlay::LockOverlay(std::function<void(wl_surface *)> allow, QObject *paren
 
 LockOverlay::~LockOverlay() = default;
 
-void LockOverlay::show(QScreen *screen, const OverlayLook &look, const std::function<void(OverlayLook &)> &ready)
-{
-    hide();
-    m_look = look;
-    const QRect all(QPoint(), screen->size());
-    const auto area = [&all](const QRectF &r) {
-        return r.toAlignedRect().adjusted(-2, -2, 2, 2).intersected(all);
-    };
-    m_parts.push_back(std::make_unique<Part>(this, screen, area(pictureArea(look)), [this](QPainter &p, qreal px) {
-        paintPicture(p, m_look, px);
-    }));
-    for (const bool low : {true, false}) {
-        m_parts.push_back(std::make_unique<Part>(this, screen, area(low ? look.left : look.right), [this, low](QPainter &p, qreal px) {
-            paintHalf(p, m_look, low, px);
-        }));
-    }
-#ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
-    auto *native = QGuiApplication::platformNativeInterface();
-    for (const auto &part : m_parts) {
-        part->show();
-        // Its shell surface is there, its first buffer comes after the
-        // compositor's configure: allowed while it is not mapped.
-        if (auto *surface = static_cast<wl_surface *>(native ? native->nativeResourceForWindow("surface", part.get()) : nullptr)) {
-            m_allow(surface);
-        }
-    }
-#endif
-    if (ready) {
-        ready(m_look);
-    }
-}
-
 bool LockOverlay::possible()
 {
 #ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
@@ -141,6 +137,59 @@ bool LockOverlay::possible()
 #endif
 }
 
+void LockOverlay::prepare(QScreen *screen, const LockScreenAreas &areas)
+{
+#ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
+    auto *native = QGuiApplication::platformNativeInterface();
+    const QRect all(QPoint(), screen->size());
+    const std::pair<QRectF, Part::Kind> parts[] = {{areas.picture, Part::Picture}, {areas.left, Part::Left}, {areas.right, Part::Right}};
+    for (const auto &[area, kind] : parts) {
+        const QRect rect = area.toAlignedRect().intersected(all);
+        if (rect.isEmpty()) {
+            continue;
+        }
+        auto part = std::make_unique<Part>(this, screen, rect, kind);
+        part->show();
+        // Its shell surface is there, and it has no picture: allowed while it
+        // is not mapped.
+        if (auto *surface = static_cast<wl_surface *>(native ? native->nativeResourceForWindow("surface", part.get()) : nullptr)) {
+            m_allow(surface);
+            m_parts.push_back(std::move(part));
+        }
+    }
+#else
+    Q_UNUSED(screen)
+    Q_UNUSED(areas)
+#endif
+}
+
+bool LockOverlay::prepared() const
+{
+    return !m_parts.empty();
+}
+
+bool LockOverlay::show(const QString &screen, const OverlayLook &look, const std::function<void(OverlayLook &)> &ready)
+{
+    std::vector<Part *> mine;
+    for (const auto &part : m_parts) {
+        if (!part->wanted && part->screen() && part->screen()->name() == screen) {
+            mine.push_back(part.get());
+        }
+    }
+    if (mine.size() != 3) {
+        return false;
+    }
+    m_look = look;
+    m_told = false;
+    if (ready) {
+        ready(m_look);
+    }
+    for (Part *part : mine) {
+        part->draw();
+    }
+    return true;
+}
+
 void LockOverlay::hide()
 {
     m_parts.clear();
@@ -148,31 +197,48 @@ void LockOverlay::hide()
 
 bool LockOverlay::isVisible() const
 {
-    return !m_parts.empty();
-}
-
-bool LockOverlay::drawn() const
-{
-    return !m_parts.empty() && std::all_of(m_parts.cbegin(), m_parts.cend(), [](const auto &part) {
+    return std::any_of(m_parts.cbegin(), m_parts.cend(), [](const auto &part) {
         return part->drawn;
     });
 }
 
-QString LockOverlay::state() const
+bool LockOverlay::drawn() const
 {
-    if (m_parts.empty()) {
-        return {};
-    }
-    QRegion input;
+    bool any = false;
     for (const auto &part : m_parts) {
-        // An input region of one pixel off the surface: none on it.
-        input += part->mask().intersected(QRect(QPoint(), part->size()));
+        if (part->wanted && !part->drawn) {
+            return false;
+        }
+        any = any || part->wanted;
     }
-    const QScreen *s = m_parts.front()->screen();
-    return u"%1|%2"_s.arg(s ? s->name() : QString(), input.isEmpty() ? u"none"_s : u"%1 rects"_s.arg(input.rectCount()));
+    return any;
 }
 
-void LockOverlay::paintPicture(QPainter &p, const OverlayLook &look, qreal)
+void LockOverlay::check()
+{
+    if (drawn() && !std::exchange(m_told, true)) {
+        Q_EMIT allDrawn();
+    }
+}
+
+QString LockOverlay::state() const
+{
+    QRegion input;
+    QString screen;
+    for (const auto &part : m_parts) {
+        if (part->drawn) {
+            // An input region of one pixel off the surface: none on it.
+            input += part->mask().intersected(QRect(QPoint(), part->size()));
+            screen = part->screen() ? part->screen()->name() : QString();
+        }
+    }
+    if (!isVisible()) {
+        return {};
+    }
+    return u"%1|%2"_s.arg(screen, input.isEmpty() ? u"none"_s : u"%1 rects"_s.arg(input.rectCount()));
+}
+
+void LockOverlay::paintPicture(QPainter &p, const OverlayLook &look)
 {
     const double d = look.diameter;
     p.save();

@@ -27,6 +27,13 @@ struct LockScreenSpace {
     qreal scale = 1;
 };
 
+/// Where anything is that a call the rules take (UnlockCall::asOnTheLockScreen)
+/// draws over the lock screen, the ring of ticks round the picture included,
+/// in logical pixels on its screen.
+struct LockScreenAreas {
+    QRectF picture, left, right;
+};
+
 /// Where the lock screen had the picture and the halves of the band, in logical
 /// pixels from the top left of `screen`.
 struct UnlockCall {
@@ -50,6 +57,8 @@ struct UnlockCall {
     /// and the messages under it; each half the band's height in its bottom
     /// corner. `why` says what is not.
     bool asOnTheLockScreen(const LockScreenSpace &space, QString *why = nullptr) const;
+    /// What such calls can cover at most on a screen like this.
+    static LockScreenAreas areas(const LockScreenSpace &space);
 };
 
 /// The person's picture, cut round, `side` pixels across; null unless `path` is
@@ -104,6 +113,11 @@ public:
     /// Ends that, saying why (the host: handed over to the arrival's first
     /// frame, or nothing to hand over to).
     void endOverlay(const QString &why);
+    /// How long ago the last overlay was shown, in ms (the log).
+    qint64 overlayAge() const
+    {
+        return m_overlayShown.isValid() ? m_overlayShown.elapsed() : -1;
+    }
     /// What became of the last call's overlay, for tests and the log.
     QString overlayNote() const
     {
@@ -123,9 +137,12 @@ Q_SIGNALS:
     /// Draw the picture and the halves where `call` says, over the lock screen,
     /// until overlayEnded(): the lock screen's own call while it is locked
     /// (considerOverlay()). `picture` is the person's (null: none). Before
-    /// picture() for the same call.
+    /// coming() and picture() for the same call.
     void overlay(const UnlockCall &call, const QImage &picture);
     void overlayEnded();
+    /// The screen is locked, or unlocked (org.freedesktop.ScreenSaver).
+    void lockBegan();
+    void lockEnded();
 
 private Q_SLOTS:
     void onActiveChanged(bool active);

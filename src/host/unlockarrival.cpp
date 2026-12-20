@@ -133,6 +133,27 @@ double unitFor(double height, double scale)
 {
     return std::abs(scale - 1) < 0.005 ? std::max(least, height / 1080) : 1;
 }
+/// The lowest the picture's middle is with a picture `u` times the login's.
+double lowestMiddle(double h, double ru, double u)
+{
+    const double column = std::max(h * dateTop + dateBelow * ru + 2 * lift * u, h * loginTop);
+    return column + (avatar / 2 - lift) * u;
+}
+}
+
+LockScreenAreas UnlockCall::areas(const LockScreenSpace &space)
+{
+    const double w = space.size.width(), h = space.size.height();
+    const double unit = unitFor(h, space.scale);
+    const double ru = std::min(unit, std::min(h / 1080, w / 1280));
+    const double largest = avatar * unit + slack;
+    const double reach = 0.625 * largest + 3; // the ring of ticks, and a little
+    const QRectF screen(QPointF(), space.size);
+    const double top = h - (bandUp + bandHeight / 2) * ru - slack - 2;
+    const double inner = (coreWidth / 2 - bandReach) * ru - slack - 2;
+    return {QRectF(QPointF(w / 2 - slack - reach, 0), QPointF(w / 2 + slack + reach, lowestMiddle(h, ru, largest / avatar) + slack + reach)).intersected(screen),
+            QRectF(QPointF(0, top), QPointF(w / 2 - inner, h)).intersected(screen),
+            QRectF(QPointF(w / 2 + inner, top), QPointF(w, h)).intersected(screen)};
 }
 
 bool UnlockCall::asOnTheLockScreen(const LockScreenSpace &space, QString *why) const
@@ -158,9 +179,7 @@ bool UnlockCall::asOnTheLockScreen(const LockScreenSpace &space, QString *why) c
     }
     // Its column is no lower than the login's top, or than right under the
     // clock; the field and the messages are in it, under the picture.
-    const double u = diameter / avatar;
-    const double column = std::max(h * dateTop + dateBelow * ru + 2 * lift * u, h * loginTop);
-    if (middle.y() > column + (avatar / 2 - lift) * u + slack || middle.y() < diameter / 2 - slack) {
+    if (middle.y() > lowestMiddle(h, ru, diameter / avatar) + slack || middle.y() < diameter / 2 - slack) {
         return no(u"the picture is lower than the lock screen has it"_s);
     }
     // The halves: the band's height, in the bottom corners, apart from the middle.
@@ -338,20 +357,22 @@ void UnlockArrival::take(const QString &json, const QString &sender)
         return;
     }
     m_old.start();
-    if (m_locked) { // Else there is nothing to get ready for out of sight.
+    // The overlay first, before anything else is done for the call: the
+    // greeter's window goes a few ms after it. With the picture read as the
+    // lock began, or none.
+    const QString file = m_call->file;
+    const bool known = file.isEmpty() || m_faces.contains(file);
+    const QImage image = m_faces.value(file);
+    considerOverlay(*m_call, sender, image);
+    if (m_call && m_locked) { // Else there is nothing to get ready for out of sight.
         Q_EMIT coming(*m_call);
     }
-    // The picture read as the lock began, or none: at once, so that the
-    // overlay has it from its first frame.
-    const QString file = m_call->file;
-    if (file.isEmpty() || m_faces.contains(file)) {
-        const QImage image = m_faces.value(file);
-        considerOverlay(*m_call, sender, image);
-        if (m_call) { // a slot may have called it off
-            Q_EMIT picture(image);
-        }
+    if (!m_call) { // a slot called it off
+        return;
+    }
+    if (known) {
+        Q_EMIT picture(image);
     } else {
-        considerOverlay(*m_call, sender, {}); // not the person's picture: refused
         // Off this thread: a home folder on a network can take its time.
         QThreadPool::globalInstance()->start([self = QPointer<UnlockArrival>(this), app = QCoreApplication::instance(), file, generation = m_generation] {
             const QImage image = readUnlockPicture(file, 512);
@@ -422,6 +443,7 @@ void UnlockArrival::lockBegins()
     m_overlayUsed = false;
     lookForGreeter();
     readFaces();
+    Q_EMIT lockBegan();
 }
 
 void UnlockArrival::readFaces()
@@ -521,6 +543,7 @@ void UnlockArrival::onActiveChanged(bool active)
         ++m_lockGeneration;
         m_greeters.clear();
         m_faces.clear(); // the arrival has its picture, if any
+        Q_EMIT lockEnded();
     }
     if (m_call) {
         const UnlockCall call = *m_call;
