@@ -46,7 +46,7 @@ Item {
                     width: picture.d * (tick.major ? 2.6 : 1.8) / 160; height: picture.d * (tick.major ? 14 : 9) / 160
                     radius: width / 2
                     x: -width / 2; y: -tick.parent.outer
-                    color: themePalette.accentFill
+                    color: themePalette.accent
                 }
             }
         }
@@ -61,7 +61,7 @@ Item {
             antialiasing: true
             radius: picture.d / 2
             color: themePalette.raised
-            border.color: themePalette.accentFill
+            border.color: themePalette.accent
             border.width: picture.d * 5 / 160
         }
         Image {
