@@ -26,6 +26,8 @@ Window {
     property alias peekWindow: peekWindow
     property alias peek: trayPeek
     property alias arrivalWindow: arrivalWindow
+    /// The theme's colours, for what the host draws itself (lockoverlay.h).
+    property alias themeColors: surfacePalette
 
     TimepieceController { id: tp }
     PlasmaClock.Clock {

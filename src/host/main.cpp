@@ -41,6 +41,7 @@
 #include "plasmatime.h"
 #include "plasmatray.h"
 #include "trayhost.h"
+#include "lockoverlay.h"
 #include "unlockarrival.h"
 #include "windowwatcher.h"
 
@@ -110,6 +111,10 @@
 #ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
 #include <qpa/qplatformnativeinterface.h>
 #include <wayland-client-protocol.h>
+
+#include <QtWaylandClient/QWaylandClientExtension>
+
+#include "qwayland-kde-lockscreen-overlay-v1.h"
 #endif
 
 using namespace Qt::StringLiterals;
@@ -121,6 +126,25 @@ namespace
 /// The person's picture while The Timepiece arrives with it, and at no other
 /// time ("image://icon/unlock-picture/<n>").
 QImage unlockPicture;
+
+/// Plasma's kde_lockscreen_overlay_v1: KWin shows a surface allowed with it
+/// over the lock screen. KWin 6.8 hands it to every program outside a
+/// sandbox; older ones to those whose desktop file names it.
+class LockscreenOverlayV1 : public QWaylandClientExtensionTemplate<LockscreenOverlayV1>, public QtWayland::kde_lockscreen_overlay_v1
+{
+public:
+    LockscreenOverlayV1()
+        : QWaylandClientExtensionTemplate<LockscreenOverlayV1>(1)
+    {
+        initialize();
+    }
+    ~LockscreenOverlayV1() override
+    {
+        if (isActive()) {
+            destroy();
+        }
+    }
+};
 
 QString rectString(const QRectF &r)
 {
@@ -527,7 +551,7 @@ private:
     }
 };
 
-class TimepieceHost : public QObject
+class TimepieceHost : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.ticktock.Timepiece")
@@ -565,6 +589,12 @@ class TimepieceHost : public QObject
     /// The other output an arrival sets out from, while its surface is mapped
     /// there (tests).
     Q_PROPERTY(QString ArrivalScreen READ arrivalScreen)
+    /// The picture and the halves over the lock screen (tests): "<output>|<its
+    /// input region>" while that surface is mapped, else "". OverlayNote: what
+    /// became of the last call's ("shown", "refused: <why>", "ended: <why>,
+    /// after <n> ms").
+    Q_PROPERTY(QString Overlay READ overlay)
+    Q_PROPERTY(QString OverlayNote READ overlayNote)
     /// How many frames The Timepiece has drawn since it started (tests: what
     /// it costs while nothing happens).
     Q_PROPERTY(int FramesDrawn READ framesDrawn)
@@ -763,6 +793,25 @@ public:
         connect(&m_unlock, &UnlockArrival::arrived, this, &TimepieceHost::onUnlocked);
         connect(&m_unlock, &UnlockArrival::calledOff, this, &TimepieceHost::onUnlockCalledOff);
         connect(m_root, SIGNAL(arrivingChanged()), this, SLOT(onArrivingChanged()));
+        // Over the lock screen until the arrival's first frame.
+        m_unlock.setScreens([](const QString &name) -> std::optional<LockScreenSpace> {
+            for (QScreen *s : QGuiApplication::screens()) {
+                if (s->name() == name) {
+                    return LockScreenSpace{s->size(), s->devicePixelRatio()};
+                }
+            }
+            return std::nullopt;
+        });
+        connect(&m_unlock, &UnlockArrival::overlay, this, &TimepieceHost::onOverlay);
+        connect(&m_unlock, &UnlockArrival::overlayEnded, this, &TimepieceHost::onOverlayEnded);
+        connect(&m_lockOverlay, &LockOverlay::allDrawn, this, [this] {
+            // On the screen before The Timepiece's own surface takes its turn.
+            m_overlayPending = false;
+            if (m_gettingReady) {
+                getReady();
+            }
+        });
+        connect(m_window, &QQuickWindow::frameSwapped, this, &TimepieceHost::handOver, Qt::QueuedConnection);
     }
 
     QString presence() const
@@ -827,6 +876,14 @@ public:
             .arg(c.height(), 0, 'f', 1)
             .arg(body ? body->opacity() : 1.0, 0, 'f', 3)
             .arg(m_root->property("unfold").toDouble(), 0, 'f', 3);
+    }
+    QString overlay() const
+    {
+        return m_lockOverlay.state();
+    }
+    QString overlayNote() const
+    {
+        return m_unlock.overlayNote();
     }
     QString arrivalScreen() const
     {
@@ -1233,7 +1290,7 @@ public Q_SLOTS:
     /// when the lock ends.
     void UnlockFrom(const QString &json)
     {
-        m_unlock.take(json);
+        m_unlock.take(json, calledFromDBus() ? message().service() : QString());
     }
     /// For tests only (TICKTOCK_TIMEPIECE_TEST_CRASH set): a real fault, as a
     /// crash is; a signal sent with kill is not, and a crash handler may
@@ -1550,6 +1607,7 @@ private Q_SLOTS:
         }
         m_coming = call;
         m_gettingReady = true;
+        m_prepared = false;
         m_window->hide();
         m_picture.start(); // not waited for longer than this
     }
@@ -1565,10 +1623,24 @@ private Q_SLOTS:
     void getReady()
     {
         m_picture.stop();
-        if (!std::exchange(m_gettingReady, false)) {
+        if (!m_gettingReady) {
             return;
         }
-        prepareArrival(m_coming);
+        if (!std::exchange(m_prepared, true)) {
+            prepareArrival(m_coming);
+            if (m_unlock.overlaid() && !m_root->property("arrivalMoves").toBool()) {
+                m_unlock.endOverlay(u"no arrival to hand over to"_s); // maps it
+                return;
+            }
+        }
+        // The overlay's first frame first: it has some 10 ms before the
+        // greeter's window goes.
+        if (m_overlayPending && m_unlock.overlaid()) {
+            return;
+        }
+        m_gettingReady = false;
+        m_prepared = false;
+        m_framesAtReady = m_framesDrawn;
         applyPresence(); // maps it
     }
     void onUnlocked(const UnlockCall &call)
@@ -1578,13 +1650,119 @@ private Q_SLOTS:
         } else if (!m_root->property("arriving").toBool()) {
             prepareArrival(call); // not known to be locked when the call came
         }
+        if (m_unlock.overlaid()) {
+            // Not a step before the overlay is gone: two pictures would show.
+            m_holding = true;
+            handOver();
+            return;
+        }
         QMetaObject::invokeMethod(m_root, "playArrival");
+    }
+
+    // ---- Over the lock screen. KWin draws black between the greeter's window
+    // and the desktop's first frame, and The Timepiece's own surface is not
+    // drawn while the screen is locked: so from the lock screen's call the
+    // picture and the halves are on a surface of their own over it, where the
+    // call says, until the arrival's first frame is on the desktop. Its rules
+    // are UnlockArrival's (considerOverlay); it takes no input of any kind (no
+    // keyboard interactivity, an input region of one pixel off the surface),
+    // and is gone after UnlockArrival::overlayFor ms at the latest.
+    void onOverlay(const UnlockCall &call, const QImage &picture)
+    {
+        QScreen *from = screenOf(call);
+        // Moving, and on its way from the first frame: The Timepiece was there
+        // to arrive (not behind a fullscreen app), and with animations (else
+        // the fade). Whether there is a clock to arrive at, prepareArrival says.
+        if (!m_overlayProtocol.isActive() || !LockOverlay::possible()) {
+            return m_unlock.endOverlay(u"KWin offers no lock screen overlay"_s);
+        }
+        if (!from || !m_gettingReady || m_root->property("motionScale").toDouble() <= 0) {
+            return m_unlock.endOverlay(u"no arrival to hand over to"_s);
+        }
+        const QObject *colors = m_window->property("themeColors").value<QObject *>();
+        const auto color = [colors](const char *name) {
+            return colors ? colors->property(name).value<QColor>() : QColor(Qt::gray);
+        };
+        OverlayLook look;
+        look.middle = call.middle;
+        look.diameter = call.diameter;
+        look.picture = picture;
+        look.left = call.left;
+        look.right = call.right;
+        look.accent = color("accent");
+        look.raised = color("raised");
+        look.text = color("text");
+        look.window = color("window");
+        look.windowText = color("windowText");
+        look.font = QGuiApplication::font();
+        m_overlayPending = true;
+        m_lockOverlay.show(from, look, [this, from](OverlayLook &l) {
+            // The glyphs as the arrival's halves have them (ArrivalHalf.qml).
+            const qreal side = 22 * l.left.height() / 48 * from->devicePixelRatio();
+            for (const QString &name : m_root->property("arrivalGlyphs").toStringList()) {
+                l.leftGlyphs << glyph(name, side, l.windowText);
+            }
+            l.battery = m_root->property("arrivalBattery").toString();
+            if (!l.battery.isEmpty()) {
+                QVariant name;
+                QMetaObject::invokeMethod(m_root, "batteryGlyph", Q_RETURN_ARG(QVariant, name), Q_ARG(QVariant, m_root->property("power")));
+                l.batteryGlyph = glyph(name.toString(), 22 * l.right.height() / 48 * from->devicePixelRatio(), l.windowText);
+            }
+        });
+    }
+    /// An icon as ThemeIcon draws it, `side` pixels across.
+    QImage glyph(const QString &name, qreal side, const QColor &color)
+    {
+        if (name.isEmpty()) {
+            return {};
+        }
+        if (!m_glyphs) {
+            m_glyphs = new QQmlComponent(qmlEngine(m_root), this);
+            m_glyphs->setData("import org.ticktock.themes\nThemeIcon {}", QUrl());
+        }
+        std::unique_ptr<QObject> icon(m_glyphs->create());
+        if (!icon) {
+            return {};
+        }
+        icon->setProperty("width", std::round(side));
+        icon->setProperty("height", std::round(side));
+        icon->setProperty("color", color);
+        icon->setProperty("name", name);
+        QImage image;
+        QMetaObject::invokeMethod(icon.get(), "picture", Q_RETURN_ARG(QImage, image));
+        return image;
+    }
+    void onOverlayEnded()
+    {
+        m_lockOverlay.hide();
+        m_overlayPending = false;
+        if (m_gettingReady) {
+            getReady();
+        }
+        if (std::exchange(m_holding, false)) {
+            QMetaObject::invokeMethod(m_root, "playArrival");
+        }
+    }
+    /// The overlay goes when the arrival's first frame is on the desktop: when
+    /// the frame after it has been drawn, since Qt draws that only once KWin
+    /// has shown the one before (its frame callback). Both stand still.
+    void handOver()
+    {
+        if (!m_holding) {
+            return;
+        }
+        if (m_framesDrawn - m_framesAtReady >= 2) {
+            m_unlock.endOverlay(u"handed over to the arrival"_s);
+        } else {
+            m_window->update();
+        }
     }
     void onUnlockCalledOff()
     {
         const bool unseen = m_unlock.locked() && m_window->isVisible() && m_root->property("arriving").toBool();
         m_picture.stop();
         m_gettingReady = false;
+        m_prepared = false;
         if (unseen) {
             m_window->hide(); // for its one frame, as above
         }
@@ -1595,6 +1773,7 @@ private Q_SLOTS:
     {
         if (!m_root->property("arriving").toBool()) {
             unlockPicture = {};
+            m_unlock.endOverlay(u"the arrival ended"_s);
         }
     }
 
@@ -1779,6 +1958,15 @@ private:
     UnlockCall m_coming; ///< What it gets ready for.
     QTimer m_picture; ///< How long the person's picture is waited for.
     bool m_gettingReady = false; ///< Unmapped until the arrival's first frame can be drawn.
+    bool m_prepared = false; ///< prepareArrival() is done for it.
+    LockscreenOverlayV1 m_overlayProtocol;
+    LockOverlay m_lockOverlay{[this](wl_surface *surface) {
+        m_overlayProtocol.allow(surface);
+    }};
+    bool m_overlayPending = false; ///< The overlay's first frame is not drawn yet.
+    QQmlComponent *m_glyphs = nullptr;
+    bool m_holding = false; ///< Unlocked, the arrival waits for the overlay to go.
+    int m_framesAtReady = 0; ///< m_framesDrawn as the surface was mapped for the arrival.
     int m_pictures = 0;
     std::unique_ptr<KeyCatcher> m_keys;
     QQuickWindow *m_window;
