@@ -61,6 +61,11 @@
 #              behind and back, sliver) sampled frame by frame at --motion 2:
 #              it animates, from where it was drawn, to where it belongs
 #              (motion-scaled: the same at 1.25)
+#   arrival    after unlocking (a stand-in org.freedesktop.ScreenSaver): from
+#              where the UnlockFrom call says to The Timepiece as it belongs, with
+#              no input taken on the way; no call, an old one, one that cannot
+#              be read, Ember Still, a click, a new lock, the bead, behind a
+#              fullscreen app; from the second output (arrival-two)
 #   aim        at six placements, the pointer on each drawn slice of the home,
 #              Timepiece and status fans aims that slice, and the clock's hand
 #              points at it, with the drawn order not the items' (aim-scaled:

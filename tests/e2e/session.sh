@@ -2093,6 +2093,165 @@ motion)
     kill "$monitor" 2>/dev/null
     checkmatch properties-changed-announced "*MoveMs*Presence*" "$(grep -o '"MoveMs"\|"Presence"' "$h/props.log" | sort -u | tr '\n' ' ')"
     ;;
+arrival)
+    # After unlocking (the maintainer, 2026-12-20): the lock screen's UnlockFrom
+    # call, then the lock's end, from a stand-in org.freedesktop.ScreenSaver on
+    # this session's own bus (nothing is really locked). Sampled through D-Bus
+    # (Arrival) at twice the standard speed: the first frame is where the call
+    # says, the last The Timepiece as it belongs; it takes input only there all
+    # along. No call, an old one, one that cannot be read, Ember Still, a click
+    # and a new lock on the way; with a second output, the lock screen on that.
+    window Saver --screensaver
+    window Alpha; clear_spot Alpha 60
+    TT_MOTION_ARGS="--motion 2" start_app
+    waitprop Placement bottom-center
+    lock() {
+        dbus-send --session --print-reply --dest=org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver.SetActive "boolean:$1" >/dev/null 2>&1
+    }
+    out=$(prop Screen)
+    unlockfrom() { # [output [still]]
+        call UnlockFrom "string:{\"v\":1,\"screen\":\"${1:-$out}\",\"picture\":{\"x\":640,\"y\":348,\"d\":96,\"file\":\"\"},\"left\":{\"x\":18,\"y\":739,\"w\":118,\"h\":36},\"right\":{\"x\":1114,\"y\":739,\"w\":148,\"h\":36},\"still\":${2:-false}}"
+    }
+    waitarrival() { # value [tenths]: "" for none, "any" for any
+        i=0
+        while [ "$i" -lt "${2:-40}" ]; do
+            a=$(prop Arrival)
+            if [ "$1" = any ]; then [ -n "$a" ] && return 0; else [ "$a" = "$1" ] && return 0; fi
+            sleep 0.1; i=$((i + 1))
+        done
+        return 1
+    }
+    region=$(prop InputRegion); clock=$(prop ClockRect)
+    # No call: nothing, as ever.
+    lock true; sleep 0.3; lock false; sleep 0.3
+    check no-call-no-arrival "" "$(prop Arrival)"
+    # The whole way.
+    lock true; sleep 0.3
+    unlockfrom
+    waitarrival any 20
+    start="0.000|592,300,96,96|18,739,118,36|1114,739,148,36"
+    check ready-while-locked "$start" "$(prop Arrival)"
+    check ready-mapped "boolean true" "$(prop Mapped)"
+    sleep 0.5
+    check waits-for-the-unlock "$start" "$(prop Arrival)"
+    call Snapshot "string:$h/arrival-first.png"
+    f="$h/frames-arrival"; : >"$f"
+    lock false
+    end=$(( $(date +%s%N) + 8000000000 ))
+    while [ "$(date +%s%N)" -lt "$end" ]; do
+        a=$(prop Arrival); [ -n "$a" ] || break
+        printf '%s|%s\n' "$a" "$(prop InputRegion)" >>"$f"
+    done
+    check arrives "" "$(prop Arrival)"
+    # Further on in every frame, the picture nearer the clock, input nowhere else.
+    res=$(awk -F'|' -v c="$clock" -v region="$region" '
+        BEGIN { split(c, k, ","); cx = k[1] + k[3] / 2; cy = k[2] + k[4] / 2; away = 1e9 }
+        NF == 5 { n++; split($2, p, ","); d = sqrt((p[1] + p[3] / 2 - cx) ^ 2 + (p[2] + p[4] / 2 - cy) ^ 2)
+                  if (d > away + 1.5 || $1 + 0 < t) back++; away = d; t = $1 + 0; if (!($1 in seen)) { seen[$1] = 1; steps++ }; if ($5 != region) other++ }
+        END { printf "%s steps=%d back=%d last=%.3f off=%.1f input-elsewhere=%d frames=%d", (steps >= 8 && !back && t > 0.8 && away <= 2 && !other) ? "ok" : "bad", steps, back, t, away, other, n }' "$f")
+    info "arrival: $res"
+    checkmatch arrives-in-one-movement "ok *" "$res"
+    check clock-where-it-was "$clock" "$(prop ClockRect)"
+    check input-where-it-was "$region" "$(prop InputRegion)"
+    call Snapshot "string:$h/arrival-last.png"
+    # The call is used up.
+    lock true; sleep 0.2; lock false; sleep 0.3
+    check call-used-once "" "$(prop Arrival)"
+    # An old call: forgotten after 3 s, and The Timepiece is there as ever.
+    lock true; sleep 0.2
+    unlockfrom; sleep 3.5
+    check old-call-forgotten "" "$(prop Arrival)"
+    lock false; sleep 0.3
+    check old-call-no-arrival "" "$(prop Arrival)"
+    check old-call-still-there "boolean true" "$(prop Mapped)"
+    # One that cannot be read, or is about places that are not here.
+    lock true; sleep 0.2
+    call UnlockFrom 'string:{"v":1,"screen":'
+    lock false; sleep 0.3
+    check broken-call-no-arrival "" "$(prop Arrival)"
+    lock true; sleep 0.2
+    unlockfrom NOWHERE-1
+    lock false; sleep 0.3
+    check unknown-screen-no-arrival "" "$(prop Arrival)"
+    check unknown-screen-still-there "boolean true" "$(prop Mapped)"
+    # Ember Still: a fade, nothing moves.
+    lock true; sleep 0.2
+    unlockfrom "$out" true
+    waitarrival any 20
+    check still-fades fade "$(prop Arrival)"
+    checkmatch still-starts-unseen "*|0.000|*" "$(prop Frame)"
+    lock false
+    waitarrival "" 40
+    checkmatch still-ends-seen "*|1.000|*" "$(prop Frame)"
+    # A click where the clock belongs, while the picture is still on its way:
+    # it counts, and the arrival is over.
+    lock true; sleep 0.2
+    unlockfrom; waitarrival any 20
+    "$TT_FAKE" move 640 400 sleep 50
+    lock false; sleep 0.3
+    "$TT_FAKE" move "$(cx "$clock")" "$(cy "$clock")" sleep 30 click left
+    waitprop PieOpen "boolean true"
+    check click-on-the-way-opens-the-pie home "$(prop OpenPie)"
+    check click-ends-it "" "$(prop Arrival)"
+    "$TT_FAKE" key 1 sleep 400 move 640 300 sleep 100
+    check pie-closed "boolean false" "$(prop PieOpen)"
+    # Clicks and keys beside it go to the app: a window under the picture has
+    # them while the picture is still over it.
+    win Alpha "w.frameGeometry = {x: 440, y: 200, width: 400, height: 300}; workspace.activeWindow = w;"
+    lock true; sleep 0.2
+    unlockfrom; waitarrival any 20
+    lock false
+    "$TT_FAKE" move 640 348 click left key 30
+    checkmatch app-typed-in-on-the-way "?*" "$(prop Arrival)"
+    sleep 0.3
+    checkmatch app-has-the-key "*key a*" "$(cat "$h/window-Alpha.log")"
+    waitarrival "" 60
+    # A new lock on the way: over at once.
+    lock true; sleep 0.2
+    unlockfrom; waitarrival any 20
+    lock false; sleep 0.3
+    checkmatch on-its-way "?*" "$(prop Arrival)"
+    lock true; sleep 0.2
+    check new-lock-ends-it "" "$(prop Arrival)"
+    lock false; sleep 0.2
+    check new-lock-no-arrival "" "$(prop Arrival)"
+    # A bead: the picture goes to it.
+    win Alpha "w.setMaximize(true, true);"
+    waitprop Presence bead; sleep 1
+    lock true; sleep 0.2
+    unlockfrom; waitarrival any 20
+    lock false; sleep 0.2
+    checkmatch arrives-at-the-bead "?*" "$(prop Arrival)"
+    waitarrival "" 60
+    check bead-after-it bead "$(prop Presence)"
+    # Behind a fullscreen app: nothing over it.
+    win Alpha "workspace.activeWindow = w; w.fullScreen = true;"
+    waitprop Mapped "boolean false"
+    lock true; sleep 0.2
+    unlockfrom; sleep 0.3
+    lock false; sleep 0.2
+    check behind-no-arrival "" "$(prop Arrival)"
+    check behind-stays-unmapped "boolean false" "$(prop Mapped)"
+    clear_spot Alpha 60
+    waitprop Presence placed
+    # The lock screen's login was on the other output: from there, through a
+    # surface of its own that is gone with it.
+    if [ "${TICKTOCK_TEST_OUTPUTS:-1}" != 1 ]; then
+        other=$(kscreen-doctor -j 2>/dev/null | python3 -c '
+import json, sys
+print(next((o["name"] for o in json.load(sys.stdin)["outputs"] if o["name"] != sys.argv[1]), ""))' "$out")
+        lock true; sleep 0.2
+        unlockfrom "$other"; waitarrival any 20
+        info "from $other to $out: $(prop Arrival)"
+        # Its place there, in this output's coordinates: one output's width on.
+        check other-output-starts-there "0.000|1872,300,96,96|1298,739,118,36|2394,739,148,36" "$(prop Arrival)"
+        check other-output-mapped "$other" "$(prop ArrivalScreen)"
+        lock false
+        waitarrival "" 60
+        check other-output-arrives "" "$(prop Arrival)"
+        check other-output-gone "" "$(prop ArrivalScreen)"
+    fi
+    ;;
 textaa)
     # TP-13: the recall badge's count, drawn on the translucent surface, has
     # gray anti-aliasing: no subpixel colour fringes. Measured in a Snapshot

@@ -5558,6 +5558,201 @@ private Q_SLOTS:
         QVERIFY2(dimmed.contains(u"delay"_s), qPrintable(QStringList(dimmed.keys()).join(u' ')));
     }
 
+    // After unlocking, The Timepiece arrives from where the lock screen had
+    // the person's picture and the halves of the band (the maintainer,
+    // 2026-12-20): the first picture is the lock screen's last, the last one
+    // The Timepiece as it belongs, and in between the input region and what
+    // the host publishes never move.
+    void arrivesFromTheLockScreen_data()
+    {
+        QTest::addColumn<QString>("placement");
+        QTest::addColumn<QString>("face");
+        QTest::addColumn<bool>("bead");
+        for (const char *p : {"bottom-center", "bottom-left", "bottom-right", "top-center", "top-right", "left-top", "left-bottom", "right-top", "right-bottom"}) {
+            QTest::addRow("%s", p) << QString::fromLatin1(p) << u"classic"_s << false;
+        }
+        QTest::newRow("wide") << u"bottom-center"_s << u"wide-digital"_s << false;
+        QTest::newRow("wide-upright") << u"left-bottom"_s << u"wide-digital"_s << false;
+        QTest::newRow("bead") << u"bottom-center"_s << u"classic"_s << true;
+        QTest::newRow("wide-bead") << u"right-top"_s << u"wide-digital"_s << true;
+    }
+    void arrivesFromTheLockScreen()
+    {
+        QFETCH(QString, placement);
+        QFETCH(QString, face);
+        QFETCH(bool, bead);
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        m_view->setProperty("nowOverride", QDateTime::fromString(u"2026-12-20T10:08:00"_s, Qt::ISODate));
+        m_view->setProperty("alwaysShown", QStringList{u"volume"_s, u"network"_s, u"battery"_s});
+        m_view->setProperty("face", face);
+        m_controller->setProperty("defaultPlacement", placement);
+        QTRY_COMPARE(m_controller->property("placement").toString(), placement);
+        if (bead) {
+            QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, {window(u"a"_s, QRectF(0, 0, 1280, 800), true)}));
+            QTRY_COMPARE(m_controller->property("presence").toString(), u"bead"_s);
+        }
+        QTest::qWait(400); // whatever still settles: every time is 0 here
+        m_view->setProperty("motionScale", 1.0);
+        QTest::qWait(50);
+        const QImage rest = w->grabWindow();
+        const QRectF input = m_view->property("inputRegion").toRectF();
+        const QRectF clockRect = m_view->property("clockRect").toRectF();
+
+        const QRectF left(18, 739, 118, 36), right(1114, 739, 148, 36);
+        QVERIFY(prepareArrival(left, right));
+        QVERIFY(m_view->property("arriving").toBool());
+        const auto half = [this](bool low) {
+            QVariant r;
+            QMetaObject::invokeMethod(m_view, "arrivalHalfRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, low));
+            return r.toRectF();
+        };
+        QCOMPARE(m_view->property("arrivalDisc").toRectF(), QRectF(592, 300, 96, 96));
+        QCOMPARE(half(true), left);
+        QCOMPARE(half(false), right);
+        // What is drawn is there too, and nothing of The Timepiece yet.
+        auto *picture = findItem(m_view, u"arrivalPicture"_s);
+        QVERIFY(picture && picture->isVisible());
+        QCOMPARE(picture->mapRectToItem(m_view, picture->boundingRect()), QRectF(592, 300, 96, 96));
+        const QImage first = w->grabWindow();
+        for (const QPoint at : {QPoint(597, 348), QPoint(640, 330), left.center().toPoint(), right.center().toPoint()}) {
+            QVERIFY2(first.pixelColor(at * first.devicePixelRatio()) != rest.pixelColor(at * first.devicePixelRatio()), qPrintable(u"%1,%2"_s.arg(at.x()).arg(at.y())));
+        }
+        const QPointF spot = clockRect.center();
+        if (!QRectF(left).contains(spot) && !QRectF(right).contains(spot)) {
+            QCOMPARE(first.pixelColor((spot * first.devicePixelRatio()).toPoint()), first.pixelColor(400, 200));
+        }
+
+        // On the way: on the screen, each part nearer its place all the time,
+        // and only the drawing.
+        double away = 1e9;
+        for (double t = 0; t < 1; t += 0.05) {
+            m_view->setProperty("arrivalT", t);
+            const QRectF disc = m_view->property("arrivalDisc").toRectF();
+            const double off = QLineF(disc.center(), spot).length();
+            QVERIFY2(off <= away + 0.01, qPrintable(u"at %1: %2 after %3"_s.arg(t).arg(off).arg(away)));
+            away = off;
+            for (const QRectF &r : {disc, half(true), half(false)}) {
+                QVERIFY2(QRectF(-1, -1, 1282, 802).contains(r), qPrintable(u"at %1"_s.arg(t)));
+            }
+            QCOMPARE(m_view->property("inputRegion").toRectF(), input);
+            QCOMPARE(m_view->property("clockRect").toRectF(), clockRect);
+            if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
+                w->grabWindow().save(u"%1-arrival-%2-%3.png"_s.arg(QString::fromLocal8Bit(out), QString::fromLatin1(QTest::currentDataTag())).arg(qRound(t * 100), 3, 10, QLatin1Char('0')));
+            }
+        }
+        QVERIFY(away < 0.1);
+        // The end leaves nothing to jump: the last picture is The Timepiece's.
+        m_view->setProperty("arrivalT", 0.9999);
+        const auto unlike = [&rest](const QImage &image) {
+            int n = 0;
+            for (int y = 0; y < rest.height(); ++y) {
+                for (int x = 0; x < rest.width(); ++x) {
+                    const QColor a = rest.pixelColor(x, y), b = image.pixelColor(x, y);
+                    n += std::abs(a.red() - b.red()) > 24 || std::abs(a.green() - b.green()) > 24 || std::abs(a.blue() - b.blue()) > 24;
+                }
+            }
+            return n;
+        };
+        const QImage last = w->grabWindow();
+        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
+            last.save(QString::fromLocal8Bit(out) + u"-last.png"_s);
+            rest.save(QString::fromLocal8Bit(out) + u"-rest.png"_s);
+        }
+        const int before = unlike(last);
+        QVERIFY2(before <= 30, qPrintable(u"%1 pixels change as it ends"_s.arg(before)));
+
+        // Played: the way takes its 900 ms, frame by frame.
+        QCOMPARE(m_view->property("arrivalMs").toInt(), 900);
+        m_view->setProperty("arrivalT", 0.0);
+        QSignalSpy steps(m_view, SIGNAL(arrivalTChanged()));
+        QElapsedTimer clock;
+        clock.start();
+        QMetaObject::invokeMethod(m_view, "playArrival");
+        QTRY_VERIFY(!m_view->property("arriving").toBool());
+        QVERIFY2(clock.elapsed() >= 800, qPrintable(QString::number(clock.elapsed())));
+        QVERIFY2(steps.size() >= 10, qPrintable(QString::number(steps.size())));
+        QVERIFY(!findItem(m_view, u"arrivalPicture"_s));
+        QTest::qWait(20);
+        QCOMPARE(unlike(w->grabWindow()), 0);
+    }
+
+    // A press, a pie, a new place, a window in the way: The Timepiece as it
+    // belongs, at once. And where there is no clock to arrive at, none of it.
+    void arrivalEndsAtOnce()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        m_view->setProperty("motionScale", 1.0);
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const auto half = [this] {
+            if (!prepareArrival(QRectF(18, 739, 118, 36), QRectF(1114, 739, 148, 36))) {
+                return false;
+            }
+            QMetaObject::invokeMethod(m_view, "playArrival");
+            return QTest::qWaitFor([this] { return m_view->property("arrivalT").toDouble() > 0.3; }) && m_view->property("arriving").toBool();
+        };
+        const auto done = [this] {
+            return !m_view->property("arriving").toBool() && m_view->property("arrivalT").toDouble() == 1 && m_view->property("entrance").toDouble() == 1;
+        };
+        // A pie, opened by the shortcut.
+        QVERIFY(half());
+        QVariant opened;
+        QVERIFY(QMetaObject::invokeMethod(m_view, "openFan", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, u"status"_s), Q_ARG(QVariant, false),
+                                          Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant())));
+        QVERIFY(opened.toBool());
+        QVERIFY(done());
+        QVERIFY(!prepareArrival(QRectF(18, 739, 118, 36), QRectF(1114, 739, 148, 36))); // none with a pie open
+        QMetaObject::invokeMethod(pie, "dismiss");
+        // A press on what is left of it.
+        QVERIFY(half());
+        const QPoint at = m_view->property("recallRect").toRectF().center().toPoint();
+        QTest::mouseMove(w, at);
+        QTest::mouseClick(w, Qt::LeftButton, {}, at);
+        QVERIFY(done());
+        // A window over it: it dodges from where it belongs.
+        QVERIFY(half());
+        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, {window(u"a"_s, QRectF(400, 500, 480, 300))}));
+        QTRY_VERIFY(m_controller->property("placement").toString() != u"bottom-center"_s);
+        QVERIFY(done());
+        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, QVariantList()));
+        QTRY_COMPARE(m_controller->property("placement").toString(), u"bottom-center"_s);
+        QTRY_VERIFY(!m_view->property("morphing").toBool());
+        // A fullscreen app: behind it there is nothing to arrive at.
+        QVariantMap full = window(u"b"_s, QRectF(0, 0, 1280, 800));
+        full.insert(u"fullscreen"_s, true);
+        QVERIFY(half());
+        QMetaObject::invokeMethod(m_controller, "setWindows", Q_ARG(QVariantList, {full}));
+        QTRY_COMPARE(m_controller->property("presence").toString(), u"behind"_s);
+        QVERIFY(done());
+        QVERIFY(!prepareArrival(QRectF(18, 739, 118, 36), QRectF(1114, 739, 148, 36)));
+        QVERIFY(done());
+    }
+
+    // Ember Still, or no animations: a fade where it belongs, and no more.
+    void arrivalWithoutMotion_data()
+    {
+        QTest::addColumn<double>("scale");
+        QTest::addColumn<bool>("still");
+        QTest::newRow("still") << 1.0 << true;
+        QTest::newRow("animations off") << 0.0 << false;
+    }
+    void arrivalWithoutMotion()
+    {
+        QFETCH(double, scale);
+        QFETCH(bool, still);
+        m_view->setProperty("motionScale", scale);
+        QVERIFY(prepareArrival(QRectF(18, 739, 118, 36), QRectF(1114, 739, 148, 36), still));
+        auto *body = findItem(m_view, u"body"_s);
+        QCOMPARE(body->opacity(), 0.0);
+        QVERIFY(!m_view->property("arrivalMoves").toBool());
+        QVERIFY(!findItem(m_view, u"arrivalPicture"_s));
+        int between = 0;
+        connect(body, &QQuickItem::opacityChanged, this, [&] { between += body->opacity() > 0.05 && body->opacity() < 0.95; });
+        QMetaObject::invokeMethod(m_view, "playArrival");
+        QTRY_VERIFY(!m_view->property("arriving").toBool());
+        QCOMPARE(body->opacity(), 1.0);
+        QVERIFY2(between >= 3, qPrintable(QString::number(between)));
+    }
+
     void cleanup()
     {
         m_root.reset();
@@ -5565,6 +5760,14 @@ private Q_SLOTS:
     }
 
 private:
+    /// As the host calls it: the picture 96 across, in the upper middle.
+    bool prepareArrival(const QRectF &left, const QRectF &right, bool still = false)
+    {
+        QVariant ok;
+        const QVariantMap from{{u"picture"_s, QVariantMap{{u"x"_s, 640}, {u"y"_s, 348}, {u"d"_s, 96}}}, {u"left"_s, left}, {u"right"_s, right}, {u"still"_s, still}};
+        QMetaObject::invokeMethod(m_view, "prepareArrival", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, from));
+        return ok.toBool();
+    }
     QQmlEngine m_engine;
     QScopedPointer<QQmlComponent> m_component;
     QScopedPointer<QObject> m_root;

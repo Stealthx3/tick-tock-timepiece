@@ -562,6 +562,9 @@ class TimepieceHost : public QObject
     /// x,y,w,h>|<the left half's>|<the right half's>", "fade" while it only
     /// fades in, "" while there is none.
     Q_PROPERTY(QString Arrival READ arrival)
+    /// The other output an arrival sets out from, while its surface is mapped
+    /// there (tests).
+    Q_PROPERTY(QString ArrivalScreen READ arrivalScreen)
     /// How many frames The Timepiece has drawn since it started (tests: what
     /// it costs while nothing happens).
     Q_PROPERTY(int FramesDrawn READ framesDrawn)
@@ -824,6 +827,11 @@ public:
             .arg(c.height(), 0, 'f', 1)
             .arg(body ? body->opacity() : 1.0, 0, 'f', 3)
             .arg(m_root->property("unfold").toDouble(), 0, 'f', 3);
+    }
+    QString arrivalScreen() const
+    {
+        const auto *w = m_window->property("arrivalWindow").value<QWindow *>();
+        return w && w->isVisible() && w->screen() ? w->screen()->name() : QString();
     }
     QString arrival() const
     {

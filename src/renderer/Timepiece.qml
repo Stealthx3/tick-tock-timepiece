@@ -2554,7 +2554,7 @@ Item {
         /// coreDrawThickness). Turned a quarter about its centre, the item's
         /// own rectangle may be on half pixels; its drawn edges are not.
         function pillRect(lo, hi, thick) {
-            const snap = !root.morphing && !root.arrivalMoves
+            const snap = !root.morphing && root.arrivalCore >= 1
             const along = root.vertical ? root.ratioY : root.ratioX
             const across = root.vertical ? root.ratioX : root.ratioY
             const a = snap ? root.snapTo(lo, along) : lo

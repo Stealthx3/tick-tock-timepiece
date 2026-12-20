@@ -154,6 +154,11 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_windowslink_test PRIVATE Qt6::DBus Qt6::Test)
     add_test(NAME tick-tock-timepiece.host.windows-link
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_windowslink_test>)
+    add_executable(timepiece_unlockarrival_test host/unlockarrival_test.cpp ${PROJECT_SOURCE_DIR}/src/host/unlockarrival.cpp)
+    target_include_directories(timepiece_unlockarrival_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_unlockarrival_test PRIVATE Qt6::DBus Qt6::Gui Qt6::Test)
+    add_test(NAME tick-tock-timepiece.host.unlock-arrival
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_unlockarrival_test>)
     if(TICKTOCK_TIMEPIECE_HAVE_MICROPHONE)
         # A real PipeWire and WirePlumber of its own; skips without them.
         add_executable(timepiece_microphonestatus_test host/microphonestatus_test.cpp ${PROJECT_SOURCE_DIR}/src/host/microphonestatus.cpp)
@@ -237,7 +242,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         message(STATUS "tick-tock-timepiece: the e2e case tray needs KF6StatusNotifierItem and Qt Widgets; left out")
     endif()
     if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
-        list(APPEND _cases traypie drag modifierdrag statuskey aim motion announce parts facebeads timeformat idle)
+        list(APPEND _cases traypie drag modifierdrag statuskey aim motion arrival announce parts facebeads timeformat idle)
     endif()
     # The clock's home pie from the real tick-tock-home (integration decision
     # 42), when the build is given one: TICKTOCK_HOME_EXECUTABLE (its build's
@@ -300,6 +305,16 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         # The fractional-scale workstation's two outputs (2026-12-13).
         set_tests_properties(tick-tock-timepiece.e2e.screens PROPERTIES ENVIRONMENT
             "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_SIZE=1920x1080;TICKTOCK_TEST_OUTPUTS=2")
+    endif()
+    if(arrival IN_LIST _cases AND _kscreen_doctor AND _python3)
+        # With the lock screen's login on the second of two outputs.
+        add_test(NAME tick-tock-timepiece.e2e.arrival-two
+            COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run-e2e.sh" arrival
+                $<TARGET_FILE:tick-tock-timepiece> "${_qml_path}"
+                ${_fake_input} $<TARGET_FILE:timepiece-test-window>
+                "${CMAKE_CURRENT_SOURCE_DIR}/e2e" ${_trayapp})
+        set_tests_properties(tick-tock-timepiece.e2e.arrival-two PROPERTIES LABELS e2e TIMEOUT 180
+            ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};TICKTOCK_TEST_OUTPUTS=2")
     endif()
     if(motion IN_LIST _cases)
         # The presence transitions sampled at the workstation's 1.25 too:
