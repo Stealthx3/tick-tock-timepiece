@@ -8,18 +8,30 @@
 #include "unlockarrival.h"
 
 #include <QDBusConnection>
+#include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
+#include <QProcess>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 
 #include <sys/stat.h>
+#include <unistd.h>
 
 using namespace Qt::StringLiterals;
 
 namespace
 {
 const QString good = uR"({"v":1,"screen":"DP-1","picture":{"x":960,"y":470,"d":130.5,"file":"/a.png"},"left":{"x":24,"y":998,"w":160,"h":48},"right":{"x":1696,"y":998,"w":200,"h":48},"still":false})"_s;
+/// Ember's lock screen's own call at 1920x1080, scale 1, as filmed.
+const QString ember = uR"({"v":1,"screen":"DP-1","picture":{"x":960,"y":460,"d":160,"file":""},"left":{"x":24,"y":998,"w":160,"h":48},"right":{"x":1736,"y":998,"w":160,"h":48},"still":false})"_s;
+QString with(QString s, const QString &from, const QString &to)
+{
+    Q_ASSERT(s.contains(from));
+    return s.replace(from, to);
+}
 }
 
 /// Plasma's lock as D-Bus shows it.
@@ -50,10 +62,23 @@ class UnlockArrivalTest : public QObject
 
 private:
     ScreenSaver m_lock;
+    QTemporaryDir m_home;
+    static std::optional<LockScreenSpace> screens(const QString &name)
+    {
+        if (name == u"DP-1"_s) {
+            return LockScreenSpace{QSizeF(1920, 1080), 1};
+        }
+        return std::nullopt;
+    }
 
 private Q_SLOTS:
     void initTestCase()
     {
+        // The person's picture, as ~/.face.icon.
+        qputenv("HOME", QFile::encodeName(m_home.path()));
+        QImage face(64, 64, QImage::Format_RGB32);
+        face.fill(Qt::cyan);
+        QVERIFY(face.save(m_home.filePath(u".face.icon"_s), "PNG"));
         auto bus = QDBusConnection::sessionBus();
         QVERIFY(bus.registerObject(u"/ScreenSaver"_s, &m_lock, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals));
         QVERIFY(bus.registerService(u"org.freedesktop.ScreenSaver"_s));
@@ -212,6 +237,196 @@ private Q_SLOTS:
         UnlockArrival arrival;
         QTRY_VERIFY(arrival.locked());
         m_lock.active = false;
+    }
+
+    // ---- Over the lock screen (docs/status/2026-12-20-unlock-arrival.md).
+    void asOnTheLockScreen_data()
+    {
+        QTest::addColumn<QString>("json");
+        QTest::addColumn<QSizeF>("size");
+        QTest::addColumn<double>("scale");
+        QTest::addColumn<bool>("ok");
+        const QSizeF hd(1920, 1080), wide(2752, 1152); // 3440x1440 at 1.25
+        QTest::newRow("Ember at 1920x1080") << ember << hd << 1.0 << true;
+        QTest::newRow("Ember at 3440x1440, 1.25")
+            << uR"({"v":1,"screen":"DP-1","picture":{"x":1376,"y":486.66666666666663,"d":160,"file":""},"left":{"x":24,"y":1070,"w":160,"h":48},"right":{"x":2568,"y":1070,"w":160,"h":48}})"_s
+            << wide << 1.25 << true;
+        QTest::newRow("Ember at 1280x800")
+            << uR"({"v":1,"screen":"DP-1","picture":{"x":640,"y":340.8,"d":118.5,"file":""},"left":{"x":17.8,"y":739.2,"w":118.5,"h":35.6},"right":{"x":1143.7,"y":739.2,"w":118.5,"h":35.6}})"_s
+            << QSizeF(1280, 800) << 1.0 << true;
+        QTest::newRow("a smaller picture, higher") << with(with(ember, u"\"d\":160"_s, u"\"d\":120"_s), u"\"y\":460"_s, u"\"y\":420"_s) << hd << 1.0 << true;
+        QTest::newRow("larger than the login's") << with(ember, u"\"d\":160"_s, u"\"d\":420"_s) << hd << 1.0 << false;
+        QTest::newRow("larger at scale 1.25") << with(ember, u"\"d\":160"_s, u"\"d\":170"_s) << hd << 1.25 << false;
+        QTest::newRow("not in the middle") << with(ember, u"\"x\":960"_s, u"\"x\":700"_s) << hd << 1.0 << false;
+        QTest::newRow("over the field") << with(ember, u"\"y\":460"_s, u"\"y\":700"_s) << hd << 1.0 << false;
+        QTest::newRow("over the messages") << with(ember, u"\"y\":460"_s, u"\"y\":800"_s) << hd << 1.0 << false;
+        QTest::newRow("a half in the middle") << with(ember, u"\"x\":24,"_s, u"\"x\":880,"_s) << hd << 1.0 << false;
+        QTest::newRow("a half up the screen") << with(ember, u"\"y\":998,\"w\":160,\"h\":48},\"right\""_s, u"\"y\":600,\"w\":160,\"h\":48},\"right\""_s) << hd << 1.0 << false;
+        QTest::newRow("a half too tall") << with(ember, u"\"y\":998,\"w\":160,\"h\":48},\"right\""_s, u"\"y\":900,\"w\":160,\"h\":146},\"right\""_s) << hd << 1.0 << false;
+        QTest::newRow("a half across the middle") << with(ember, u"\"x\":1736,\"y\":998,\"w\":160"_s, u"\"x\":700,\"y\":998,\"w\":1196"_s) << hd << 1.0 << false;
+        QTest::newRow("another screen size") << ember << QSizeF(1280, 800) << 1.0 << false;
+    }
+    void asOnTheLockScreen()
+    {
+        QFETCH(QString, json);
+        QFETCH(QSizeF, size);
+        QFETCH(double, scale);
+        QFETCH(bool, ok);
+        const auto call = UnlockCall::read(json);
+        QVERIFY(call);
+        QString why;
+        QCOMPARE(call->asOnTheLockScreen({size, scale}, &why), ok);
+        QCOMPARE(why.isEmpty(), ok);
+    }
+
+    void greeterProcess()
+    {
+        // KWin's child that runs kscreenlocker_greet: here a copy of sleep by
+        // that name, this test's child.
+        QTemporaryDir dir;
+        const QString sleep = QStandardPaths::findExecutable(u"sleep"_s);
+        QVERIFY(!sleep.isEmpty());
+        const QString greet = dir.filePath(u"kscreenlocker_greet"_s), other = dir.filePath(u"kscreenlocker_greeter"_s);
+        QVERIFY(QFile::copy(sleep, greet) && QFile::copy(sleep, other));
+        QProcess greeter, notGreeter;
+        greeter.start(greet, {u"30"_s});
+        notGreeter.start(other, {u"30"_s});
+        QVERIFY(greeter.waitForStarted() && notGreeter.waitForStarted());
+        QVERIFY(UnlockArrival::isGreeterProcess(greeter.processId(), ::getpid()));
+        QVERIFY(!UnlockArrival::isGreeterProcess(greeter.processId(), ::getppid())); // not KWin's child
+        QVERIFY(!UnlockArrival::isGreeterProcess(notGreeter.processId(), ::getpid())); // another program
+        QVERIFY(!UnlockArrival::isGreeterProcess(::getpid(), ::getppid()));
+        QVERIFY(!UnlockArrival::isGreeterProcess(0, ::getpid()));
+        greeter.kill();
+        notGreeter.kill();
+        greeter.waitForFinished();
+        notGreeter.waitForFinished();
+    }
+
+    void overlay_data()
+    {
+        QTest::addColumn<QString>("json");
+        QTest::addColumn<QString>("sender");
+        QTest::addColumn<bool>("locked");
+        QTest::addColumn<QString>("note");
+        QTest::newRow("the lock screen's") << ember << u":1.7"_s << true << u"shown"_s;
+        QTest::newRow("with the person's picture") << with(ember, u"\"file\":\"\""_s, u"\"file\":\"FACE\""_s) << u":1.7"_s << true << u"shown"_s;
+        QTest::newRow("while unlocked") << ember << u":1.7"_s << false << u"refused: the screen is not locked"_s;
+        QTest::newRow("from another program") << ember << u":1.8"_s << true << u"refused: not from the lock screen"_s;
+        QTest::newRow("not over D-Bus") << ember << QString() << true << u"refused: not from the lock screen"_s;
+        QTest::newRow("Ember Still") << with(ember, u"\"still\":false"_s, u"\"still\":true"_s) << u":1.7"_s << true << u"refused: Ember Still"_s;
+        QTest::newRow("oversized") << with(ember, u"\"d\":160"_s, u"\"d\":900"_s) << u":1.7"_s << true << u"refused: the picture is larger than the login's"_s;
+        QTest::newRow("over the field") << with(ember, u"\"y\":460"_s, u"\"y\":700"_s) << u":1.7"_s << true
+                                        << u"refused: the picture is lower than the lock screen has it"_s;
+        QTest::newRow("another picture") << with(ember, u"\"file\":\"\""_s, u"\"file\":\"/tmp/a.png\""_s) << u":1.7"_s << true
+                                         << u"refused: not the person's picture"_s;
+        QTest::newRow("another screen") << with(ember, u"DP-1"_s, u"HDMI-1"_s) << u":1.7"_s << true << u"refused: no such screen"_s;
+    }
+    void overlay()
+    {
+        QFETCH(QString, json);
+        QFETCH(QString, sender);
+        QFETCH(bool, locked);
+        QFETCH(QString, note);
+        const QString face = QDir::homePath() + u"/.face.icon"_s;
+        UnlockArrival arrival;
+        arrival.setScreens(screens);
+        arrival.setGreeterCheck([](const QString &s) {
+            return s == u":1.7"_s;
+        });
+        QSignalSpy shown(&arrival, &UnlockArrival::overlay), ended(&arrival, &UnlockArrival::overlayEnded);
+        m_lock.set(locked);
+        QTRY_COMPARE(arrival.locked(), locked);
+        if (locked) {
+            QTest::qWait(200); // the person's picture is read as the lock begins
+        }
+        arrival.take(json.replace(u"FACE"_s, face), sender);
+        QCOMPARE(arrival.overlayNote(), note);
+        QCOMPARE(shown.size(), note == u"shown"_s ? 1 : 0);
+        QCOMPARE(arrival.overlaid(), note == u"shown"_s);
+        if (!shown.isEmpty()) {
+            // The person's picture, read as the lock began, with it at once.
+            QCOMPARE(shown.at(0).at(1).value<QImage>().isNull(), !json.contains(face));
+        }
+        m_lock.set(false);
+        QTRY_VERIFY(!arrival.locked());
+    }
+
+    void overlayEndsInTime()
+    {
+        UnlockArrival arrival;
+        arrival.setScreens(screens);
+        arrival.setGreeterCheck([](const QString &s) {
+            return s == u":1.7"_s;
+        });
+        QSignalSpy shown(&arrival, &UnlockArrival::overlay), ended(&arrival, &UnlockArrival::overlayEnded);
+        // Nothing more comes: it ends at the limit, still locked.
+        m_lock.set(true);
+        QTRY_VERIFY(arrival.locked());
+        QElapsedTimer clock;
+        clock.start();
+        arrival.take(ember, u":1.7"_s);
+        QCOMPARE(shown.size(), 1);
+        QVERIFY(ended.wait(2000));
+        const qint64 ms = clock.elapsed();
+        qInfo() << "ended after" << ms << "ms";
+        QVERIFY(ms >= UnlockArrival::overlayFor - 5);
+        QVERIFY(ms <= UnlockArrival::overlayFor + 50);
+        QVERIFY(arrival.overlayNote().startsWith(u"ended: its time is up"_s));
+        QVERIFY(!arrival.overlaid());
+        // One for each lock: not again until the next.
+        arrival.take(ember, u":1.7"_s);
+        QCOMPARE(arrival.overlayNote(), u"refused: one for each lock"_s);
+        QCOMPARE(shown.size(), 1);
+        m_lock.set(false);
+        QTRY_VERIFY(!arrival.locked());
+        // Many in a row: the first is shown; another program's is not even
+        // taken while it is; the lock screen's second ends it, and none comes
+        // after it in this lock.
+        m_lock.set(true);
+        QTRY_VERIFY(arrival.locked());
+        QSignalSpy coming(&arrival, &UnlockArrival::coming);
+        arrival.take(ember, u":1.7"_s);
+        QCOMPARE(shown.size(), 2);
+        for (int i = 0; i < 20; ++i) {
+            arrival.take(with(ember, u"\"d\":160"_s, u"\"d\":900"_s), u":1.8"_s);
+        }
+        QVERIFY(arrival.overlaid());
+        QCOMPARE(coming.size(), 1);
+        arrival.take(ember, u":1.7"_s);
+        QVERIFY(!arrival.overlaid());
+        QCOMPARE(shown.size(), 2);
+        QCOMPARE(arrival.overlayNote(), u"refused: one for each lock"_s);
+        // A new lock ends it at once.
+        m_lock.set(false);
+        QTRY_VERIFY(!arrival.locked());
+        m_lock.set(true);
+        QTRY_VERIFY(arrival.locked());
+        arrival.take(ember, u":1.7"_s);
+        QCOMPARE(shown.size(), 3);
+        m_lock.set(false);
+        QTRY_VERIFY(!arrival.locked());
+        QVERIFY(arrival.overlaid()); // until the host has handed over
+        ended.clear();
+        m_lock.set(true);
+        QTRY_COMPARE(ended.size(), 1);
+        QVERIFY2(arrival.overlayNote().startsWith(u"ended: locked again"_s), qPrintable(arrival.overlayNote()));
+        m_lock.set(false);
+        QTRY_VERIFY(!arrival.locked());
+    }
+
+    void lookingForTheGreeter()
+    {
+        // No KWin on this bus: nobody is the lock screen, so nothing is drawn.
+        UnlockArrival arrival;
+        arrival.setScreens(screens);
+        m_lock.set(true);
+        QTRY_VERIFY(arrival.locked());
+        QTest::qWait(300);
+        arrival.take(ember, QDBusConnection::sessionBus().baseService());
+        QCOMPARE(arrival.overlayNote(), u"refused: not from the lock screen"_s);
+        m_lock.set(false);
+        QTRY_VERIFY(!arrival.locked());
     }
 };
 

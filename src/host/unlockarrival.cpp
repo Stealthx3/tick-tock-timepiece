@@ -284,6 +284,7 @@ UnlockArrival::UnlockArrival(QObject *parent)
         Q_EMIT calledOff();
     });
     m_overlayLimit.setSingleShot(true);
+    m_overlayLimit.setTimerType(Qt::PreciseTimer);
     m_overlayLimit.setInterval(overlayFor);
     connect(&m_overlayLimit, &QTimer::timeout, this, [this] {
         endOverlay(u"its time is up"_s);
@@ -419,7 +420,6 @@ void UnlockArrival::endOverlay(const QString &why)
 void UnlockArrival::lockBegins()
 {
     m_overlayUsed = false;
-    m_overlayNote.clear();
     lookForGreeter();
     readFaces();
 }
