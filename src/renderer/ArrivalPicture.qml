@@ -68,6 +68,9 @@ Item {
             id: own
             objectName: "arrivalOwnPicture"
             anchors.centerIn: parent
+            // Not moved to a whole pixel: half a pixel off is a dark sliver
+            // inside the ring on one side, which the lock screen has not.
+            anchors.alignWhenCentered: false
             width: picture.d - 2 * plate.border.width + 1; height: width // half a pixel under the ring
             source: picture.timepiece.arrivalPicture
             cache: false // a person's picture: not kept once it has arrived
@@ -80,6 +83,7 @@ Item {
             // there: 70 of the picture's 160, a drawing 24 across.
             objectName: "arrivalFigure"
             anchors.centerIn: parent
+            anchors.alignWhenCentered: false
             visible: !own.visible
             width: 24; height: 24
             scale: picture.d * 70 / 160 / 24

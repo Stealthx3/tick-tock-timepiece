@@ -194,8 +194,12 @@ void LockOverlay::paintPicture(QPainter &p, const OverlayLook &look, qreal)
     p.setPen(QPen(look.accent, edge));
     p.drawEllipse(QRectF(-d / 2 + edge / 2, -d / 2 + edge / 2, d - edge, d - edge));
     if (!look.picture.isNull()) {
+        // Made smaller as a whole first, as the arrival's mipmaps do, not
+        // sampled here and there.
         const double side = d - 2 * edge + 1;
-        p.drawImage(QRectF(-side / 2, -side / 2, side, side), look.picture);
+        const qreal dpr = p.device() ? p.device()->devicePixelRatio() : 1;
+        const int pixels = std::max(1, int(std::ceil(side * dpr)));
+        p.drawImage(QRectF(-side / 2, -side / 2, side, side), look.picture.scaled(pixels, pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
     } else {
         // The login screen's person (tick-tock-themes, startup/login/icons/person.svg).
         QPainterPath person;
