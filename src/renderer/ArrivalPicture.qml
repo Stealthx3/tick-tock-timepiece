@@ -5,7 +5,7 @@
 // maintainer, 2026-12-20; review plate "From lock screen to desktop"): round, in
 // its amber ring, with the lock screen's ring of ticks round it, all lit. The
 // ticks close in under it on the way, and where the clock is it turns into it.
-// Without a picture, the plate's head and shoulders. Numbers are parts of the
+// Without a picture, the login screen's person. Numbers are parts of the
 // picture's diameter, as the lock screen draws it (a picture 160 across).
 
 import QtQuick
@@ -75,23 +75,19 @@ Item {
             visible: status === Image.Ready
         }
         Shape {
+            // The login screen's glyph for a person without a picture
+            // (tick-tock-themes, startup/login/icons/person.svg), as large as
+            // there: 70 of the picture's 160, a drawing 24 across.
             objectName: "arrivalFigure"
             anchors.centerIn: parent
             visible: !own.visible
-            width: 2; height: 2 // in units of the picture's radius, from its middle
-            scale: picture.d / 2
+            width: 24; height: 24
+            scale: picture.d * 70 / 160 / 24
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
-                fillColor: picture.timepiece.withAlpha(themePalette.text, 0.6); strokeColor: "transparent"; strokeWidth: -1
-                PathAngleArc { centerX: 1; centerY: 0.825; radiusX: 0.31; radiusY: 0.31; startAngle: 0; sweepAngle: 360 }
-            }
-            ShapePath {
-                // The shoulders, cut off by the ring's inner edge.
-                fillColor: picture.timepiece.withAlpha(themePalette.text, 0.6); strokeColor: "transparent"; strokeWidth: -1
-                startX: 0.405; startY: 1.68
-                PathArc { x: 1.595; y: 1.68; radiusX: 0.595; radiusY: 0.41 }
-                PathLine { x: 1.59; y: 1.735 }
-                PathArc { x: 0.41; y: 1.735; radiusX: 0.942; radiusY: 0.942 }
+                fillColor: "transparent"; strokeColor: themePalette.text; strokeWidth: 2
+                capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                PathSvg { path: "M16 8A4 4 0 1 1 8 8A4 4 0 1 1 16 8M4 20.5C5.5 16.5 8.5 14.5 12 14.5S18.5 16.5 20 20.5" }
             }
         }
     }

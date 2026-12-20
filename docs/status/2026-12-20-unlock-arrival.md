@@ -43,3 +43,5 @@ Filmed (every frame of KWin's screencast) with the real `kscreenlocker_greet` an
 ## Interface needs
 
 `tick-tock-shell`: the lock screen's call. `picture.d` is the diameter with its ring; `file` is a path, not a URL.
+
+**Without a picture** it draws the login screen's person (tick-tock-themes, `startup/login/icons/person.svg`), as the lock screen does, not the plate's head and shoulders: so nothing changes shape at the handover.
