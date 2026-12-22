@@ -27,6 +27,8 @@
 #include <QStringList>
 #include <QVariantList>
 
+#include <Solid/Device>
+
 namespace RemovableMedia
 {
 /// A size as people read it on the box: "32 GB", "980 MB" (SI units).
@@ -105,6 +107,9 @@ private Q_SLOTS:
 
 private:
     struct Volume {
+        // Held for as long as the volume is listed: Solid frees a device's
+        // interfaces, and their signals, with its last handle.
+        Solid::Device solid;
         QString udi;
         QString device; // its device's id
         QString label;
@@ -120,6 +125,7 @@ private:
         QString pendingOp; // the operation whose result is awaited
     };
     struct Device {
+        Solid::Device solid; // the drive (or the phone, the camera), held
         QString udi;
         QString label;
         QString kind;

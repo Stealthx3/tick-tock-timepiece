@@ -185,7 +185,7 @@ Solid::Device driveOf(const Solid::Device &device)
             return d;
         }
     }
-    return {};
+    return Solid::Device();
 }
 
 QString nameOf(const Solid::Device &d)
@@ -252,7 +252,7 @@ void RemovableDevices::addUdi(const QString &udi, bool announce)
     if (m_volumes.contains(udi) || m_devices.contains(udi)) {
         return;
     }
-    const Solid::Device device(udi);
+    Solid::Device device(udi);
     if (!device.isValid()) {
         return;
     }
@@ -260,6 +260,7 @@ void RemovableDevices::addUdi(const QString &udi, bool announce)
     const bool camera = device.is<Solid::Camera>();
     if (phone || camera) {
         Device d;
+        d.solid = device;
         d.udi = udi;
         d.label = nameOf(device);
         d.kind = RemovableMedia::kindFor({}, {}, false, phone, camera, -1);
@@ -285,7 +286,7 @@ void RemovableDevices::addUdi(const QString &udi, bool announce)
     Solid::Device parentVolume = device.parent();
     const bool cleartext = parentVolume.isValid() && parentVolume.is<Solid::StorageVolume>()
         && parentVolume.as<Solid::StorageVolume>()->usage() == Solid::StorageVolume::Encrypted;
-    const Solid::Device driveDevice = driveOf(device);
+    Solid::Device driveDevice = driveOf(device);
     const auto *drive = driveDevice.isValid() ? driveDevice.as<Solid::StorageDrive>() : nullptr;
     // Plasma's rule: the drive is removable or hot-pluggable; an optical
     // disc always counts.
@@ -300,6 +301,7 @@ void RemovableDevices::addUdi(const QString &udi, bool announce)
     const bool newDevice = !m_devices.contains(deviceId);
     Device &d = m_devices[deviceId];
     if (newDevice) {
+        d.solid = driveDevice.isValid() ? driveDevice : device;
         d.udi = deviceId;
         d.label = driveDevice.isValid() ? nameOf(driveDevice) : nameOf(device);
         d.kind = RemovableMedia::kindFor(drive ? busName(drive->bus()) : QString(), drive ? driveTypeName(drive->driveType()) : QString(), optical, false, false,
@@ -314,6 +316,7 @@ void RemovableDevices::addUdi(const QString &udi, bool announce)
         m_volumes.remove(hidden);
     }
     Volume v;
+    v.solid = device;
     v.udi = udi;
     v.device = deviceId;
     v.label = volume->label().isEmpty() ? (optical ? nameOf(device) : RemovableMedia::sizeText(qint64(volume->size()))) : volume->label();
@@ -335,8 +338,7 @@ void RemovableDevices::addUdi(const QString &udi, bool announce)
 
 void RemovableDevices::watchVolume(const QString &udi)
 {
-    const Solid::Device device(udi);
-    auto *access = device.as<Solid::StorageAccess>();
+    auto *access = m_volumes[udi].solid.as<Solid::StorageAccess>();
     if (!access) {
         return;
     }
@@ -347,7 +349,9 @@ void RemovableDevices::watchVolume(const QString &udi)
         }
         const bool was = it->mounted;
         it->mounted = accessible;
-        it->path = Solid::Device(udi).as<Solid::StorageAccess>() ? Solid::Device(udi).as<Solid::StorageAccess>()->filePath() : QString();
+        if (const auto *a = it->solid.as<Solid::StorageAccess>()) {
+            it->path = a->filePath();
+        }
         if (was && !accessible && !it->teardownAsked) {
             it->lostAt = QDateTime::currentDateTimeUtc(); // maybe pulled out: see removeUdi
         }
@@ -469,7 +473,7 @@ QVariantList RemovableDevices::devices() const
                                    {u"fullness"_s, v.mounted ? RemovableMedia::fullness(v.size, v.available) : QString()},
                                    {u"size"_s, RemovableMedia::sizeText(v.size)},
                                    {u"locked"_s, v.locked},
-                                   {u"canMount"_s, !v.mounted && Solid::Device(v.udi).is<Solid::StorageAccess>()}};
+                                   {u"canMount"_s, !v.mounted && v.solid.is<Solid::StorageAccess>()}};
             if (v.mounted && v.available >= 0 && v.size > 0) {
                 size += v.size;
                 available += v.available;
@@ -517,8 +521,7 @@ void RemovableDevices::open(const QString &id)
         return;
     }
     // Mount, then open (Plasma's default action, mountandopenaction.cpp).
-    auto *access = Solid::Device(udi).as<Solid::StorageAccess>();
-    if (!access) {
+    if (!it->solid.is<Solid::StorageAccess>()) {
         return;
     }
     auto *c = new QMetaObject::Connection;
@@ -548,8 +551,8 @@ void RemovableDevices::openPath(const QString &path)
 void RemovableDevices::mount(const QString &volumeId)
 {
     auto it = m_volumes.find(volumeId);
-    auto *access = Solid::Device(volumeId).as<Solid::StorageAccess>();
-    if (it == m_volumes.end() || !access || it->mounted) {
+    auto *access = it == m_volumes.end() ? nullptr : it->solid.as<Solid::StorageAccess>();
+    if (!access || it->mounted) {
         return;
     }
     it->error.clear();
@@ -566,16 +569,17 @@ void RemovableDevices::mount(const QString &volumeId)
 void RemovableDevices::unmount(const QString &volumeId)
 {
     auto it = m_volumes.find(volumeId);
-    const Solid::Device device(volumeId);
-    auto *access = device.as<Solid::StorageAccess>();
     if (it == m_volumes.end()) {
         return;
     }
+    Solid::Device &device = it->solid;
+    auto *access = device.as<Solid::StorageAccess>();
     it->error.clear();
     it->teardownAsked = true;
     if (device.is<Solid::OpticalDisc>()) {
         // A disc is ejected, as Plasma's unmount action does it.
-        auto *drive = driveOf(device).as<Solid::OpticalDrive>();
+        auto dit = m_devices.find(it->device);
+        auto *drive = dit != m_devices.end() ? dit->solid.as<Solid::OpticalDrive>() : nullptr;
         if (drive) {
             it->busy = u"unmounting"_s;
             it->pendingOp = u"eject"_s;
@@ -624,8 +628,7 @@ void RemovableDevices::finish(const QString &udi, int error, const QVariant &inf
     }
     it->busy.clear();
     it->pendingOp.clear();
-    const auto access = Solid::Device(udi).as<Solid::StorageAccess>();
-    if (access) {
+    if (const auto *access = it->solid.as<Solid::StorageAccess>()) {
         it->mounted = access->isAccessible();
         it->path = access->filePath();
     }

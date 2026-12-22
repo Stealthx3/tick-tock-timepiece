@@ -154,6 +154,17 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_windowslink_test PRIVATE Qt6::DBus Qt6::Test)
     add_test(NAME tick-tock-timepiece.host.windows-link
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_windowslink_test>)
+    if(TICKTOCK_TIMEPIECE_HAVE_DEVICES)
+        # Removable devices on Solid's fake backend (e2e/devices.xml): no real
+        # disk is read or mounted.
+        add_executable(timepiece_removabledevices_test host/removabledevices_test.cpp ${PROJECT_SOURCE_DIR}/src/host/removabledevices.cpp)
+        target_include_directories(timepiece_removabledevices_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+        target_link_libraries(timepiece_removabledevices_test PRIVATE KF6::Solid Qt6::DBus Qt6::Gui Qt6::Test)
+        target_compile_definitions(timepiece_removabledevices_test PRIVATE TT_DEVICES_XML="${CMAKE_CURRENT_SOURCE_DIR}/e2e/devices.xml")
+        add_test(NAME tick-tock-timepiece.host.removable-devices
+            COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_removabledevices_test>)
+        set_tests_properties(tick-tock-timepiece.host.removable-devices PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endif()
     if(TICKTOCK_TIMEPIECE_HAVE_MICROPHONE)
         # A real PipeWire and WirePlumber of its own; skips without them.
         add_executable(timepiece_microphonestatus_test host/microphonestatus_test.cpp ${PROJECT_SOURCE_DIR}/src/host/microphonestatus.cpp)
@@ -249,6 +260,9 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
     endif()
     if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
         list(APPEND _cases traypie drag modifierdrag statuskey aim motion announce parts facebeads timeformat idle)
+        if(TICKTOCK_TIMEPIECE_HAVE_DEVICES)
+            list(APPEND _cases devices) # Solid's fake backend stands in for the devices
+        endif()
     endif()
     # The clock's home pie from the real tick-tock-home (integration decision
     # 42), when the build is given one: TICKTOCK_HOME_EXECUTABLE (its build's

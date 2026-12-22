@@ -2117,6 +2117,84 @@ textaa)
             || echo "check badge-z$z-measured FAIL timepiece-test-edges exited $?" >>"$r"
     done
     ;;
+devices)
+    # The removable devices glyph and pie (the maintainer, 2026-12-22), on
+    # Solid's fake backend: devices.xml stands in for UDisks, so no real disk
+    # is read, mounted or ejected (a fake mount only flips a property).
+    mkdir -p "$h/media/TRAVEL" "$h/media/PHOTOS" "$h/media/Backups" "$h/media/Media"
+    sed "s|@MEDIA@|$h/media|g" "$TT_E2E/devices.xml" >"$h/devices.xml"
+    export SOLID_FAKEHW="$h/devices.xml"
+    start_app
+    fakehw() { # method udi [args]: the fake backend's manager (plug, unplug) or a device (setBroken)
+        _m="$1"; _u="/org/kde/solid/fakehw/$2"; shift 2
+        if [ "$_m" = setBroken ]; then
+            dbus-send --session --print-reply --dest=org.ticktock.Timepiece "$_u" local.Solid.Backends.Fake.FakeDevice.setBroken "$@"
+        else
+            dbus-send --session --print-reply --dest=org.ticktock.Timepiece /org/kde/solid/fakehw "local.Solid.Backends.Fake.FakeManager.$_m" "string:$_u"
+        fi >/dev/null 2>>"$h/fakehw.log" || info "fakehw $_m $_u failed: $(tail -1 "$h/fakehw.log")"
+    }
+    glyph() { # opens the devices glyph's pie
+        g=$(ask IconRect "string:devices")
+        "$TT_FAKE" move "$(cx "$g")" "$(cy "$g")" sleep 150 click left sleep 600
+    }
+    choose() { # label: clicks that slice of the open pie
+        p=$(ask SlicePoint "string:$1")
+        "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
+    }
+    # Only the USB stick at first: the rest are unplugged, children first.
+    for u in phone drive_2 drive_1 drive sdcard_1 sdcard; do fakehw unplug "$u"; done
+    sleep 0.5
+    checkmatch glyph-with-a-stick "*devices*" "$(prop StatusGlyphs)"
+    call Snapshot "string:$h/devices-glyph.png"
+    glyph
+    check one-device-pie ind:devices "$(prop OpenPie)"
+    # The internal disk never shows; one device opens its actions at once.
+    check one-device-actions "Open|Safely remove|Removable devices settings…" "$(prop Slices)"
+    check one-device-hub "Acme USB Stick" "$(prop HubLabel)"
+    call Snapshot "string:$h/devices-one.png"
+    "$TT_FAKE" key 1 sleep 500
+    # Several devices, one with two partitions, and a phone.
+    for u in sdcard sdcard_1 drive drive_1 drive_2 phone; do fakehw plug "$u"; done
+    sleep 0.5
+    glyph
+    check several-devices "Acme USB Stick|SD Card|Acme Portable Drive|Acme Phone|Removable devices settings…" "$(prop Slices)"
+    info "descriptions: $(prop SliceDescriptions)"
+    call Snapshot "string:$h/devices-several.png"
+    choose "Acme Portable Drive"
+    check partitions "Backups|Media|Safely remove" "$(prop Slices)"
+    call Snapshot "string:$h/devices-partitions.png"
+    choose "Media"
+    check partition-actions "Open|Mount" "$(prop Slices)"
+    choose "Mount"
+    check mount-closes "boolean false" "$(prop PieOpen)"
+    # A failed mount: the SD card's volume refuses (setBroken).
+    fakehw setBroken sdcard_1 boolean:true
+    glyph
+    choose "SD Card"
+    choose "Mount"
+    sleep 0.5
+    glyph
+    checkmatch mount-error "*|Could not open this device|*" "$(prop SliceDescriptions)"
+    call Snapshot "string:$h/devices-error.png"
+    # Safely remove the stick: it reads Safe to remove until it is pulled out.
+    choose "Acme USB Stick"
+    choose "Safely remove"
+    sleep 0.5
+    glyph
+    checkmatch safe-to-remove "Safe to remove|*" "$(prop SliceDescriptions)"
+    call Snapshot "string:$h/devices-safe.png"
+    "$TT_FAKE" key 1 sleep 400
+    "$TT_FAKE" key 1 sleep 400
+    # The stick, removed safely, goes without a word; the drive, pulled out
+    # with Media still mounted, leaves a notice.
+    fakehw unplug stick_1; fakehw unplug stick
+    for u in drive_2 drive_1 drive; do fakehw unplug "$u"; done
+    sleep 0.5
+    check pulled-notice-once 1 "$(grep -c 'pulled out while mounted' "$h/app.log")"
+    for u in phone sdcard_1 sdcard; do fakehw unplug "$u"; done
+    sleep 0.8
+    case "$(prop StatusGlyphs)" in *devices*) say "check glyph-gone FAIL still shown" ;; *) say "check glyph-gone ok" ;; esac
+    ;;
 statuskey)
     # TP-15: Meta+Alt+T, through the KWin script this project installs,
     # opens the status pie; with a pie open it opens nothing over it.

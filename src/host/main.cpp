@@ -586,6 +586,8 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString OpenPie READ openPie)
     Q_PROPERTY(QString PieShape READ pieShape)
     Q_PROPERTY(QString Slices READ slices)
+    /// The newest level's slice descriptions, "|"-separated, in the order of Slices.
+    Q_PROPERTY(QString SliceDescriptions READ sliceDescriptions)
     Q_PROPERTY(QString LastActivated READ lastActivated)
     Q_PROPERTY(QString Windows READ windowsText)
     Q_PROPERTY(QString Players READ playersText)
@@ -1069,6 +1071,17 @@ public:
             }
         }
         return labels.join(u'|');
+    }
+    QString sliceDescriptions() const
+    {
+        const QVariantList levels = m_pie->property("levels").toList();
+        QStringList out;
+        if (!levels.isEmpty()) {
+            for (const QVariant &s : levels.last().toMap().value(u"slices"_s).toList()) {
+                out << s.toMap().value(u"description"_s).toString();
+            }
+        }
+        return out.join(u'|');
     }
     QString lastActivated() const
     {

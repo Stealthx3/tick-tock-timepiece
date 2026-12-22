@@ -1,0 +1,126 @@
+<?xml version="1.0"?>
+<!--
+SPDX-FileCopyrightText: Tick-Tock contributors
+SPDX-License-Identifier: GPL-2.0-or-later
+
+Stand-in devices for the e2e case devices: Solid's fake backend
+(SOLID_FAKEHW) reads this machine instead of UDisks, so no real disk is
+read, mounted or ejected. @MEDIA@ is the case's own folder. The internal
+disk must never show; the rest are removable. A fake mount only flips
+isMounted: nothing is mounted for real.
+-->
+<machine>
+    <device udi="/org/kde/solid/fakehw/computer">
+        <property key="name">Computer</property>
+        <property key="vendor">Solid</property>
+    </device>
+    <!-- The machine's own disk: not removable, not hot-pluggable. -->
+    <device udi="/org/kde/solid/fakehw/internal">
+        <property key="name">Internal disk</property>
+        <property key="interfaces">StorageDrive,Block</property>
+        <property key="parent">/org/kde/solid/fakehw/computer</property>
+        <property key="bus">sata</property>
+        <property key="major">disk</property>
+        <property key="isRemovable">false</property>
+        <property key="isHotpluggable">false</property>
+        <property key="size">500000000000</property>
+    </device>
+    <device udi="/org/kde/solid/fakehw/internal_root">
+        <property key="name">Root</property>
+        <property key="interfaces">Block,StorageVolume,StorageAccess</property>
+        <property key="parent">/org/kde/solid/fakehw/internal</property>
+        <property key="usage">filesystem</property>
+        <property key="fsType">ext4</property>
+        <property key="label">Root</property>
+        <property key="size">500000000000</property>
+        <property key="isMounted">true</property>
+        <property key="mountPoint">/</property>
+    </device>
+    <!-- A USB stick, one partition, mounted. -->
+    <device udi="/org/kde/solid/fakehw/stick">
+        <property key="name">USB Stick</property>
+        <property key="vendor">Acme</property>
+        <property key="interfaces">StorageDrive,Block</property>
+        <property key="parent">/org/kde/solid/fakehw/computer</property>
+        <property key="bus">usb</property>
+        <property key="major">disk</property>
+        <property key="isRemovable">true</property>
+        <property key="isHotpluggable">true</property>
+        <property key="size">32000000000</property>
+    </device>
+    <device udi="/org/kde/solid/fakehw/stick_1">
+        <property key="name">TRAVEL</property>
+        <property key="interfaces">Block,StorageVolume,StorageAccess</property>
+        <property key="parent">/org/kde/solid/fakehw/stick</property>
+        <property key="usage">filesystem</property>
+        <property key="fsType">vfat</property>
+        <property key="label">TRAVEL</property>
+        <property key="size">32000000000</property>
+        <property key="isMounted">true</property>
+        <property key="mountPoint">@MEDIA@/TRAVEL</property>
+    </device>
+    <!-- An SD card, one partition, not mounted. -->
+    <device udi="/org/kde/solid/fakehw/sdcard">
+        <property key="name">SD Card</property>
+        <property key="interfaces">StorageDrive,Block</property>
+        <property key="parent">/org/kde/solid/fakehw/computer</property>
+        <property key="bus">usb</property>
+        <property key="major">sd_mmc</property>
+        <property key="isRemovable">true</property>
+        <property key="isHotpluggable">true</property>
+        <property key="size">64000000000</property>
+    </device>
+    <device udi="/org/kde/solid/fakehw/sdcard_1">
+        <property key="name">PHOTOS</property>
+        <property key="interfaces">Block,StorageVolume,StorageAccess</property>
+        <property key="parent">/org/kde/solid/fakehw/sdcard</property>
+        <property key="usage">filesystem</property>
+        <property key="fsType">exfat</property>
+        <property key="label">PHOTOS</property>
+        <property key="size">64000000000</property>
+        <property key="isMounted">false</property>
+        <property key="mountPoint">@MEDIA@/PHOTOS</property>
+    </device>
+    <!-- An external drive with two partitions. -->
+    <device udi="/org/kde/solid/fakehw/drive">
+        <property key="name">Portable Drive</property>
+        <property key="vendor">Acme</property>
+        <property key="interfaces">StorageDrive,Block</property>
+        <property key="parent">/org/kde/solid/fakehw/computer</property>
+        <property key="bus">usb</property>
+        <property key="major">disk</property>
+        <property key="isRemovable">false</property>
+        <property key="isHotpluggable">true</property>
+        <property key="size">2000000000000</property>
+    </device>
+    <device udi="/org/kde/solid/fakehw/drive_1">
+        <property key="name">Backups</property>
+        <property key="interfaces">Block,StorageVolume,StorageAccess</property>
+        <property key="parent">/org/kde/solid/fakehw/drive</property>
+        <property key="usage">filesystem</property>
+        <property key="fsType">ext4</property>
+        <property key="label">Backups</property>
+        <property key="size">1500000000000</property>
+        <property key="isMounted">false</property>
+        <property key="mountPoint">@MEDIA@/Backups</property>
+    </device>
+    <device udi="/org/kde/solid/fakehw/drive_2">
+        <property key="name">Media</property>
+        <property key="interfaces">Block,StorageVolume,StorageAccess</property>
+        <property key="parent">/org/kde/solid/fakehw/drive</property>
+        <property key="usage">filesystem</property>
+        <property key="fsType">ntfs</property>
+        <property key="label">Media</property>
+        <property key="size">500000000000</property>
+        <property key="isMounted">false</property>
+        <property key="mountPoint">@MEDIA@/Media</property>
+    </device>
+    <!-- A phone (MTP): no file system to mount. -->
+    <device udi="/org/kde/solid/fakehw/phone">
+        <property key="name">Phone</property>
+        <property key="vendor">Acme</property>
+        <property key="interfaces">PortableMediaPlayer</property>
+        <property key="parent">/org/kde/solid/fakehw/computer</property>
+        <property key="supportedProtocols">mtp</property>
+    </device>
+</machine>
