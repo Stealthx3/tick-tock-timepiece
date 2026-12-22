@@ -526,7 +526,10 @@ flatpakplayer)
     # bus name's stem against its app_id; a player for no window changes
     # nothing. Each reason is in the log.
     play() { dbus-send --session --print-reply --dest="org.ticktock.TestWindow_$1" /Window org.ticktock.TestWindow.SetPlaying "boolean:$2" >/dev/null 2>&1; }
-    # 1. A desktop file resolves the window (StartupWMClass is its app_id).
+    # 1. A desktop file resolves the window (StartupWMClass is its app_id):
+    # libtaskmanager up to Plasma 6.8 gives the window that desktop id; from
+    # 6.9 it leaves the app_id, and the player's desktop file's
+    # StartupWMClass matches it.
     mkdir -p "$XDG_DATA_HOME/applications"
     printf '[Desktop Entry]\nType=Application\nName=Fake Player\nExec=true\nStartupWMClass=fake-player-window\n' \
         >"$XDG_DATA_HOME/applications/org.ticktock.FakePlayer.desktop"

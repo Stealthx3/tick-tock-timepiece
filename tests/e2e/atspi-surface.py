@@ -11,7 +11,12 @@
 # took out of a band is gone from the tree, not left behind).
 # --press runs the named object's press action, as a screen reader does
 # (TP-15), after the checks; it fails when the object has none.
-# Role names are AT-SPI's ("button", "panel"...). NAME is exact.
+# ROLE names an AT-SPI role ("button", "panel"...). NAME is exact.
+# Roles are compared as AT-SPI's role values, not as the names it prints for
+# them: the names are not stable across at-spi2-core releases (the push-button
+# role is "push button" in 2.52, as in KDE neon's Ubuntu 24.04 base, and
+# "button" in 2.60 and later), the role is. Compared by name, an --absent
+# check passed whatever the tree held.
 import argparse
 import re
 import sys
@@ -28,6 +33,21 @@ parser.add_argument("--wait", type=float, default=10)
 parser.add_argument("--press", action="append", default=[])
 parser.add_argument("--absent", action="append", default=[])
 args = parser.parse_args()
+
+# The role names this script takes where they differ from the role's own
+# (Atspi.Role.PUSH_BUTTON for "button").
+ROLE_ALIASES = {"button": Atspi.Role.PUSH_BUTTON}
+
+
+def role_of(name):
+    """The Atspi.Role a ROLE in a check names; exits 2 on an unknown name."""
+    if name in ROLE_ALIASES:
+        return ROLE_ALIASES[name]
+    role = getattr(Atspi.Role, name.upper().replace(" ", "_"), None)
+    if not isinstance(role, Atspi.Role):
+        print("unknown AT-SPI role %r" % name)
+        sys.exit(2)
+    return role
 
 
 def nodes(node, depth=0):
@@ -57,7 +77,7 @@ def tree():
     out = []
     for n in objects():
         try:
-            out.append((n.get_role_name(), n.get_name() or "", n.get_description() or ""))
+            out.append((n.get_role(), n.get_role_name(), n.get_name() or "", n.get_description() or ""))
         except GLib.Error:
             pass
     return out
@@ -66,7 +86,7 @@ def tree():
 def press(role, name):
     for n in objects():
         try:
-            if n.get_role_name() != role or (n.get_name() or "") != name:
+            if n.get_role() != role_of(role) or (n.get_name() or "") != name:
                 continue
             action = n.get_action_iface()
             if action is None:
@@ -85,23 +105,23 @@ deadline = time.time() + args.wait
 found = []
 while time.time() < deadline:
     found = tree()
-    if all(any(r == e.split(":")[0] and n == e.split(":")[1] for r, n, d in found) for e in args.expect) \
-            and not any(r == e.split(":")[0] and n == e.split(":", 1)[1] for e in args.absent for r, n, d in found):
+    if all(any(r == role_of(e.split(":")[0]) and n == e.split(":")[1] for r, rn, n, d in found) for e in args.expect) \
+            and not any(r == role_of(e.split(":")[0]) and n == e.split(":", 1)[1] for e in args.absent for r, rn, n, d in found):
         break
     time.sleep(0.5)
 print("tree: %d nodes" % len(found))
-for r, n, d in found:
+for r, rn, n, d in found:
     if n:
-        print("  %s | %s | %s" % (r, n, d))
+        print("  %s | %s | %s" % (rn, n, d))
 for e in args.expect:
     parts = e.split(":", 2)
-    hit = [(r, n, d) for r, n, d in found if r == parts[0] and n == parts[1]]
-    ok = bool(hit) and (len(parts) < 3 or any(re.search(parts[2], d) for r, n, d in hit))
+    hit = [d for r, rn, n, d in found if r == role_of(parts[0]) and n == parts[1]]
+    ok = bool(hit) and (len(parts) < 3 or any(re.search(parts[2], d) for d in hit))
     print(("ok   " if ok else "FAIL ") + e)
     failures += not ok
 for e in args.absent:
     role, name = e.split(":", 1)
-    ok = not any(r == role and n == name for r, n, d in found)
+    ok = not any(r == role_of(role) and n == name for r, rn, n, d in found)
     print(("ok   " if ok else "FAIL ") + "absent " + e)
     failures += not ok
 for e in args.press:

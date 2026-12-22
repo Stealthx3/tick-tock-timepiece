@@ -157,6 +157,42 @@ private Q_SLOTS:
         const WindowIdentity window{windowPid, appId, desktopId, appName, {windowFlatpak, windowInstance}, process};
         QCOMPARE(playerMatch(player, window), rule);
     }
+
+    // Plasma 6.9's libtaskmanager leaves a Wayland window whose app_id is
+    // only its desktop file's StartupWMClass unresolved: the window keeps the
+    // raw app_id, and the player's own desktop file says it is the same app.
+    void desktopEntryByStartupWmClass()
+    {
+        const QString bus = u"org.mpris.MediaPlayer2.FakePlayer.instance_7"_s;
+        const WindowIdentity window{200, u"fake-player-window"_s, QString(), QString(), {}, u"timepiece-test-window"_s};
+        QCOMPARE(playerMatch({bus, 100, u"org.ticktock.FakePlayer"_s, {}, u"Fake-Player-Window"_s}, window), u"desktop entry"_s);
+        // Without the class, nothing else here matches.
+        QCOMPARE(playerMatch({bus, 100, u"org.ticktock.FakePlayer"_s, {}, QString()}, window), QString());
+        // Another app's class does not match.
+        QCOMPARE(playerMatch({bus, 100, u"org.ticktock.FakePlayer"_s, {}, u"other-window"_s}, window), QString());
+    }
+
+    void startupWmClassReading()
+    {
+        QTemporaryDir user;
+        QTemporaryDir system;
+        write(system.filePath(u"org.ticktock.FakePlayer.desktop"_s),
+              "[Desktop Entry]\nType=Application\nName=Fake Player\nStartupWMClass = fake-player-window\n");
+        write(system.filePath(u"org.ticktock.NoClass.desktop"_s), "[Desktop Entry]\nType=Application\nName=No Class\n");
+        write(system.filePath(u"org.ticktock.ActionOnly.desktop"_s),
+              "[Desktop Entry]\nType=Application\n\n[Desktop Action New]\nStartupWMClass=not-this\n");
+        const QStringList dirs{user.path(), system.path()};
+        QCOMPARE(startupWmClassOf(u"org.ticktock.FakePlayer"_s, dirs), u"fake-player-window"_s);
+        QCOMPARE(startupWmClassOf(u"org.ticktock.FakePlayer.desktop"_s, dirs), u"fake-player-window"_s);
+        QCOMPARE(startupWmClassOf(u"org.ticktock.NoClass"_s, dirs), QString());
+        QCOMPARE(startupWmClassOf(u"org.ticktock.ActionOnly"_s, dirs), QString());
+        QCOMPARE(startupWmClassOf(u"org.ticktock.Missing"_s, dirs), QString());
+        QCOMPARE(startupWmClassOf(QString(), dirs), QString());
+        QCOMPARE(startupWmClassOf(u"../org.ticktock.FakePlayer"_s, dirs), QString());
+        // The first folder that has the file wins, as for desktop files.
+        write(user.filePath(u"org.ticktock.FakePlayer.desktop"_s), "[Desktop Entry]\nType=Application\nName=Mine\n");
+        QCOMPARE(startupWmClassOf(u"org.ticktock.FakePlayer"_s, dirs), QString());
+    }
 };
 
 QTEST_GUILESS_MAIN(PlayerMatchTest)
