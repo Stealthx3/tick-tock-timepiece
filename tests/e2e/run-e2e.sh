@@ -35,6 +35,11 @@
 #              file an app shows, a system item does not
 #   trayband   a left click on a band of tray apps only starts no carry (the
 #              input region stays The Timepiece's); Esc ends a carry
+#   devices    removable devices on Solid's fake backend (devices.xml; no real
+#              disk is touched): the glyph shows with a device; one device's pie
+#              holds its actions, several one slice each, a drive's partitions
+#              a slice each; Mount, a failed mount, Safely remove, and a drive
+#              pulled out while mounted (one notice); the glyph goes with the last
 #   statuskey  Meta+Alt+T (the KWin script) opens the status pie (TP-15)
 #   handaa     the clock's hands anti-aliased in device pixels at scale
 #              TICKTOCK_TEST_SCALE (handaa-125, handaa-150: 1.25, 1.5)

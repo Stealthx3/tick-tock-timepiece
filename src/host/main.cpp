@@ -37,6 +37,9 @@
 #include "audiodevices.h"
 #include "microphonestatus.h"
 #endif
+#ifdef TICKTOCK_TIMEPIECE_HAVE_DEVICES
+#include "removabledevices.h"
+#endif
 #include "outputorder.h"
 #include "plasmatime.h"
 #include "plasmatray.h"
@@ -631,6 +634,8 @@ class TimepieceHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString OpenPie READ openPie)
     Q_PROPERTY(QString PieShape READ pieShape)
     Q_PROPERTY(QString Slices READ slices)
+    /// The newest level's slice descriptions, "|"-separated, in the order of Slices.
+    Q_PROPERTY(QString SliceDescriptions READ sliceDescriptions)
     Q_PROPERTY(QString LastActivated READ lastActivated)
     Q_PROPERTY(QString Windows READ windowsText)
     Q_PROPERTY(QString Players READ playersText)
@@ -640,6 +645,7 @@ class TimepieceHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString DefaultPlacement READ defaultPlacement)
     Q_PROPERTY(QString LastTrayActivated READ lastTrayActivated)
     Q_PROPERTY(QString HubLabel READ hubLabel)
+    Q_PROPERTY(QString HubDescription READ hubDescription)
     /// The hub's name and the line under it, "name: line" (tests).
     Q_PROPERTY(QString HubText READ hubText)
     /// The aimed slice of the newest level, "<label>@<drawn centre>" ("-@-"
@@ -1196,6 +1202,17 @@ public:
         }
         return labels.join(u'|');
     }
+    QString sliceDescriptions() const
+    {
+        const QVariantList levels = m_pie->property("levels").toList();
+        QStringList out;
+        if (!levels.isEmpty()) {
+            for (const QVariant &s : levels.last().toMap().value(u"slices"_s).toList()) {
+                out << s.toMap().value(u"description"_s).toString();
+            }
+        }
+        return out.join(u'|');
+    }
     QString lastActivated() const
     {
         return m_lastActivated;
@@ -1235,6 +1252,10 @@ public:
     QString hubLabel() const
     {
         return m_pie->property("hubLabel").toString();
+    }
+    QString hubDescription() const
+    {
+        return m_pie->property("hubDescription").toString();
     }
     QString aim() const
     {
@@ -2429,6 +2450,10 @@ int main(int argc, char **argv)
     timepiece->setProperty("audio", QVariant::fromValue<QObject *>(&audio));
     bindings << new MuteBinding(u"output-mute"_s, &audio, false, &audio) << new MuteBinding(u"input-mute"_s, &audio, true, &audio);
     timepiece->setProperty("microphone", QVariant::fromValue<QObject *>(&microphone));
+#endif
+#ifdef TICKTOCK_TIMEPIECE_HAVE_DEVICES
+    RemovableDevices devices; // the devices glyph and pie (the maintainer, 2026-12-22)
+    timepiece->setProperty("devices", QVariant::fromValue<QObject *>(&devices));
 #endif
     // Wi-Fi and Bluetooth are flip slices (maintainer decision 31).
     bindings << new WifiBinding(&network, &network) << new BluetoothBinding(&bluetooth, &bluetooth);

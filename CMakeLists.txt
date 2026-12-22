@@ -71,6 +71,8 @@ if(TICKTOCK_BUILD_HOST)
     # Restart after a crash (KCrash's AutoRestart, as tick-tock-home does):
     # optional, without it a crash leaves The Timepiece gone.
     find_package(KF6Crash ${KF_MIN_VERSION} QUIET)
+    # The removable devices glyph and pie: Plasma's Disks & Devices backend.
+    find_package(KF6Solid ${KF_MIN_VERSION} QUIET)
     find_package(LayerShellQt REQUIRED)
     find_package(Wayland REQUIRED COMPONENTS Client)
     find_package(PlasmaWaylandProtocols REQUIRED)
