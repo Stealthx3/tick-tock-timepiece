@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Tick-Tock contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// timepiece-test-window <title> [--player | --dialog | --notifications N]: a plain window for the
+// timepiece-test-window <title> [--player | --dialog | --notifications N | --screensaver]: a plain window for the
 // end-to-end tests. With --dialog it also opens a dialog, "<title> dialog",
 // transient for it (rule 4.17: a dialog counts as its parent). With --player
 // it is also an MPRIS media player
@@ -193,6 +193,33 @@ private:
     bool m_doNotDisturb = false;
 };
 
+// --screensaver: no window; a stand-in for Plasma's lock as D-Bus shows it,
+// org.freedesktop.ScreenSaver at its two paths. SetActive locks and unlocks:
+// only the signal, nothing on the screen.
+class ScreenSaver : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.ScreenSaver")
+public Q_SLOTS:
+    bool GetActive() const
+    {
+        return m_active;
+    }
+    bool SetActive(bool active)
+    {
+        if (active != m_active) {
+            m_active = active;
+            Q_EMIT ActiveChanged(active);
+        }
+        return true;
+    }
+Q_SIGNALS:
+    void ActiveChanged(bool active);
+
+private:
+    bool m_active = false;
+};
+
 class TestWindow : public QRasterWindow
 {
 public:
@@ -240,6 +267,15 @@ int main(int argc, char **argv)
         QDBusConnection bus = QDBusConnection::sessionBus();
         bus.registerObject(QStringLiteral("/Notifications"), &notifications, QDBusConnection::ExportAllProperties | QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
         bus.registerService(QStringLiteral("org.ticktock.Notifications"));
+        return app.exec();
+    }
+    if (argc > 2 && qstrcmp(argv[2], "--screensaver") == 0) {
+        static ScreenSaver screenSaver;
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        for (const QString &path : {QStringLiteral("/ScreenSaver"), QStringLiteral("/org/freedesktop/ScreenSaver")}) {
+            bus.registerObject(path, &screenSaver, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
+        }
+        bus.registerService(QStringLiteral("org.freedesktop.ScreenSaver"));
         return app.exec();
     }
     TestWindow w(title);
