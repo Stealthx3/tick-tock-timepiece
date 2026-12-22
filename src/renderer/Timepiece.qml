@@ -802,10 +802,14 @@ Item {
     // Plasma's Disks & Devices, as a pie. One device: its actions at once,
     // the hub naming it. Several: one slice per device, each opening its
     // actions. A device with several partitions: one slice per partition
-    // (Open, Mount or Unmount) and Safely remove for all of it. Unmount and
-    // Eject lose nothing and the system refuses while files are open, so
-    // they are plain slices, not pulled (rule 2.14 is for destructive
-    // actions). PLACEHOLDER wording.
+    // (Open, Mount or Unmount) and Safely remove for all of it. Safely
+    // remove, Eject and Unmount are pulled past the rim like Delete (rule
+    // 2.14; the maintainer, 2026-12-22), at the far end (rule 2.29); Open
+    // and Mount are plain. A pull on a busy device ends in the same "in use"
+    // notice as Plasma's. PLACEHOLDER wording.
+    function pullItem(id, label, icon, type, args, more) {
+        return menuItem(id, label, icon, type, args, Object.assign({ control: { type: "pull" } }, more || {}))
+    }
     function deviceState(d) {
         if (d.error) return d.error
         if (d.busy === "unmounting") return "Removing…"
@@ -824,14 +828,15 @@ Item {
     function volumeItems(v, prefix) {
         const busy = v.busy !== ""
         return [menuItem(prefix + "open", "Open", "tt-open", "devices.open", { id: v.id }, { enabled: !busy }),
-                v.mounted ? menuItem(prefix + "unmount", "Unmount", "media-eject", "devices.unmount", { id: v.id }, { enabled: !busy })
+                v.mounted ? pullItem(prefix + "unmount", "Unmount", "media-eject", "devices.unmount", { id: v.id }, { enabled: !busy })
                           : menuItem(prefix + "mount", "Mount", "drive-removable-media", "devices.mount", { id: v.id }, { enabled: !busy && v.canMount })]
     }
-    function deviceItems(d) {
+    /// A device's actions; `more` goes before the pull, which stays last.
+    function deviceItems(d, more) {
         if (!d.volumes.length) // a phone, a camera: the file manager's way in
-            return [menuItem("open", "Open", "tt-open", "devices.open", { id: d.id })]
+            return [menuItem("open", "Open", "tt-open", "devices.open", { id: d.id })].concat(more || [])
         const busy = d.busy !== ""
-        const remove = menuItem("remove", d.ejectable ? "Eject" : "Safely remove", "media-eject", "devices.remove", { id: d.id },
+        const remove = pullItem("remove", d.ejectable ? "Eject" : "Safely remove", "media-eject", "devices.remove", { id: d.id },
             { enabled: !busy && (d.ejectable || d.volumes.some(v => v.mounted)),
               description: d.busy === "unmounting" ? "Removing…" : "" })
         if (d.volumes.length === 1) {
@@ -840,18 +845,18 @@ Item {
             const items = [menuItem("open", "Open", "tt-open", "devices.open", { id: v.id }, { enabled: !busy })]
             if (!v.mounted && v.canMount)
                 items.push(menuItem("mount", "Mount", "drive-removable-media", "devices.mount", { id: v.id }, { enabled: !busy }))
-            return items.concat([remove])
+            return items.concat(more || [], [remove])
         }
         return d.volumes.map((v, i) => ({ id: "v" + i, label: v.label, icon: "drive-partition", description: volumeState(v),
                                           items: volumeItems(v, "") }))
-            .concat([remove])
+            .concat(more || [], [remove])
     }
     function devicesItems() {
         const list = deviceList
         const settings = settingsItem("Removable devices settings…", "kcm_device_automounter")
         if (list.length === 0)
             return [menuItem("none", "No devices", "drive-removable-media", "status.none", {}, { enabled: false }), settings]
-        if (list.length === 1) return deviceItems(list[0]).concat([settings])
+        if (list.length === 1) return deviceItems(list[0], [settings])
         return list.slice(0, 7).map((d, i) => ({ id: "d" + i, label: d.label, icon: d.icon, description: deviceState(d),
                                                  items: deviceItems(d) }))
             .concat([settings])

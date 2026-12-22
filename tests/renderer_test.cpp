@@ -143,6 +143,18 @@ private Q_SLOTS:
                 property alias network: fakeNetwork
                 property alias bluetooth: fakeBluetooth
                 property alias microphone: fakeMicrophone
+                property alias devices: fakeDevices
+                // Removable devices as the host provides them (removabledevices.h).
+                QtObject {
+                    id: fakeDevices
+                    property var devices: []
+                    property var calls: []
+                    function open(id) { calls = calls.concat(["open " + id]) }
+                    function mount(id) { calls = calls.concat(["mount " + id]) }
+                    function unmount(id) { calls = calls.concat(["unmount " + id]) }
+                    function safelyRemove(id) { calls = calls.concat(["remove " + id]) }
+                    function refresh() {}
+                }
                 // PipeWire capture as the host provides it (microphonestatus.h).
                 QtObject {
                     id: fakeMicrophone
@@ -2348,6 +2360,61 @@ private Q_SLOTS:
     // Rule 4.13: live values, the dial for Volume and Brightness, flip slices
     // for Do not disturb and Night light, power profiles for Battery
     // (tick-tock-controls' ControlHost between the input and the pie).
+    // The removable devices pie (the maintainer, 2026-12-22): Safely remove
+    // is pulled past the rim, at the far end (rules 2.14, 2.29); a click
+    // only aims it; a controller's trigger pulls it (ControlHost.pull).
+    void devicesPullToRemove()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *devices = m_root->property("devices").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QObject *controls = m_view->property("controls").value<QObject *>();
+        QVERIFY(devices && pie && controls);
+        const auto slices = [&] {
+            QStringList out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out << v.toMap().value(QStringLiteral("label")).toString();
+            }
+            return out.join(u'|');
+        };
+        const QVariantMap volume{{QStringLiteral("id"), QStringLiteral("vol")}, {QStringLiteral("label"), QStringLiteral("STICK")},
+                                 {QStringLiteral("mounted"), true}, {QStringLiteral("busy"), QString()}, {QStringLiteral("error"), QString()},
+                                 {QStringLiteral("fullness"), QStringLiteral("40% full")}, {QStringLiteral("canMount"), false}};
+        const QVariantMap stick{{QStringLiteral("id"), QStringLiteral("stick")}, {QStringLiteral("label"), QStringLiteral("USB Stick")},
+                                {QStringLiteral("icon"), QStringLiteral("drive-removable-media-usb-pendrive")}, {QStringLiteral("ejectable"), false},
+                                {QStringLiteral("busy"), QString()}, {QStringLiteral("error"), QString()}, {QStringLiteral("safe"), false},
+                                {QStringLiteral("fullness"), QStringLiteral("40% full")}, {QStringLiteral("volumes"), QVariantList{volume}}};
+        devices->setProperty("calls", QStringList());
+        devices->setProperty("devices", QVariantList{stick});
+        m_view->setProperty("devices", QVariant::fromValue(devices));
+        auto gone = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            m_view->setProperty("devices", QVariant::fromValue<QObject *>(nullptr));
+        });
+        QVariant opened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("devices")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QCOMPARE(slices(), QStringLiteral("Open|Removable devices settings…|Safely remove"));
+        // Aimed by keys (steps), as a controller's stick aims it.
+        for (int i = 0; i < 8 && !controls->property("pullAimed").toBool(); ++i) {
+            QMetaObject::invokeMethod(pie, "step", Q_ARG(int, 1));
+        }
+        QVERIFY(controls->property("pullAimed").toBool());
+        // Choosing it (a click, Enter) only aims it: nothing is removed.
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, pie->property("aimedIndex").toInt()));
+        QTest::qWait(200);
+        QCOMPARE(devices->property("calls").toStringList(), QStringList());
+        // The trigger to the notch and let go: removed.
+        QMetaObject::invokeMethod(controls, "pull", Q_ARG(double, 1.0));
+        QTest::qWait(150);
+        QMetaObject::invokeMethod(controls, "pull", Q_ARG(double, 0.0));
+        QTRY_COMPARE(devices->property("calls").toStringList(), QStringList{QStringLiteral("remove stick")});
+    }
+
     void statusSourcesShow()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());

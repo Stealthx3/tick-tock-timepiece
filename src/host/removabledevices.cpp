@@ -617,6 +617,7 @@ void RemovableDevices::safelyRemove(const QString &deviceId)
     if (dit == m_devices.end() || dit->volumes.isEmpty()) {
         return;
     }
+    qCInfo(lcDevices) << "safely remove" << deviceId;
     dit->removing = true;
     dit->error.clear();
     const QStringList volumes = dit->volumes;

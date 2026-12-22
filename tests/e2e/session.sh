@@ -2150,6 +2150,14 @@ devices)
         p=$(ask SlicePoint "string:$1")
         "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
     }
+    pull() { # label [picture]: presses that pull slice, pulls it past the notch and lets go (rule 2.14)
+        c=$(prop PieShape | awk '{ print $3 }'); p=$(ask SlicePoint "string:$1")
+        snap=
+        if [ -n "${2:-}" ]; then (sleep 1.0; call Snapshot "string:$h/$2") & snap=$!; fi
+        "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 200 down left sleep 150 $(outward "$(px "$c")" "$(py "$c")" "$(px "$p")" "$(py "$p")") \
+            sleep 900 up left sleep 800
+        [ -z "$snap" ] || wait "$snap"
+    }
     # Only the USB stick at first: the rest are unplugged, children first.
     for u in phone drive_2 drive_1 drive sdcard_1 sdcard; do fakehw unplug "$u"; done
     sleep 0.5
@@ -2158,9 +2166,13 @@ devices)
     glyph
     check one-device-pie ind:devices "$(prop OpenPie)"
     # The internal disk never shows; one device opens its actions at once.
-    check one-device-actions "Open|Safely remove|Removable devices settings…" "$(prop Slices)"
+    # Safely remove is pulled past the rim, at the far end (rules 2.14 and
+    # 2.29; the maintainer, 2026-12-22); a click only aims it.
+    check one-device-actions "Open|Removable devices settings…|Safely remove" "$(prop Slices)"
     check one-device-hub "Acme USB Stick" "$(prop HubLabel)"
-    call Snapshot "string:$h/devices-one.png"
+    call Snapshot "string:$h/devices-one-pull.png"
+    choose "Safely remove"
+    check click-does-not-remove "boolean true|0" "$(prop PieOpen)|$(grep -c 'safely remove' "$h/app.log")"
     "$TT_FAKE" key 1 sleep 500
     # Several devices, one with two partitions, and a phone.
     for u in sdcard sdcard_1 drive drive_1 drive_2 phone; do fakehw plug "$u"; done
@@ -2173,7 +2185,7 @@ devices)
     call Snapshot "string:$h/devices-several.png"
     choose "Acme Portable Drive"
     check partitions "Backups|Media|Safely remove" "$(prop Slices)"
-    call Snapshot "string:$h/devices-partitions.png"
+    call Snapshot "string:$h/devices-partitions-pull.png"
     choose "Media"
     check partition-actions "Open|Mount" "$(prop Slices)"
     choose "Mount"
@@ -2189,14 +2201,26 @@ devices)
     p=$(ask SlicePoint "string:SD Card"); "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 300 # aimed: the hub reads it
     check error-in-the-hub "Could not open this device" "$(prop HubDescription)"
     call Snapshot "string:$h/devices-error.png"
-    # Safely remove the stick: it reads Safe to remove until it is pulled out.
+    # Safely remove the stick, pulled: it reads Safe to remove until it is
+    # pulled out.
     choose "Acme USB Stick"
-    choose "Safely remove"
+    pull "Safely remove" devices-pull.png
+    check pull-removes "boolean false|1" "$(prop PieOpen)|$(grep -c 'safely remove' "$h/app.log")"
     sleep 0.5
     glyph
     checkmatch safe-to-remove "Safe to remove|*" "$(prop SliceDescriptions)"
     p=$(ask SlicePoint "string:Acme USB Stick"); "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 300
-    call Snapshot "string:$h/devices-safe.png"
+    call Snapshot "string:$h/devices-safe-pull.png"
+    # A pull that fails (the drive's Media refuses: setBroken) ends in the
+    # same error and notice as any removal.
+    "$TT_FAKE" key 1 sleep 400
+    fakehw setBroken drive_2 boolean:true
+    glyph
+    choose "Acme Portable Drive"
+    pull "Safely remove"
+    check failed-pull-reported 1 "$(grep -c 'unmount failed for.*drive_2' "$h/app.log")"
+    glyph
+    checkmatch failed-pull-on-the-drive "*|Could not remove this device|*" "$(prop SliceDescriptions)"
     "$TT_FAKE" key 1 sleep 400
     "$TT_FAKE" key 1 sleep 400
     # The stick, removed safely, goes without a word; the drive, pulled out
