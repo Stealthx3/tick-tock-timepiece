@@ -12,6 +12,7 @@
 #include <wp/wp.h>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 
 Q_LOGGING_CATEGORY(lcAudio, "org.ticktock.timepiece.audio", QtWarningMsg)
@@ -20,7 +21,31 @@ namespace
 {
 constexpr int retryMs = 2000;
 constexpr guint32 noNode = G_MAXUINT32;
+// A default device that WirePlumber names but that cannot be read yet: read
+// again after 100 ms, doubling up to 30 s; every sixth try connects afresh (a
+// new core, mixer and default-nodes API), since a node the mixer's own object
+// manager failed to activate never reaches it again. A cause is logged once
+// it has lasted three tries (some 700 ms): a device that comes and goes
+// passes through these states for a moment.
+constexpr int firstRereadMs = 100;
+constexpr int maxRereadMs = 30000;
+constexpr int reconnectEvery = 6;
+constexpr int warnAfter = 3;
+// A default output that changed node: read once more shortly after, in case
+// the read caught the old node on its way out.
+constexpr int confirmMs = 250;
 }
+
+#ifdef TICKTOCK_TIMEPIECE_AUDIO_FAULTS
+namespace ticktock::timepiece::testing
+{
+// Tests only (timepiece_audiodevices_test): reads that get no volume from the
+// mixer until then, as while its object manager lags; and connections whose
+// mixer never gives one, as when its object manager dropped the node.
+std::chrono::steady_clock::time_point audioMissedUntil;
+int audioBlindConnections = 0;
+} // namespace ticktock::timepiece::testing
+#endif
 
 struct AudioDevices::Private {
     AudioDevices *q = nullptr;
@@ -31,6 +56,7 @@ struct AudioDevices::Private {
     GCancellable *cancellable = nullptr; ///< Cancelled by disconnectFromPipeWire(): a load that ends later must not touch this.
     int loading = 2;
     bool installed = false;
+    bool blind = false; // tests only (TICKTOCK_TIMEPIECE_AUDIO_FAULTS)
 
     /// What a module-load callback gets in place of `Private *`, which may be
     /// gone by then. It owns a reference of the cancellable, and is deleted
@@ -106,12 +132,31 @@ struct AudioDevices::Private {
         g_signal_emit_by_name(defaults, "get-default-node", mediaClass, &id);
         return id;
     }
+    /// WirePlumber names a default device of this kind (the "default"
+    /// metadata), whether or not its node is known here yet.
+    bool defaultNamed(const char *key) const
+    {
+        auto *metadata = static_cast<WpMetadata *>(wp_object_manager_lookup(om, WP_TYPE_METADATA, nullptr));
+        if (!metadata) {
+            return false;
+        }
+        const gchar *value = wp_metadata_find(metadata, 0, key, nullptr);
+        const bool named = value && *value;
+        g_object_unref(metadata);
+        return named;
+    }
     bool muted(guint32 id, bool *ok) const
     {
         GVariant *v = nullptr;
         if (id != noNode) {
             g_signal_emit_by_name(mixer, "get-volume", id, &v);
         }
+#ifdef TICKTOCK_TIMEPIECE_AUDIO_FAULTS
+        if (v && (blind || std::chrono::steady_clock::now() < ticktock::timepiece::testing::audioMissedUntil)) {
+            g_variant_unref(v);
+            v = nullptr;
+        }
+#endif
         gboolean mute = FALSE;
         *ok = v != nullptr;
         if (v) {
@@ -149,6 +194,16 @@ void AudioDevices::connectToPipeWire()
         wp_object_manager_add_interest(d->om, WP_TYPE_NODE, WP_CONSTRAINT_TYPE_PW_PROPERTY, "media.class", "=s", mediaClass, nullptr);
     }
     wp_object_manager_request_object_features(d->om, WP_TYPE_GLOBAL_PROXY, WP_PIPEWIRE_OBJECT_FEATURES_MINIMAL);
+    // And WirePlumber's "default" metadata: whether it names a default
+    // device, for telling "none" from "not readable yet" (refresh()).
+    wp_object_manager_add_interest(d->om, WP_TYPE_METADATA, WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s", "default", nullptr);
+    wp_object_manager_request_object_features(d->om, WP_TYPE_METADATA, WP_OBJECT_FEATURES_ALL);
+#ifdef TICKTOCK_TIMEPIECE_AUDIO_FAULTS
+    if (ticktock::timepiece::testing::audioBlindConnections > 0) {
+        --ticktock::timepiece::testing::audioBlindConnections;
+        d->blind = true;
+    }
+#endif
     g_signal_connect(d->om, "installed", G_CALLBACK(Private::onInstalled), d.get());
     g_signal_connect(d->om, "objects-changed", G_CALLBACK(Private::onChanged), d.get());
     g_signal_connect(d->core, "disconnected", G_CALLBACK(Private::onDisconnected), d.get());
@@ -195,22 +250,86 @@ void AudioDevices::timerEvent(QTimerEvent *event)
         connectToPipeWire();
         return;
     }
+    if (event->timerId() == m_reread.timerId()) {
+        m_reread.stop();
+        if (!m_unreadable.isEmpty() && ++m_rereadAttempt % reconnectEvery == 0) {
+            qCWarning(lcAudio).nospace() << "the default audio devices are still not readable after " << m_rereadAttempt
+                                         << " tries; connecting to PipeWire afresh";
+            disconnectFromPipeWire();
+            connectToPipeWire();
+            return;
+        }
+        refresh();
+        return;
+    }
     QObject::timerEvent(event);
+}
+
+void AudioDevices::unreadable(const QString &cause)
+{
+    if (cause.isEmpty()) {
+        if (!m_warned.isEmpty()) {
+            qCWarning(lcAudio).nospace() << "the default audio devices are readable again (after " << m_rereadAttempt << " tries)";
+        }
+        m_reread.stop();
+        m_unreadable.clear();
+        m_warned.clear();
+        m_rereadAttempt = 0;
+        return;
+    }
+    if (cause != m_unreadable) {
+        qCDebug(lcAudio).noquote() << "not readable:" << cause;
+        m_unreadable = cause;
+    }
+    // Each cause once, when it lasts, until all is readable again: a
+    // warning, so the journal shows a case that does not recover by itself.
+    if (m_rereadAttempt >= warnAfter && cause != m_warned) {
+        qCWarning(lcAudio).noquote() << cause + QLatin1String("; trying again");
+        m_warned = cause;
+    }
+    // Already due: events in between do not push it back.
+    if (!m_reread.isActive()) {
+        m_reread.start(std::min(firstRereadMs << std::min(m_rereadAttempt, 16), maxRereadMs), this);
+    }
 }
 
 void AudioDevices::refresh()
 {
     const bool available = d && d->installed && d->defaults && d->mixer;
     QVariantList outputs;
+    bool hasOutput = false;
     bool outputMuted = false;
     bool hasInput = false;
     bool inputMuted = false;
-    if (available) {
-        const guint32 sink = d->defaultNode("Audio/Sink");
-        bool ok = false;
-        outputMuted = d->muted(sink, &ok);
-        inputMuted = d->muted(d->defaultNode("Audio/Source"), &hasInput);
-        WpIterator *it = wp_object_manager_new_iterator(d->om);
+    guint32 sink = noNode;
+    if (!available) {
+        m_reread.stop(); // connecting (again): its own "installed" reads it
+    } else {
+        sink = d->defaultNode("Audio/Sink");
+        outputMuted = d->muted(sink, &hasOutput);
+        const guint32 source = d->defaultNode("Audio/Source");
+        inputMuted = d->muted(source, &hasInput);
+        // A default named but not known yet (its node not in the default-
+        // nodes API's object manager), or known with no volume (not in the
+        // mixer's): neither need announce itself when it changes (WirePlumber
+        // 0.5's default-nodes API signals only its metadata; the mixer only a
+        // node it has), so read again until it can be read. No default is not
+        // a fault.
+        const auto cause = [this](guint32 id, bool read, const char *key, const char *device) {
+            if (id != noNode) {
+                return read ? QString() : QStringLiteral("WirePlumber's mixer has no mute for the default %1 (node %2)").arg(QLatin1String(device)).arg(id);
+            }
+            return d->defaultNamed(key) ? QStringLiteral("WirePlumber names a default %1, but its node is not known here").arg(QLatin1String(device)) : QString();
+        };
+        const QString output = cause(sink, hasOutput, "default.audio.sink", "output");
+        unreadable(!output.isEmpty() ? output : cause(source, hasInput, "default.audio.source", "input"));
+        if (hasOutput && sink != m_lastSink && !m_reread.isActive()) {
+            // A new node for the default output: confirm it shortly, in case
+            // this read caught the old one on its way out.
+            m_reread.start(confirmMs, this);
+        }
+        m_lastSink = hasOutput ? sink : noNode;
+        WpIterator *it = wp_object_manager_new_filtered_iterator(d->om, WP_TYPE_NODE, nullptr);
         GValue item = G_VALUE_INIT;
         while (wp_iterator_next(it, &item)) {
             auto *obj = WP_PIPEWIRE_OBJECT(g_value_get_object(&item));
@@ -237,15 +356,17 @@ void AudioDevices::refresh()
             return a.toMap().value(QStringLiteral("label")).toString() < b.toMap().value(QStringLiteral("label")).toString();
         });
     }
-    if (available == m_available && outputs == m_outputs && outputMuted == m_outputMuted && hasInput == m_hasInput && inputMuted == m_inputMuted) {
+    if (available == m_available && outputs == m_outputs && hasOutput == m_hasOutput && outputMuted == m_outputMuted && hasInput == m_hasInput
+        && inputMuted == m_inputMuted) {
         return;
     }
     m_available = available;
     m_outputs = outputs;
+    m_hasOutput = hasOutput;
     m_outputMuted = outputMuted;
     m_hasInput = hasInput;
     m_inputMuted = inputMuted;
-    qCDebug(lcAudio) << "audio" << m_available << m_outputs << "muted" << m_outputMuted << "input" << m_hasInput << m_inputMuted;
+    qCDebug(lcAudio) << "audio" << m_available << m_outputs << "output" << m_hasOutput << m_outputMuted << "input" << m_hasInput << m_inputMuted;
     Q_EMIT changed();
 }
 

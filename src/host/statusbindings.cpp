@@ -246,7 +246,10 @@ MuteBinding::MuteBinding(const QString &id, QObject *audio, bool input, QObject 
 
 void MuteBinding::follow()
 {
-    const bool available = m_audio->property("available").toBool() && (!m_input || m_audio->property("hasInput").toBool());
+    // Only with a default device whose mute can be read (an output or input
+    // WirePlumber names may not be readable for a moment, or longer: the
+    // fault of 2026-12-20).
+    const bool available = m_audio->property("available").toBool() && m_audio->property(m_input ? "hasInput" : "hasOutput").toBool();
     setState(available, m_audio->property(m_input ? "inputMuted" : "outputMuted").toBool());
 }
 
