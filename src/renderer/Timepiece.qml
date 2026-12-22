@@ -248,7 +248,8 @@ Item {
     /// Null: its glyph never shows.
     property var microphone: null
     /// The audio devices, from the host (audiodevices.h): `available`,
-    /// `outputs` ({name, label, current, headphones}), `setOutput(name)`. Null: the Volume
+    /// `outputs` ({name, label, current, headphones}), `setOutput(name)`;
+    /// `hasOutput` and `outputMuted` feed the "output-mute" flip. Null: the Volume
     /// pie lists no outputs.
     property var audio: null
     /// tick-tock-home, from the host (homelink.h; integration decision 42):

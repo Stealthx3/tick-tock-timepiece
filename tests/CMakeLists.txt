@@ -163,6 +163,17 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
         add_test(NAME tick-tock-timepiece.host.microphone
             COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_microphonestatus_test>)
         set_tests_properties(tick-tock-timepiece.host.microphone PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+        # The Volume pie's devices and Mute flip, against a real PipeWire and
+        # WirePlumber of its own; its faults (reads the mixer misses, and
+        # connections where it never reads) compiled into it alone.
+        add_executable(timepiece_audiodevices_test host/audiodevices_test.cpp ${PROJECT_SOURCE_DIR}/src/host/audiodevices.cpp
+            ${PROJECT_SOURCE_DIR}/src/host/statusbindings.cpp ${PROJECT_SOURCE_DIR}/src/host/statussources.cpp)
+        target_include_directories(timepiece_audiodevices_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+        target_compile_definitions(timepiece_audiodevices_test PRIVATE TICKTOCK_TIMEPIECE_AUDIO_FAULTS)
+        target_link_libraries(timepiece_audiodevices_test PRIVATE Qt6::DBus Qt6::Test KF6::ConfigCore PkgConfig::WIREPLUMBER TickTock::TimepieceCore)
+        add_test(NAME tick-tock-timepiece.host.audio-devices
+            COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_audiodevices_test>)
+        set_tests_properties(tick-tock-timepiece.host.audio-devices PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
     endif()
 elseif(TICKTOCK_BUILD_HOST)
     message(STATUS "tick-tock-timepiece: the status sources test needs dbus-run-session; skipped")
