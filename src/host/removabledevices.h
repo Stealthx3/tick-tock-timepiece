@@ -41,6 +41,10 @@ int usedPercent(qint64 size, qint64 available);
 /// `op` is "mount", "unmount" or "eject"; `apps` the apps holding files
 /// open (for a busy device), maybe empty. Empty for no error.
 QString errorText(int error, const QString &op, const QStringList &apps = {});
+/// The same failure in Tick-Tock's own few words, short enough for a fan's
+/// hub ("Couldn't open", "In use"; the maintainer, 2026-12-22): what the
+/// pie shows. The notice keeps errorText(). Empty for no error.
+QString shortErrorText(int error, const QString &op);
 /// The icon for a device: freedesktop names, which the Ember theme maps
 /// where it draws them and Breeze fills in until then.
 /// `kind`: "usb", "sd", "drive", "optical", "phone", "camera".
@@ -64,7 +68,7 @@ class RemovableDevices : public QObject
     /// { id, label, kind, icon, ejectable, safe (Safely remove done), busy, error,
     ///   usedPercent, fullness, size,
     ///   volumes: [{ id, label, mounted, path, busy ("mounting", "unmounting" or ""),
-    ///               error, usedPercent, fullness, size, locked, canMount }] }
+    ///               error (shortErrorText's words), usedPercent, fullness, size, locked, canMount }] }
     /// A phone or camera has no volumes; `id` is the Solid UDI of the drive
     /// (or the phone, the camera).
     Q_PROPERTY(QVariantList devices READ devices NOTIFY changed)

@@ -86,6 +86,25 @@ QString errorText(int error, const QString &op, const QStringList &apps)
     }
 }
 
+QString shortErrorText(int error, const QString &op)
+{
+    // PLACEHOLDER wording (the maintainer, 2026-12-22: short texts that fit
+    // the fan's hub; the full message stays in the notice).
+    switch (error) {
+    case Solid::NoError:
+    case Solid::UserCanceled:
+        return {};
+    case Solid::UnauthorizedOperation:
+        return u"Not allowed"_s;
+    case Solid::DeviceBusy:
+        return op == u"mount" ? u"Busy"_s : u"In use"_s;
+    case Solid::MissingDriver:
+        return u"Can't read"_s;
+    default:
+        return op == u"mount" ? u"Couldn't open"_s : op == u"eject" ? u"Couldn't eject"_s : u"Couldn't remove"_s;
+    }
+}
+
 QString iconFor(const QString &kind)
 {
     // Ember has none of these yet (the icon thread's list in the design
@@ -654,20 +673,16 @@ void RemovableDevices::finish(const QString &udi, int error, const QVariant &inf
             dit->removing = false;
         }
     }
-    it->error = RemovableMedia::errorText(error, op);
+    it->error = RemovableMedia::shortErrorText(error, op); // the pie's; the notice says it all
     qCInfo(lcDevices) << op << "failed for" << udi << error << info;
     Q_EMIT changed();
     if (error == Solid::DeviceBusy && op != u"mount" && !it->path.isEmpty()) {
         // Name the apps holding it, as Plasma does (lsof's process ids).
         auto *lsof = new QProcess(this);
         const QString path = it->path;
-        connect(lsof, &QProcess::finished, this, [this, lsof, udi, op, deviceId, label] {
+        connect(lsof, &QProcess::finished, this, [this, lsof, op, deviceId, label] {
             const QStringList apps = appsFor(lsof->readAllStandardOutput().split('\n'));
             lsof->deleteLater();
-            if (auto v = m_volumes.find(udi); v != m_volumes.end() && !apps.isEmpty()) {
-                v->error = RemovableMedia::errorText(Solid::DeviceBusy, op, apps);
-                Q_EMIT changed();
-            }
             sendNotice(u"error"_s, deviceId, label, RemovableMedia::errorText(Solid::DeviceBusy, op, apps), u"tt-warning"_s);
         });
         connect(lsof, &QProcess::errorOccurred, this, [this, lsof, op, deviceId, label](QProcess::ProcessError e) {
@@ -680,7 +695,7 @@ void RemovableDevices::finish(const QString &udi, int error, const QVariant &inf
         lsof->start(u"lsof"_s, {u"-t"_s, u"--"_s, path});
         return;
     }
-    sendNotice(u"error"_s, deviceId, label, it->error, u"tt-warning"_s);
+    sendNotice(u"error"_s, deviceId, label, RemovableMedia::errorText(error, op), u"tt-warning"_s);
 }
 
 void RemovableDevices::checkRemovalDone(const QString &deviceId)

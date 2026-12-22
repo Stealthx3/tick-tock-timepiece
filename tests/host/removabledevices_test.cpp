@@ -89,6 +89,16 @@ private Q_SLOTS:
         QCOMPARE(errorText(Solid::OperationFailed, u"eject"_s), u"Could not eject this disc"_s);
         QCOMPARE(errorText(Solid::UnauthorizedOperation, u"unmount"_s), u"Not allowed to remove this device"_s);
         QCOMPARE(errorText(Solid::MissingDriver, u"mount"_s), u"Can't read this file system"_s);
+        // The pie's short words (the maintainer, 2026-12-22).
+        QCOMPARE(shortErrorText(Solid::NoError, u"unmount"_s), QString());
+        QCOMPARE(shortErrorText(Solid::UserCanceled, u"mount"_s), QString());
+        QCOMPARE(shortErrorText(Solid::OperationFailed, u"mount"_s), u"Couldn't open"_s);
+        QCOMPARE(shortErrorText(Solid::OperationFailed, u"unmount"_s), u"Couldn't remove"_s);
+        QCOMPARE(shortErrorText(Solid::OperationFailed, u"eject"_s), u"Couldn't eject"_s);
+        QCOMPARE(shortErrorText(Solid::DeviceBusy, u"unmount"_s), u"In use"_s);
+        QCOMPARE(shortErrorText(Solid::DeviceBusy, u"mount"_s), u"Busy"_s);
+        QCOMPARE(shortErrorText(Solid::UnauthorizedOperation, u"unmount"_s), u"Not allowed"_s);
+        QCOMPARE(shortErrorText(Solid::MissingDriver, u"mount"_s), u"Can't read"_s);
     }
 
     void kinds()
@@ -160,9 +170,11 @@ private Q_SLOTS:
         setBroken(u"sdcard_1"_s);
         const QString photos = volumeOf(deviceNamed(devices, u"SD Card"_s), u"PHOTOS"_s).value(u"id"_s).toString();
         devices.mount(photos);
-        QTRY_COMPARE(volumeOf(deviceNamed(devices, u"SD Card"_s), u"PHOTOS"_s).value(u"error"_s).toString(), u"Could not open this device"_s);
-        QCOMPARE(deviceNamed(devices, u"SD Card"_s).value(u"error"_s).toString(), u"Could not open this device"_s);
+        // The pie's short words; the notice keeps the whole message.
+        QTRY_COMPARE(volumeOf(deviceNamed(devices, u"SD Card"_s), u"PHOTOS"_s).value(u"error"_s).toString(), u"Couldn't open"_s);
+        QCOMPARE(deviceNamed(devices, u"SD Card"_s).value(u"error"_s).toString(), u"Couldn't open"_s);
         QCOMPARE(noticed.last().at(0).toString(), u"error"_s);
+        QCOMPARE(noticed.last().at(3).toString(), u"Could not open this device"_s);
 
         // Safely remove the stick: unmounted, Safe to remove, and no
         // pulled-out notice when it then goes.

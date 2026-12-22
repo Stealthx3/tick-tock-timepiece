@@ -2199,10 +2199,10 @@ devices)
     choose "Mount"
     sleep 0.5
     glyph
-    checkmatch mount-error "*|Could not open this device|*" "$(prop SliceDescriptions)"
+    checkmatch mount-error "*|Couldn't open|*" "$(prop SliceDescriptions)"
     p=$(ask SlicePoint "string:SD Card"); "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 300 # aimed: the hub reads it
-    check error-in-the-hub "Could not open this device" "$(prop HubDescription)"
-    call Snapshot "string:$h/fan-second-line.png"
+    check error-in-the-hub "Couldn't open" "$(prop HubDescription)"
+    call Snapshot "string:$h/fan-second-line-short.png"
     call Snapshot "string:$h/devices-error.png"
     # Safely remove the stick, pulled: it reads Safe to remove until it is
     # pulled out.
@@ -2223,7 +2223,7 @@ devices)
     pull "Safely remove"
     check failed-pull-reported 1 "$(grep -c 'unmount" failed for.*drive_2' "$h/app.log")"
     glyph
-    checkmatch failed-pull-on-the-drive "*|Could not remove this device|*" "$(prop SliceDescriptions)"
+    checkmatch failed-pull-on-the-drive "*|Couldn't remove|*" "$(prop SliceDescriptions)"
     "$TT_FAKE" key 1 sleep 400
     "$TT_FAKE" key 1 sleep 400
     # The stick, removed safely, goes without a word; the drive, pulled out
