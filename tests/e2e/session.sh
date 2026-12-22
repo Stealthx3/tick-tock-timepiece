@@ -2170,6 +2170,8 @@ devices)
     # 2.29; the maintainer, 2026-12-22); a click only aims it.
     check one-device-actions "Open|Removable devices settings…|Safely remove" "$(prop Slices)"
     check one-device-hub "Acme USB Stick" "$(prop HubLabel)"
+    # The hub's second line, also in a fan (the maintainer, 2026-12-22).
+    checkmatch one-device-state "*% full" "$(prop HubDescription)"
     call Snapshot "string:$h/devices-one-pull.png"
     choose "Safely remove"
     check click-does-not-remove "boolean true|0" "$(prop PieOpen)|$(grep -c 'safely remove' "$h/app.log")"
@@ -2200,6 +2202,7 @@ devices)
     checkmatch mount-error "*|Could not open this device|*" "$(prop SliceDescriptions)"
     p=$(ask SlicePoint "string:SD Card"); "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 300 # aimed: the hub reads it
     check error-in-the-hub "Could not open this device" "$(prop HubDescription)"
+    call Snapshot "string:$h/fan-second-line.png"
     call Snapshot "string:$h/devices-error.png"
     # Safely remove the stick, pulled: it reads Safe to remove until it is
     # pulled out.
