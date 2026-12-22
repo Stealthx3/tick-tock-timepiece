@@ -34,7 +34,7 @@ Rectangle {
     onOverChanged: if (!over) due = false
     Timer {
         interval: hint.delayMs
-        running: hint.over && !hint.due
+        running: hint.over && !hint.due && !hint.timepiece.arriving
         onTriggered: hint.due = true
     }
     property real shownT: over && due ? 1 : 0

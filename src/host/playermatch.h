@@ -13,7 +13,10 @@
 //                     the proxy too)
 //   desktop entry     the player's DesktopEntry is the window's app id, its
 //                     launcher's desktop id or its Flatpak app (case aside,
-//                     without ".desktop")
+//                     without ".desktop"); or that desktop file's
+//                     StartupWMClass is the window's app id (Plasma 6.9's
+//                     libtaskmanager no longer resolves a Wayland window by
+//                     StartupWMClass, so the window keeps its raw app id)
 //   flatpak app       the player runs in the Flatpak app the window names
 //   bus name          last resort: the bus name's stem
 //                     (org.mpris.MediaPlayer2.<Stem>[.<instance>]) is the
@@ -24,6 +27,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 struct FlatpakInstance {
     QString app; ///< io.github.example.Player, or empty outside Flatpak.
@@ -43,6 +47,7 @@ struct PlayerIdentity {
     uint pid = 0; ///< The bus name's owner.
     QString desktopEntry;
     FlatpakInstance flatpak; ///< Of the owner.
+    QString desktopEntryWmClass; ///< startupWmClassOf(desktopEntry), or empty.
 };
 
 struct WindowIdentity {
@@ -57,6 +62,11 @@ struct WindowIdentity {
 /// "pid", "flatpak instance", "desktop entry", "flatpak app" or "bus name":
 /// the rule by which `player` plays in `window`; empty when none holds.
 QString playerMatch(const PlayerIdentity &player, const WindowIdentity &window);
+
+/// The StartupWMClass of the desktop file `desktopEntry` names (with or
+/// without ".desktop"), from the first of `dirs` that has it; empty when none
+/// has it or it sets none. `dirs` defaults to the applications folders.
+QString startupWmClassOf(const QString &desktopEntry, const QStringList &dirs = {});
 
 /// An application id as compared: lower case, without ".desktop".
 QString normalizedAppId(const QString &id);

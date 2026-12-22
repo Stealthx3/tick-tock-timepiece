@@ -1757,7 +1757,9 @@ Item {
     readonly property var drawnClock: poseNow("clock")
     function drawn(key) {
         const r = poseNow(key)
-        return Qt.rect(drawnClock[0] + r[0], drawnClock[1] + r[1], r[2], r[3])
+        // Arriving, the two buttons grow out of the clock, as from the bead.
+        const g = key === "recall" || key === "overview" ? arrivalCore : 1
+        return Qt.rect(drawnClock[0] + r[0] * g, drawnClock[1] + r[1] * g, r[2] * g, r[3] * g)
     }
     readonly property rect drawnBefore: drawn("before")
     readonly property rect drawnAfter: drawn("after")
@@ -1779,6 +1781,7 @@ Item {
     readonly property int entranceMs: 320 * motionScale
     NumberAnimation { id: entranceFade; target: root; property: "entrance"; from: 0; to: 1; duration: Math.max(1, root.entranceMs); easing.type: Easing.OutCubic }
     function enterSurface() {
+        endArrival()
         lastMoveMs = 0 // the pose snaps; only the body fades in
         poseAnimation.stop()
         poseFrom = null
@@ -1789,6 +1792,144 @@ Item {
         if (entranceMs > 0) entranceFade.restart()
         else entrance = 1
     }
+    // ---- Arriving after unlocking (the maintainer, 2026-12-20) -------------
+    // The lock screen's last picture is the start: the person's picture goes
+    // to the clock's place and turns into the clock, the core's buttons grow
+    // out of it, and the two halves of the band come in from the corners, take
+    // the bands' look and attach (tick-tock-shell's docs/lock-screen.md, "The
+    // handover"). Only the drawing: the pose, the input region and what the
+    // host publishes are The Timepiece's as it belongs, from the first frame,
+    // so ending it at any time leaves nothing to put right.
+    // The host calls prepareArrival() while the screen is still locked,
+    // playArrival() when the lock ends, and endArrival() for anything that
+    // should not wait for it.
+    /// Where it starts, in this item's coordinates: { picture: { x, y, d }
+    /// (its middle and diameter), left, right: rects, still }; null: no arrival.
+    property var arrivalFrom: null
+    /// The person's picture, already round; "" draws a figure.
+    property string arrivalPicture: ""
+    /// 0: as on the lock screen; 1: The Timepiece as it belongs.
+    property real arrivalT: 1
+    readonly property bool arriving: arrivalFrom !== null
+    /// Ember Still, or no animations: The Timepiece fades in where it belongs.
+    readonly property bool arrivalFades: arriving && (!!arrivalFrom.still || motionScale <= 0)
+    readonly property bool arrivalMoves: arriving && !arrivalFades
+    /// PLACEHOLDER 900 ms (the maintainer: about 0.8 to 1.0 s in all), which
+    /// makes the picture's way as long as a slide (slideMs, 600) and the
+    /// core's unfolding as the bead's (beadMs, 320).
+    readonly property int arrivalMs: 900 * motionScale
+    /// Without motion there is still a fade. PLACEHOLDER: as a new surface's
+    /// (entranceMs at the standard speed).
+    readonly property int arrivalFadeMs: 320
+    function arrivalPhase(from, to) {
+        const t = Math.max(0, Math.min(1, (arrivalT - from) / (to - from)))
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(2 - 2 * t, 3) / 2 // InOutCubic, as every move
+    }
+    /// Each part's way, 0 to 1. PLACEHOLDER shares of the whole.
+    readonly property real arrivalTravel: arrivalMoves ? arrivalPhase(0, 0.66) : 1
+    readonly property real arrivalClose: arrivalMoves ? arrivalPhase(0.2, 0.6) : 1 // the ring of ticks
+    readonly property real arrivalShape: arrivalMoves ? arrivalPhase(0.3, 0.6) : 1 // round, then the wide face's capsule
+    readonly property real arrivalMorph: arrivalMoves ? arrivalPhase(0.62, 0.86) : 1 // the picture into the clock under it
+    readonly property real arrivalCore: arrivalMoves ? arrivalPhase(0.52, 0.84) : 1
+    readonly property real arrivalHalves: arrivalMoves ? arrivalPhase(0.08, 0.88) : 1
+    readonly property real arrivalLook: arrivalMoves ? arrivalPhase(0.88, 1) : 1 // the halves into the bands under them
+    /// The clock is drawn once the picture covers all of it.
+    readonly property real arrivalClock: arrivalMoves ? arrivalPhase(0.6, 0.66) : 1
+    function arrivalBetween(a, b, t) {
+        return Qt.rect(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.width + (b.width - a.width) * t, a.height + (b.height - a.height) * t)
+    }
+    /// The picture as drawn now, and the scale the clock is drawn at under it.
+    readonly property real arrivalAcross: {
+        const base = Math.min(drawnClock[2], drawnClock[3])
+        return arrivalMoves ? arrivalFrom.picture.d + (base - arrivalFrom.picture.d) * arrivalTravel : base
+    }
+    readonly property rect arrivalDisc: {
+        if (!arrivalMoves) return drawnClockRect
+        const p = arrivalFrom.picture, c = drawnClock, base = Math.max(1, Math.min(c[2], c[3]))
+        const w = arrivalAcross * (1 + (c[2] / base - 1) * arrivalShape), h = arrivalAcross * (1 + (c[3] / base - 1) * arrivalShape)
+        return Qt.rect(p.x + (c[0] - p.x) * arrivalTravel - w / 2, p.y + (c[1] - p.y) * arrivalTravel - h / 2, w, h)
+    }
+    /// Where a half attaches: the band on its side, on to the clock; with one
+    /// band (an aligned placement) its half of that; with none, under the core;
+    /// folded, the clock.
+    function arrivalHome(low) {
+        const thick = pillDrawThickness
+        const at = vertical ? drawnClock[1] : drawnClock[0], cross = vertical ? drawnClock[0] : drawnClock[1]
+        let a = at, b = at
+        for (const name of ["before", "after"]) {
+            const r = name === "before" ? drawnBefore : drawnAfter
+            if (r.width <= 0 || r.height <= 0 || (centered && bandSide(name) !== (low ? -1 : 1))) continue
+            a = Math.min(a, vertical ? r.y : r.x)
+            b = Math.max(b, vertical ? r.y + r.height : r.x + r.width)
+        }
+        if (a === b) {
+            const reach = centered && !folded ? coreReach - thick / 2 : thick / 2
+            a = low || !centered ? at - reach : at
+            b = !low || !centered ? at + reach : at
+        } else if (!centered) {
+            const middle = (a + b) / 2
+            if (low) b = middle + thick / 2; else a = middle - thick / 2
+        }
+        const lo = snapTo(a, vertical ? ratioY : ratioX), hi = snapTo(b, vertical ? ratioY : ratioX)
+        const c = snapTo(cross - thick / 2, vertical ? ratioX : ratioY)
+        return vertical ? Qt.rect(c, lo, thick, hi - lo) : Qt.rect(lo, c, hi - lo, thick)
+    }
+    function arrivalHalfRect(low) {
+        if (!arrivalMoves) return Qt.rect(0, 0, 0, 0)
+        return arrivalBetween(low ? arrivalFrom.left : arrivalFrom.right, arrivalHome(low), arrivalHalves)
+    }
+    /// What the lock screen shows on the halves, as far as The Timepiece knows it.
+    readonly property var arrivalGlyphs: {
+        const b = bindingFor("output-volume"), out = []
+        if (network && network.available) out.push(bandIcon({ kind: "status", id: "network" }))
+        if (b && b.available) out.push(volumeGlyph(b))
+        return out
+    }
+    readonly property string arrivalBattery: power && power.percentage >= 0 ? Math.round(power.percentage) + "%" : ""
+
+    /// Puts The Timepiece where the lock screen has it. False, with nothing
+    /// changed, where there is no clock to arrive at: behind a fullscreen app
+    /// and as the sliver it is as it would be without (the host).
+    function prepareArrival(from) {
+        endArrival()
+        if (presence === "behind" || (presence === "sliver" && !controller.revealed) || pie.open || dragging !== "" || turning) return false
+        entranceFade.stop()
+        arrivalT = 0
+        arrivalFrom = from
+        entrance = arrivalFades ? 0 : 1
+        return true
+    }
+    function playArrival() {
+        if (!arriving) return
+        if (arrivalFades) arrivalFade.restart(); else arrivalMove.restart()
+    }
+    /// The Timepiece as it belongs, at once.
+    function endArrival() {
+        if (!arriving) return
+        arrivalMove.stop()
+        arrivalFade.stop()
+        arrivalFrom = null
+        arrivalT = 1
+        entrance = 1
+        arrivalPicture = ""
+    }
+    NumberAnimation { id: arrivalMove; target: root; property: "arrivalT"; from: 0; to: 1; duration: Math.max(1, root.arrivalMs); onFinished: root.endArrival() }
+    NumberAnimation { id: arrivalFade; target: root; property: "entrance"; from: 0; to: 1; duration: root.arrivalFadeMs; easing.type: Easing.OutCubic; onFinished: root.endArrival() }
+    // Another place or presence, a pie or a press: that comes first. (The host
+    // ends it before Qt Quick looks for what is under the press.)
+    PointHandler {
+        enabled: root.arriving
+        acceptedButtons: Qt.AllButtons
+        onActiveChanged: if (active) root.endArrival()
+    }
+    Connections {
+        target: root.arriving ? root.controller : null
+        function onChanged() { if (root.arrivalSpot !== root.arrivalSpotNow) root.endArrival() }
+    }
+    readonly property string arrivalSpotNow: controller.placement + presence
+    property string arrivalSpot
+    onArrivalFromChanged: arrivalSpot = arrivalSpotNow
+
     /// For tests: the clock as drawn now ("x,y,w,h", this item's coordinates).
     readonly property rect drawnClockRect: Qt.rect(drawnClock[0] - drawnClock[2] / 2, drawnClock[1] - drawnClock[3] / 2, drawnClock[2], drawnClock[3])
 
@@ -2539,7 +2680,7 @@ Item {
         /// coreDrawThickness). Turned a quarter about its centre, the item's
         /// own rectangle may be on half pixels; its drawn edges are not.
         function pillRect(lo, hi, thick) {
-            const snap = !root.morphing
+            const snap = !root.morphing && root.arrivalCore >= 1
             const along = root.vertical ? root.ratioY : root.ratioX
             const across = root.vertical ? root.ratioX : root.ratioY
             const a = snap ? root.snapTo(lo, along) : lo
@@ -2582,7 +2723,8 @@ Item {
                 x: r.x; y: r.y; width: r.width; height: r.height
                 rotation: root.vertical ? 90 : 0
                 visible: has
-                opacity: root.unfold
+                // Arriving, it is there once the halves are home, under them.
+                opacity: root.arrivalHalves < 1 ? 0 : root.unfold
                 z: 0.1
                 Item {
                     anchors.fill: parent
@@ -2674,7 +2816,7 @@ Item {
             x: r.x; y: r.y; width: r.width; height: r.height
             rotation: root.vertical ? 90 : 0
             visible: root.drawn("recall").width > 0
-            opacity: root.unfold
+            opacity: root.unfold * Math.min(1, 2 * root.arrivalCore)
             z: 0.2
             // A true pill with round ends (maintainer decision on the Dell,
             // 2026-11-30, over the plates' pointed ends), raised over the bands.
@@ -2686,6 +2828,22 @@ Item {
                 border.color: root.withAlpha(themePalette.text, 0.14)
                 border.width: root.devicePixel
             }
+        }
+
+        // The lock screen's halves and its picture, on their way here.
+        Repeater {
+            model: root.arrivalMoves ? [true, false] : []
+            delegate: ArrivalHalf {
+                required property bool modelData
+                timepiece: root
+                low: modelData
+                z: 0.15 // over the bands, under the core pill
+            }
+        }
+        Loader {
+            active: root.arrivalMoves
+            z: 0.55 // over the clock
+            sourceComponent: ArrivalPicture { timepiece: root }
         }
 
         // Bands: status glyphs and tray icons (rule 4.7). PLACEHOLDER glyphs.
@@ -2711,7 +2869,7 @@ Item {
                 z: 0.3 // over the pills
                 visible: bandIcons.length > 0
                 x: r.x; y: r.y; width: r.width; height: r.height
-                opacity: root.unfold
+                opacity: root.unfold * root.arrivalLook
                 // A status band takes the keyboard on hover, like the clock
                 // (open point 45, maintainer decision 2026-12-01), so a press
                 // there knows the move modifier. A handler, so the icons'
@@ -2804,7 +2962,7 @@ Item {
             objectName: "leavingIcons"
             anchors.fill: parent
             z: 0.29
-            opacity: root.unfold
+            opacity: root.unfold * root.arrivalLook
         }
         Repeater {
             model: bandIconModel
@@ -3073,7 +3231,7 @@ Item {
                 width: root.buttonSize; height: root.buttonSize
                 scale: Math.min(1, r.width / root.buttonSize)
                 // PLACEHOLDER dimming of an overview button with no overview.
-                opacity: root.unfold * (!isRecall && !root.overviewAvailable ? 0.4 : 1)
+                opacity: root.unfold * root.arrivalCore * (!isRecall && !root.overviewAvailable ? 0.4 : 1)
                 // The overview button wears an amber ring while the overview is
                 // open. Recall has none, only its amber count (rule 6.3; the
                 // plate keeps a ring for the notification bead).
@@ -3204,6 +3362,18 @@ Item {
             }
             x: root.drawnClock[0] - width / 2; y: root.drawnClock[1] - height / 2
             width: root.drawnClock[2]; height: root.drawnClock[3]
+            // Arriving, it comes with the picture, under it.
+            transform: [
+                Scale {
+                    origin.x: clock.width / 2; origin.y: clock.height / 2
+                    xScale: root.arrivalMoves ? root.arrivalAcross / Math.max(1, clock.thickness) : 1
+                    yScale: xScale
+                },
+                Translate {
+                    x: root.arrivalMoves ? root.arrivalDisc.x + root.arrivalDisc.width / 2 - root.drawnClock[0] : 0
+                    y: root.arrivalMoves ? root.arrivalDisc.y + root.arrivalDisc.height / 2 - root.drawnClock[1] : 0
+                }
+            ]
             // The bead stays faint until hovered (rule 4.18). PLACEHOLDER opacity.
             opacity: root.presence === "sliver" && !root.controller.revealed ? 0
                    : root.presence === "bead" ? (beadHover.hovered ? 1 : 0.4) : 1
@@ -3230,6 +3400,7 @@ Item {
             }
             MultiEffect {
                 objectName: "clockShadow"
+                opacity: root.arrivalClock
                 source: clockShadowSource
                 anchors.fill: clockShadowSource
                 anchors.topMargin: clock.thickness * (clock.shadowToken ? clock.shadowToken.offsetY : 0.06)
@@ -3244,6 +3415,7 @@ Item {
             ClockFace {
                 objectName: "clockFace"
                 anchors.fill: parent
+                opacity: root.arrivalClock
                 rotation: -root.turnAngle // upright while the pills turn
                 plateAngle: root.turnAngle // its capsule turns with them
                 face: root.face
@@ -3490,7 +3662,7 @@ Item {
         visible: pie.open
         controller: controls
     }
-    onPieOpenChanged: if (pieOpen) input.forceActiveFocus()
+    onPieOpenChanged: if (pieOpen) { endArrival(); input.forceActiveFocus() }
     // Only a pie that the press itself closed (Back out of it, a choice)
     // keeps the screen; one dismissed (a carry starting, another program's
     // pie, the app menu replacing the ring, which sets it itself) does not.

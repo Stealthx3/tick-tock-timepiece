@@ -35,12 +35,17 @@ add_executable(tick-tock-timepiece
     plasmatime.cpp plasmatime.h
     plasmatray.cpp plasmatray.h
     outputorder.cpp outputorder.h
+    unlockarrival.cpp unlockarrival.h
+    lockoverlay.cpp lockoverlay.h
 )
 # Plasma's order of outputs (kde_output_order_v1): The Timepiece goes on
 # Plasma's primary output. The generated protocol code includes C.
 enable_language(C)
 qt6_generate_wayland_protocol_client_sources(tick-tock-timepiece
-    FILES ${PLASMA_WAYLAND_PROTOCOLS_DIR}/kde-output-order-v1.xml)
+    FILES ${PLASMA_WAYLAND_PROTOCOLS_DIR}/kde-output-order-v1.xml
+    # The picture and the halves over the lock screen, until the desktop's first
+    # frame after unlocking (TimepieceHost::onOverlay).
+          ${PLASMA_WAYLAND_PROTOCOLS_DIR}/kde-lockscreen-overlay-v1.xml)
 # Its settings: a KConfigXT class over [Timepiece] in ticktockrc (decision 18).
 kconfig_target_kcfg_file(tick-tock-timepiece FILE timepiecesettings.kcfg CLASS_NAME TimepieceSettings
     MUTATORS DEFAULT_VALUE_GETTERS INHERITS KCoreConfigSkeleton)

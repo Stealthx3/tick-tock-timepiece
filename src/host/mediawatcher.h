@@ -46,6 +46,7 @@ private:
         QString owner; ///< Unique bus name.
         uint pid = 0;
         QString desktopEntry;
+        QString desktopEntryWmClass; ///< The StartupWMClass of its desktop file.
         FlatpakInstance flatpak; ///< Of the owner process.
         bool playing = false;
     };

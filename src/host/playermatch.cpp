@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QStringList>
 
 using namespace Qt::StringLiterals;
@@ -124,6 +125,39 @@ FlatpakInstance flatpakOf(uint pid, const QString &procRoot)
     return {};
 }
 
+QString startupWmClassOf(const QString &desktopEntry, const QStringList &dirs)
+{
+    QString id = desktopEntry.trimmed();
+    if (id.isEmpty() || id.contains(u'/')) {
+        return {};
+    }
+    if (!id.endsWith(u".desktop"_s)) {
+        id += u".desktop"_s;
+    }
+    const QStringList where = dirs.isEmpty() ? QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation) : dirs;
+    for (const QString &dir : where) {
+        QFile file(dir + u'/' + id);
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        // The first file found is the one in effect, as for any desktop file.
+        bool inEntry = false;
+        for (const QString &line : QString::fromUtf8(file.readAll()).split(u'\n')) {
+            const QString l = line.trimmed();
+            if (l.startsWith(u'[')) {
+                inEntry = l == u"[Desktop Entry]"_s;
+            } else if (inEntry && l.startsWith(u"StartupWMClass"_s)) {
+                const qsizetype eq = l.indexOf(u'=');
+                if (eq > 0 && l.left(eq).trimmed() == u"StartupWMClass"_s) {
+                    return l.mid(eq + 1).trimmed();
+                }
+            }
+        }
+        return {};
+    }
+    return {};
+}
+
 QString processNameOf(uint pid, const QString &procRoot)
 {
     if (pid == 0) {
@@ -148,7 +182,7 @@ QString playerMatch(const PlayerIdentity &player, const WindowIdentity &window)
         return u"flatpak instance"_s;
     }
     if (sameId(player.desktopEntry, window.appId) || sameId(player.desktopEntry, window.desktopId)
-        || sameId(player.desktopEntry, window.flatpak.app)) {
+        || sameId(player.desktopEntry, window.flatpak.app) || sameId(player.desktopEntryWmClass, window.appId)) {
         return u"desktop entry"_s;
     }
     if (sameId(player.flatpak.app, window.flatpak.app) || sameId(player.flatpak.app, window.appId)
