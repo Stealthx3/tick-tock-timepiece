@@ -19,7 +19,7 @@
 - `tick-tock-timepiece.host.removable-devices`: words, sizes, kinds, the pulled-out rule; then the class on Solid's fake backend (`SOLID_FAKEHW` with `tests/e2e/devices.xml`): the internal disk is hidden, partitions group, mount, a failed mount, Safely remove (no pulled notice after it), a drive pulled out while mounted (one notice), plugged back (one notice).
 - `tick-tock-timepiece.e2e.devices` (nested headless KWin, the same fake backend, nothing real mounted): the glyph with one device and gone with the last; the one-device pie; four devices with their states; a drive's two partitions; Mount; a failed mount in the hub; Safely remove; one notice for a drive pulled out. It also takes the six pictures.
 - New test properties on the test D-Bus interface: `SliceDescriptions`, `HubDescription`.
-- Passed on the Dell (2026-12-22), 16 of 16 checks.
+- On the Dell (2026-12-22): the new host test and the e2e case `devices` (16 of 16 checks) pass; e2e `show`, `statuspie` and `statuskey` pass; every other non-e2e test passes except `renderer.timepiece`, which fails the same way on untouched `origin/main` there (32 failures, ThemedLook binding-loop warnings and `aTrayAppsMenuIsFollowed`, from the Dell's tick-tock-themes module built 2026-12-15). CI on GitHub is the gate for that one.
 
 ## Open points
 
