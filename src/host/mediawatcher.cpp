@@ -45,7 +45,7 @@ QString MediaWatcher::playingIn(const WindowIdentity &window, QString *rule) con
         if (!it->playing) {
             continue;
         }
-        const QString r = playerMatch({it.key(), it->pid, it->desktopEntry, it->flatpak}, window);
+        const QString r = playerMatch({it.key(), it->pid, it->desktopEntry, it->flatpak, it->desktopEntryWmClass}, window);
         if (!r.isEmpty()) {
             if (rule) {
                 *rule = r;
@@ -164,6 +164,7 @@ void MediaWatcher::readPlayer(const QString &name)
         auto it = m_players.find(name);
         if (it != m_players.end() && !reply.isError()) {
             it->desktopEntry = reply.value().variant().toString();
+            it->desktopEntryWmClass = startupWmClassOf(it->desktopEntry);
             Q_EMIT changed();
         }
     });
