@@ -2404,14 +2404,13 @@ private Q_SLOTS:
             QMetaObject::invokeMethod(pie, "step", Q_ARG(int, 1));
         }
         QVERIFY(controls->property("pullAimed").toBool());
-        // Choosing it (a click, Enter) only aims it: nothing is removed.
-        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, pie->property("aimedIndex").toInt()));
-        QTest::qWait(200);
+        // (A click only aims it: the e2e case devices.) The trigger half in,
+        // nothing yet; to the notch and let go: removed.
+        QMetaObject::invokeMethod(controls, "pull", Q_ARG(qreal, 0.5));
+        QTest::qWait(100);
         QCOMPARE(devices->property("calls").toStringList(), QStringList());
-        // The trigger to the notch and let go: removed.
-        QMetaObject::invokeMethod(controls, "pull", Q_ARG(double, 1.0));
-        QTest::qWait(150);
-        QMetaObject::invokeMethod(controls, "pull", Q_ARG(double, 0.0));
+        QMetaObject::invokeMethod(controls, "pull", Q_ARG(qreal, 1.0));
+        QMetaObject::invokeMethod(controls, "pull", Q_ARG(qreal, 0.0));
         QTRY_COMPARE(devices->property("calls").toStringList(), QStringList{QStringLiteral("remove stick")});
     }
 

@@ -2218,7 +2218,7 @@ devices)
     glyph
     choose "Acme Portable Drive"
     pull "Safely remove"
-    check failed-pull-reported 1 "$(grep -c 'unmount failed for.*drive_2' "$h/app.log")"
+    check failed-pull-reported 1 "$(grep -c 'unmount" failed for.*drive_2' "$h/app.log")"
     glyph
     checkmatch failed-pull-on-the-drive "*|Could not remove this device|*" "$(prop SliceDescriptions)"
     "$TT_FAKE" key 1 sleep 400
