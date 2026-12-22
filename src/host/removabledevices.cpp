@@ -103,9 +103,9 @@ QString iconFor(const QString &kind)
         return u"tt-camera"_s;
     }
     if (kind == u"drive") {
-        return u"drive-harddisk-usb"_s;
+        return u"drive-harddisk"_s;
     }
-    return u"drive-removable-media-usb"_s;
+    return u"drive-removable-media-usb-pendrive"_s;
 }
 
 QString kindFor(const QString &bus, const QString &driveType, bool optical, bool phone, bool camera, qint64 size)
@@ -307,6 +307,7 @@ void RemovableDevices::addUdi(const QString &udi, bool announce)
         d.kind = RemovableMedia::kindFor(drive ? busName(drive->bus()) : QString(), drive ? driveTypeName(drive->driveType()) : QString(), optical, false, false,
                                          drive ? drive->size() : -1);
         d.ejectable = optical || (drive && drive->driveType() == Solid::StorageDrive::CdromDrive);
+        d.size = drive ? qint64(drive->size()) : -1;
         m_order << deviceId;
     }
     if (cleartext) {
@@ -491,6 +492,8 @@ QVariantList RemovableDevices::devices() const
                            {u"kind"_s, dit->kind},
                            {u"icon"_s, RemovableMedia::iconFor(dit->kind)},
                            {u"ejectable"_s, dit->ejectable},
+                           {u"safe"_s, dit->safe},
+                           {u"size"_s, RemovableMedia::sizeText(dit->size)},
                            {u"busy"_s, dit->removing ? u"unmounting"_s : busy},
                            {u"error"_s, error},
                            {u"usedPercent"_s, known ? RemovableMedia::usedPercent(size, available) : -1},
@@ -558,6 +561,9 @@ void RemovableDevices::mount(const QString &volumeId)
     it->error.clear();
     it->busy = u"mounting"_s;
     it->pendingOp = u"mount"_s;
+    if (auto dit = m_devices.find(it->device); dit != m_devices.end()) {
+        dit->safe = false;
+    }
     it->teardownAsked = false;
     it->lostAt = {};
     Q_EMIT changed();
@@ -689,6 +695,7 @@ void RemovableDevices::checkRemovalDone(const QString &deviceId)
         }
     }
     dit->removing = false;
+    dit->safe = true;
     const QString label = dit->label;
     const bool ejectable = dit->ejectable;
     Q_EMIT changed();

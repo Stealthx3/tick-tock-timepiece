@@ -2125,12 +2125,21 @@ devices)
     sed "s|@MEDIA@|$h/media|g" "$TT_E2E/devices.xml" >"$h/devices.xml"
     export SOLID_FAKEHW="$h/devices.xml"
     start_app
+    # Qt names the fake backend's D-Bus interfaces after the app
+    # (<domain>.<app>.Solid.Backends.Fake.FakeManager): read them.
+    iface() { # path class
+        dbus-send --session --print-reply=literal --dest=org.ticktock.Timepiece "$1" org.freedesktop.DBus.Introspectable.Introspect 2>/dev/null \
+            | grep -o "interface name=\"[^\"]*\.$2\"" | head -1 | sed 's/.*="//; s/"$//'
+    }
+    manager_iface=$(iface /org/kde/solid/fakehw FakeManager)
+    device_iface=$(iface /org/kde/solid/fakehw/stick FakeDevice)
+    info "fakehw interfaces: $manager_iface $device_iface"
     fakehw() { # method udi [args]: the fake backend's manager (plug, unplug) or a device (setBroken)
         _m="$1"; _u="/org/kde/solid/fakehw/$2"; shift 2
         if [ "$_m" = setBroken ]; then
-            dbus-send --session --print-reply --dest=org.ticktock.Timepiece "$_u" local.Solid.Backends.Fake.FakeDevice.setBroken "$@"
+            dbus-send --session --print-reply --dest=org.ticktock.Timepiece "$_u" "$device_iface.setBroken" "$@"
         else
-            dbus-send --session --print-reply --dest=org.ticktock.Timepiece /org/kde/solid/fakehw "local.Solid.Backends.Fake.FakeManager.$_m" "string:$_u"
+            dbus-send --session --print-reply --dest=org.ticktock.Timepiece /org/kde/solid/fakehw "$manager_iface.$_m" "string:$_u"
         fi >/dev/null 2>>"$h/fakehw.log" || info "fakehw $_m $_u failed: $(tail -1 "$h/fakehw.log")"
     }
     glyph() { # opens the devices glyph's pie
@@ -2158,7 +2167,9 @@ devices)
     sleep 0.5
     glyph
     check several-devices "Acme USB Stick|SD Card|Acme Portable Drive|Acme Phone|Removable devices settings…" "$(prop Slices)"
-    info "descriptions: $(prop SliceDescriptions)"
+    # Never opened reads its size, not "Safe to remove".
+    checkmatch several-states "*% full|64 GB|2 TB|Connected|" "$(prop SliceDescriptions)"
+    check several-hub Devices "$(prop HubLabel)"
     call Snapshot "string:$h/devices-several.png"
     choose "Acme Portable Drive"
     check partitions "Backups|Media|Safely remove" "$(prop Slices)"
@@ -2175,6 +2186,8 @@ devices)
     sleep 0.5
     glyph
     checkmatch mount-error "*|Could not open this device|*" "$(prop SliceDescriptions)"
+    p=$(ask SlicePoint "string:SD Card"); "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 300 # aimed: the hub reads it
+    check error-in-the-hub "Could not open this device" "$(prop HubDescription)"
     call Snapshot "string:$h/devices-error.png"
     # Safely remove the stick: it reads Safe to remove until it is pulled out.
     choose "Acme USB Stick"
@@ -2182,6 +2195,7 @@ devices)
     sleep 0.5
     glyph
     checkmatch safe-to-remove "Safe to remove|*" "$(prop SliceDescriptions)"
+    p=$(ask SlicePoint "string:Acme USB Stick"); "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 300
     call Snapshot "string:$h/devices-safe.png"
     "$TT_FAKE" key 1 sleep 400
     "$TT_FAKE" key 1 sleep 400

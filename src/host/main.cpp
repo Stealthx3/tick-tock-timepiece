@@ -597,6 +597,7 @@ class TimepieceHost : public QObject
     Q_PROPERTY(QString DefaultPlacement READ defaultPlacement)
     Q_PROPERTY(QString LastTrayActivated READ lastTrayActivated)
     Q_PROPERTY(QString HubLabel READ hubLabel)
+    Q_PROPERTY(QString HubDescription READ hubDescription)
     /// The hub's name and the line under it, "name: line" (tests).
     Q_PROPERTY(QString HubText READ hubText)
     /// The aimed slice of the newest level, "<label>@<drawn centre>" ("-@-"
@@ -1122,6 +1123,10 @@ public:
     QString hubLabel() const
     {
         return m_pie->property("hubLabel").toString();
+    }
+    QString hubDescription() const
+    {
+        return m_pie->property("hubDescription").toString();
     }
     QString aim() const
     {

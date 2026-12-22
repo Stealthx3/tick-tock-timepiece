@@ -810,7 +810,8 @@ Item {
         if (d.error) return d.error
         if (d.busy === "unmounting") return "Removing…"
         if (d.busy === "mounting") return "Opening…"
-        if (d.volumes.length && !d.volumes.some(v => v.mounted)) return d.ejectable ? "Not opened" : "Safe to remove"
+        if (d.safe) return "Safe to remove"
+        if (d.volumes.length && !d.volumes.some(v => v.mounted)) return d.size || "Not opened"
         return d.fullness || "Connected"
     }
     function volumeState(v) {
@@ -841,7 +842,7 @@ Item {
                 items.push(menuItem("mount", "Mount", "drive-removable-media", "devices.mount", { id: v.id }, { enabled: !busy }))
             return items.concat([remove])
         }
-        return d.volumes.map((v, i) => ({ id: "v" + i, label: v.label, icon: d.icon, description: volumeState(v),
+        return d.volumes.map((v, i) => ({ id: "v" + i, label: v.label, icon: "drive-partition", description: volumeState(v),
                                           items: volumeItems(v, "") }))
             .concat([remove])
     }
@@ -893,7 +894,7 @@ Item {
     /// one is connected.
     function indicatorTitle(id, s) {
         if (id === "network") return "Wi-Fi"
-        if (id === "devices" && deviceList.length === 1) return deviceList[0].label
+        if (id === "devices") return deviceList.length === 1 ? deviceList[0].label : "Devices"
         return s.label
     }
     /// The indicator at a point of this item, or "".

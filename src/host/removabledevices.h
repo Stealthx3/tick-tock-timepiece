@@ -61,7 +61,8 @@ class RemovableDevices : public QObject
     /// Solid is there (always, once built with it).
     Q_PROPERTY(bool available READ available CONSTANT)
     /// The devices, oldest first: a list of
-    /// { id, label, kind, icon, ejectable, busy, error, usedPercent, fullness, size,
+    /// { id, label, kind, icon, ejectable, safe (Safely remove done), busy, error,
+    ///   usedPercent, fullness, size,
     ///   volumes: [{ id, label, mounted, path, busy ("mounting", "unmounting" or ""),
     ///               error, usedPercent, fullness, size, locked, canMount }] }
     /// A phone or camera has no volumes; `id` is the Solid UDI of the drive
@@ -132,6 +133,8 @@ private:
         bool ejectable = false;
         QStringList volumes; // in Solid's order
         bool removing = false; // Safely remove under way
+        bool safe = false; // Safely remove done: nothing mounted until the next mount
+        qint64 size = -1;
         QString error;
     };
 

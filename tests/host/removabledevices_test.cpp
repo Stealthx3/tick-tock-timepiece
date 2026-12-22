@@ -46,8 +46,9 @@ void fakehw(const QString &method, const QString &udi)
 {
     // The fake manager lives on this process's own connection.
     auto bus = QDBusConnection::sessionBus();
-    QDBusMessage m = QDBusMessage::createMethodCall(bus.baseService(), u"/org/kde/solid/fakehw"_s, u"local.Solid.Backends.Fake.FakeManager"_s, method);
-    m << u"/org/kde/solid/fakehw/"_s + udi;
+    // No interface: Qt names it after the app, and finds the method without one.
+    QDBusMessage m = QDBusMessage::createMethodCall(bus.baseService(), u"/org/kde/solid/fakehw"_s, QString(), method);
+    m << QString(u"/org/kde/solid/fakehw/"_s + udi);
     const QDBusMessage reply = bus.call(m);
     QVERIFY2(reply.type() == QDBusMessage::ReplyMessage, qPrintable(reply.errorMessage()));
 }
@@ -55,8 +56,7 @@ void fakehw(const QString &method, const QString &udi)
 void setBroken(const QString &udi)
 {
     auto bus = QDBusConnection::sessionBus();
-    QDBusMessage m = QDBusMessage::createMethodCall(bus.baseService(), u"/org/kde/solid/fakehw/"_s + udi, u"local.Solid.Backends.Fake.FakeDevice"_s,
-                                                    u"setBroken"_s);
+    QDBusMessage m = QDBusMessage::createMethodCall(bus.baseService(), u"/org/kde/solid/fakehw/"_s + udi, QString(), u"setBroken"_s);
     m << true;
     const QDBusMessage reply = bus.call(m);
     QVERIFY2(reply.type() == QDBusMessage::ReplyMessage, qPrintable(reply.errorMessage()));
@@ -100,7 +100,7 @@ private Q_SLOTS:
         QCOMPARE(kindFor({}, {}, false, true, false, -1), u"phone"_s);
         QCOMPARE(kindFor({}, {}, false, false, true, -1), u"camera"_s);
         QCOMPARE(iconFor(u"phone"_s), u"tt-phone"_s); // Ember's own
-        QCOMPARE(iconFor(u"usb"_s), u"drive-removable-media-usb"_s); // Breeze until Ember draws it
+        QCOMPARE(iconFor(u"usb"_s), u"drive-removable-media-usb-pendrive"_s); // Breeze until Ember draws it
     }
 
     void pulledOut()
@@ -133,12 +133,13 @@ private Q_SLOTS:
         devices.setNotify(false);
         QSignalSpy noticed(&devices, &RemovableDevices::noticed);
 
-        // The internal disk never shows; the rest do, oldest first.
+        // The internal disk never shows; the rest do, in the order Solid
+        // lists them at start (the fake backend: by UDI, phones first).
         QStringList labels;
         for (const QVariant &v : devices.devices()) {
             labels << v.toMap().value(u"label"_s).toString();
         }
-        QCOMPARE(labels, (QStringList{u"Acme USB Stick"_s, u"SD Card"_s, u"Acme Portable Drive"_s, u"Acme Phone"_s}));
+        QCOMPARE(labels, (QStringList{u"Acme Phone"_s, u"Acme Portable Drive"_s, u"SD Card"_s, u"Acme USB Stick"_s}));
         QCOMPARE(deviceNamed(devices, u"SD Card"_s).value(u"kind"_s).toString(), u"sd"_s);
         QCOMPARE(deviceNamed(devices, u"Acme Phone"_s).value(u"volumes"_s).toList().size(), 0);
 
@@ -168,6 +169,9 @@ private Q_SLOTS:
         devices.safelyRemove(stick.value(u"id"_s).toString());
         QTRY_VERIFY(!volumeOf(deviceNamed(devices, u"Acme USB Stick"_s), u"TRAVEL"_s).value(u"mounted"_s).toBool());
         QTRY_COMPARE(noticed.last().at(0).toString(), u"removable"_s);
+        QVERIFY(deviceNamed(devices, u"Acme USB Stick"_s).value(u"safe"_s).toBool());
+        QVERIFY(!deviceNamed(devices, u"SD Card"_s).value(u"safe"_s).toBool()); // never opened is not "safe to remove"
+        QCOMPARE(deviceNamed(devices, u"SD Card"_s).value(u"size"_s).toString(), u"64 GB"_s);
         const int before = noticed.size();
         fakehw(u"unplug"_s, u"stick_1"_s);
         fakehw(u"unplug"_s, u"stick"_s);
