@@ -93,6 +93,9 @@ Item {
         { id: "network", label: "Network", glyph: "N" },
         { id: "bluetooth", label: "Bluetooth", glyph: "T" },
         { id: "vpn", label: "VPN", glyph: "P" },
+        // Shows only while a removable device is connected (the maintainer,
+        // 2026-12-22; rule 4.12, "in use").
+        { id: "devices", label: "Removable devices", glyph: "D" },
         { id: "battery", label: "Battery", glyph: "B" }
     ]
     /// Icons people chose to always show (Always show in the Timepiece pie, rule
@@ -247,6 +250,14 @@ Item {
     /// `available`, `inUse` (an app captures audio) and `apps` (their names).
     /// Null: its glyph never shows.
     property var microphone: null
+    /// Removable devices, from the host (removabledevices.h, Solid, as
+    /// Plasma's Disks & Devices): `devices` (a list of { id, label, kind,
+    /// icon, ejectable, busy, error, usedPercent, fullness, volumes: [{ id,
+    /// label, mounted, busy, error, fullness, size, locked, canMount }] }),
+    /// `open(id)`, `mount(id)`, `unmount(id)`, `safelyRemove(id)` and
+    /// `refresh()`. Null: its glyph never shows.
+    property var devices: null
+    readonly property var deviceList: devices && devices.devices ? devices.devices : []
     /// The audio devices, from the host (audiodevices.h): `available`,
     /// `outputs` ({name, label, current, headphones}), `setOutput(name)`;
     /// `hasOutput` and `outputMuted` feed the "output-mute" flip. Null: the Volume
@@ -492,6 +503,8 @@ Item {
         }
         if (i.id === "battery") return batteryGlyph(power)
         if (i.id === "bluetooth") return bluetoothIcon()
+        // The newest device's kind (USB stick, SD card, disc, phone…).
+        if (i.id === "devices") return deviceList.length ? deviceList[deviceList.length - 1].icon : ""
         return ({ microphone: "tt-mic", vpn: "tt-vpn" })[i.id] || ""
     }
     function bluetoothIcon() {
@@ -730,6 +743,7 @@ Item {
         }
         if (id === "microphone") return microphone && microphone.apps && microphone.apps.length ? microphone.apps.join(", ") : "In use"
         if (id === "vpn") return network && network.vpnName ? network.vpnName : "Off"
+        if (id === "devices") return deviceList.length === 1 ? deviceState(deviceList[0]) : deviceList.length + " devices"
         if (id === "battery") return power && power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : unknownValue
         return ""
     }
@@ -781,14 +795,106 @@ Item {
             return profiles.concat([dialItem("brightness", "Brightness", "tt-sun", "screen-brightness"),
                                     settingsItem("Power settings…", "kcm_powerdevilprofilesconfig")])
         }
+        if (id === "devices") return devicesItems()
         return []
     }
+    // ---- Removable devices (the maintainer, 2026-12-22) ----------------
+    // Plasma's Disks & Devices, as a pie. One device: its actions at once,
+    // the hub naming it. Several: one slice per device, each opening its
+    // actions. A device with several partitions: one slice per partition
+    // (Open, Mount or Unmount) and Safely remove for all of it. Unmount and
+    // Eject lose nothing and the system refuses while files are open, so
+    // they are plain slices, not pulled (rule 2.14 is for destructive
+    // actions). PLACEHOLDER wording.
+    function deviceState(d) {
+        if (d.error) return d.error
+        if (d.busy === "unmounting") return "Removing…"
+        if (d.busy === "mounting") return "Opening…"
+        if (d.volumes.length && !d.volumes.some(v => v.mounted)) return d.ejectable ? "Not opened" : "Safe to remove"
+        return d.fullness || "Connected"
+    }
+    function volumeState(v) {
+        if (v.error) return v.error
+        if (v.busy === "unmounting") return "Unmounting…"
+        if (v.busy === "mounting") return "Mounting…"
+        if (v.locked) return "Locked"
+        return v.mounted ? (v.fullness || "Mounted") : "Not mounted"
+    }
+    function volumeItems(v, prefix) {
+        const busy = v.busy !== ""
+        return [menuItem(prefix + "open", "Open", "tt-open", "devices.open", { id: v.id }, { enabled: !busy }),
+                v.mounted ? menuItem(prefix + "unmount", "Unmount", "media-eject", "devices.unmount", { id: v.id }, { enabled: !busy })
+                          : menuItem(prefix + "mount", "Mount", "drive-removable-media", "devices.mount", { id: v.id }, { enabled: !busy && v.canMount })]
+    }
+    function deviceItems(d) {
+        if (!d.volumes.length) // a phone, a camera: the file manager's way in
+            return [menuItem("open", "Open", "tt-open", "devices.open", { id: d.id })]
+        const busy = d.busy !== ""
+        const remove = menuItem("remove", d.ejectable ? "Eject" : "Safely remove", "media-eject", "devices.remove", { id: d.id },
+            { enabled: !busy && (d.ejectable || d.volumes.some(v => v.mounted)),
+              description: d.busy === "unmounting" ? "Removing…" : "" })
+        if (d.volumes.length === 1) {
+            const v = d.volumes[0]
+            // Unmount and Safely remove are the same for one partition.
+            const items = [menuItem("open", "Open", "tt-open", "devices.open", { id: v.id }, { enabled: !busy })]
+            if (!v.mounted && v.canMount)
+                items.push(menuItem("mount", "Mount", "drive-removable-media", "devices.mount", { id: v.id }, { enabled: !busy }))
+            return items.concat([remove])
+        }
+        return d.volumes.map((v, i) => ({ id: "v" + i, label: v.label, icon: d.icon, description: volumeState(v),
+                                          items: volumeItems(v, "") }))
+            .concat([remove])
+    }
+    function devicesItems() {
+        const list = deviceList
+        const settings = settingsItem("Removable devices settings…", "kcm_device_automounter")
+        if (list.length === 0)
+            return [menuItem("none", "No devices", "drive-removable-media", "status.none", {}, { enabled: false }), settings]
+        if (list.length === 1) return deviceItems(list[0]).concat([settings])
+        return list.slice(0, 7).map((d, i) => ({ id: "d" + i, label: d.label, icon: d.icon, description: deviceState(d),
+                                                 items: deviceItems(d) }))
+            .concat([settings])
+    }
+    /// The devices' pie follows them while it is open: a device or a
+    /// partition coming or going opens it again; a state (Removing…, an
+    /// error, how full) changes in place.
+    readonly property string devicesShape: deviceList.map(d => d.id + ":" + d.volumes.map(v => v.id + (v.mounted ? "+" : "-")).join(",")).join(";")
+    onDevicesShapeChanged: Qt.callLater(followDevices)
+    onDeviceListChanged: Qt.callLater(followDevices)
+    property string devicesShapeOpen: ""
+    function followDevices() {
+        if (openPie !== "ind:devices" || !pie.open) return
+        if (devicesShape !== devicesShapeOpen) {
+            const held = pie.held
+            pie.dismiss()
+            openIndicator("devices", held)
+            return
+        }
+        if (typeof pie.setDescription !== "function") return
+        const list = deviceList
+        if (list.length > 1) {
+            list.slice(0, 7).forEach((d, i) => {
+                pie.setDescription(["d" + i], deviceState(d))
+                d.volumes.forEach((v, j) => { if (d.volumes.length > 1) pie.setDescription(["d" + i, "v" + j], volumeState(v)) })
+            })
+        } else if (list.length === 1 && list[0].volumes.length > 1) {
+            list[0].volumes.forEach((v, j) => pie.setDescription(["v" + j], volumeState(v)))
+        }
+    }
+
     function indicatorMenuJson(id) {
         const s = statusItems.find(x => x.id === id)
         const items = indicatorItems(id)
         if (!s || !items.length) return ""
         return JSON.stringify({ format: "org.ticktock.menu", version: 2,
-            menu: { id: "indicator-" + id, label: id === "network" ? "Wi-Fi" : s.label, description: indicatorState(id), items: items } })
+            menu: { id: "indicator-" + id, label: indicatorTitle(id, s), description: indicatorState(id), items: items } })
+    }
+    /// The hub's name: Wi-Fi for the network; the device itself when only
+    /// one is connected.
+    function indicatorTitle(id, s) {
+        if (id === "network") return "Wi-Fi"
+        if (id === "devices" && deviceList.length === 1) return deviceList[0].label
+        return s.label
     }
     /// The indicator at a point of this item, or "".
     function indicatorAt(x, y) {
@@ -829,6 +935,10 @@ Item {
     function openIndicator(id, held, from) {
         // The networks fill in when the scan is done.
         if (id === "network" && network && network.wifiEnabled) network.scan()
+        if (id === "devices") {
+            if (devices && typeof devices.refresh === "function") devices.refresh()
+            devicesShapeOpen = devicesShape
+        }
         return openFan("ind:" + id, held, from || iconRect(id))
     }
 
@@ -942,7 +1052,7 @@ Item {
         const t = name.replace("-", " ")
         return t.charAt(0).toUpperCase() + t.slice(1)
     }
-    readonly property var alwaysCandidates: statusItems.filter(s => s.id !== "bluetooth").map(s => ({ id: s.id, label: s.label }))
+    readonly property var alwaysCandidates: statusItems.filter(s => s.id !== "bluetooth" && s.id !== "devices").map(s => ({ id: s.id, label: s.label }))
         .concat(trayItems.map(t => ({ id: trayKey(t), label: t.title || t.id })))
     /// The Timepiece's size (maintainer decision 2026-12-04): "theme" (the
     /// theme's own), "small", "large" or "larger". It scales the clock, the
@@ -1389,6 +1499,7 @@ Item {
         if (id === "microphone") return !!microphone && microphone.available && microphone.inUse
         if (id === "network") return !!network && network.available && network.offline
         if (id === "vpn") return !!network && network.available && network.vpn
+        if (id === "devices") return deviceList.length > 0
         if (id === "battery") return !!power && power.percentage >= 0 && !!power.low
         return false
     }
@@ -2268,6 +2379,14 @@ Item {
             settingsRequested(args.page)
         } else if (actionType === "timepiece.output" && audio) {
             audio.setOutput(args.name)
+        } else if (actionType === "devices.open" && devices) {
+            devices.open(args.id)
+        } else if (actionType === "devices.mount" && devices) {
+            devices.mount(args.id)
+        } else if (actionType === "devices.unmount" && devices) {
+            devices.unmount(args.id)
+        } else if (actionType === "devices.remove" && devices) {
+            devices.safelyRemove(args.id)
         } else if (actionType === "timepiece.vpn-disconnect" && network) {
             network.disconnectVpn()
         } else if (actionType === "timepiece.configure") {

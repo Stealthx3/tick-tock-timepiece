@@ -37,6 +37,9 @@
 #include "audiodevices.h"
 #include "microphonestatus.h"
 #endif
+#ifdef TICKTOCK_TIMEPIECE_HAVE_DEVICES
+#include "removabledevices.h"
+#endif
 #include "outputorder.h"
 #include "plasmatime.h"
 #include "plasmatray.h"
@@ -2020,6 +2023,10 @@ int main(int argc, char **argv)
     timepiece->setProperty("audio", QVariant::fromValue<QObject *>(&audio));
     bindings << new MuteBinding(u"output-mute"_s, &audio, false, &audio) << new MuteBinding(u"input-mute"_s, &audio, true, &audio);
     timepiece->setProperty("microphone", QVariant::fromValue<QObject *>(&microphone));
+#endif
+#ifdef TICKTOCK_TIMEPIECE_HAVE_DEVICES
+    RemovableDevices devices; // the devices glyph and pie (the maintainer, 2026-12-22)
+    timepiece->setProperty("devices", QVariant::fromValue<QObject *>(&devices));
 #endif
     // Wi-Fi and Bluetooth are flip slices (maintainer decision 31).
     bindings << new WifiBinding(&network, &network) << new BluetoothBinding(&bluetooth, &bluetooth);
