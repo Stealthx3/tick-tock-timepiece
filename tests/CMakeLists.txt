@@ -269,6 +269,14 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         if(TICKTOCK_TIMEPIECE_HAVE_DEVICES)
             list(APPEND _cases devices) # Solid's fake backend stands in for the devices
         endif()
+        # Stand-ins for UPower and PowerDevil, in Python with Gio.
+        find_program(_python3_gio python3)
+        if(_python3_gio)
+            execute_process(COMMAND ${_python3_gio} -c "from gi.repository import Gio" RESULT_VARIABLE _gio_rc OUTPUT_QUIET ERROR_QUIET)
+            if(_gio_rc EQUAL 0)
+                list(APPEND _cases batterypie)
+            endif()
+        endif()
     endif()
     # The clock's home pie from the real tick-tock-home (integration decision
     # 42), when the build is given one: TICKTOCK_HOME_EXECUTABLE (its build's

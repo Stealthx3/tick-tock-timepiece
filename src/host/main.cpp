@@ -2401,7 +2401,9 @@ int main(int argc, char **argv)
     // NightLight: the pair binding for Night light's pad (rule 4.13).
     // InputVolume (controls#81): the microphone glyph's scroll and mute; an
     // older tick-tock-controls has none, and the glyph does not scroll.
-    for (const char *type : {"OutputVolume", "InputVolume", "ScreenBrightness", "NightLight"}) {
+    // KeyboardBrightness (missing tools 1, the maintainer approved 2026-12-22):
+    // the Battery pie's second dial; an older tick-tock-controls has none.
+    for (const char *type : {"OutputVolume", "InputVolume", "ScreenBrightness", "KeyboardBrightness", "NightLight"}) {
         QQmlComponent component(&engine);
         component.setData("import org.ticktock.controls.desktop\n" + QByteArray(type) + " {}\n", QUrl());
         if (QObject *b = component.create()) {
@@ -2455,6 +2457,8 @@ int main(int argc, char **argv)
     RemovableDevices devices; // the devices glyph and pie (the maintainer, 2026-12-22)
     timepiece->setProperty("devices", QVariant::fromValue<QObject *>(&devices));
 #endif
+    // Keep awake, the Battery pie's flip (missing tools 11).
+    bindings << new KeepAwakeBinding(&power, &power);
     // Wi-Fi and Bluetooth are flip slices (maintainer decision 31).
     bindings << new WifiBinding(&network, &network) << new BluetoothBinding(&bluetooth, &bluetooth);
     // Airplane mode and the hotspot, the Network pie's flips (missing tools
