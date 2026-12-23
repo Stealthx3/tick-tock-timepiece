@@ -132,6 +132,7 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_include_directories(timepiece_vaults_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
     target_link_libraries(timepiece_vaults_test PRIVATE Qt6::DBus Qt6::Test)
     if(TICKTOCK_TIMEPIECE_HAVE_PRINTING)
+        find_package(Cups REQUIRED) # its imported target is the host directory's
         target_link_libraries(timepiece_vaults_test PRIVATE Cups::Cups)
         target_compile_definitions(timepiece_vaults_test PRIVATE TT_HAVE_PRINTING=1)
     endif()
