@@ -162,7 +162,7 @@ private Q_SLOTS:
                 QtObject {
                     id: fakeLayouts
                     property bool available: true
-                    property var layouts: [{ code: "us", name: "English (US)" }, { code: "de", name: "German" }]
+                    property var layouts: [{ code: "us", name: "English" }, { code: "de", name: "German" }]
                     property int current: 0
                     property var chosen: []
                     function setLayout(i) { chosen = chosen.concat([i]); current = i }
