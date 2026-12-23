@@ -112,9 +112,10 @@ endif()
 find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session)
 if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS DBus)
-    add_executable(timepiece_statussources_test host/statussources_test.cpp ${PROJECT_SOURCE_DIR}/src/host/statussources.cpp)
+    add_executable(timepiece_statussources_test host/statussources_test.cpp ${PROJECT_SOURCE_DIR}/src/host/statussources.cpp
+        ${PROJECT_SOURCE_DIR}/src/host/statusbindings.cpp)
     target_include_directories(timepiece_statussources_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
-    target_link_libraries(timepiece_statussources_test PRIVATE Qt6::DBus Qt6::Test)
+    target_link_libraries(timepiece_statussources_test PRIVATE Qt6::DBus Qt6::Test KF6::ConfigCore)
     add_test(NAME tick-tock-timepiece.host.status-sources
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_statussources_test>)
     add_executable(timepiece_statusbindings_test host/statusbindings_test.cpp
@@ -123,6 +124,38 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_statusbindings_test PRIVATE Qt6::DBus Qt6::Test KF6::ConfigCore)
     add_test(NAME tick-tock-timepiece.host.status-bindings
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_statusbindings_test>)
+    add_executable(timepiece_keyboardlayouts_test host/keyboardlayouts_test.cpp ${PROJECT_SOURCE_DIR}/src/host/keyboardlayouts.cpp)
+    target_include_directories(timepiece_keyboardlayouts_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_keyboardlayouts_test PRIVATE Qt6::DBus Qt6::Test)
+    add_test(NAME tick-tock-timepiece.host.keyboard-layouts
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_keyboardlayouts_test>)
+    add_executable(timepiece_onscreenkeyboard_test host/onscreenkeyboard_test.cpp ${PROJECT_SOURCE_DIR}/src/host/onscreenkeyboard.cpp)
+    target_include_directories(timepiece_onscreenkeyboard_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_onscreenkeyboard_test PRIVATE Qt6::DBus Qt6::Test)
+    add_test(NAME tick-tock-timepiece.host.onscreen-keyboard
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_onscreenkeyboard_test>)
+    if(TICKTOCK_TIMEPIECE_HAVE_DISPLAY)
+        # The Display list's layouts (missing tools 14).
+        add_executable(timepiece_displaylayout_test host/displaylayout_test.cpp ${PROJECT_SOURCE_DIR}/src/host/displaylayout.cpp)
+        target_include_directories(timepiece_displaylayout_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+        target_link_libraries(timepiece_displaylayout_test PRIVATE Qt6::Test KF6::Screen)
+        add_test(NAME tick-tock-timepiece.host.display-layout COMMAND timepiece_displaylayout_test)
+    endif()
+    # Plasma Vaults and the print jobs (missing tools 17, 18).
+    set(_vault_sources host/vaults_test.cpp ${PROJECT_SOURCE_DIR}/src/host/vaults.cpp)
+    if(TICKTOCK_TIMEPIECE_HAVE_PRINTING)
+        list(APPEND _vault_sources ${PROJECT_SOURCE_DIR}/src/host/printjobs.cpp)
+    endif()
+    add_executable(timepiece_vaults_test ${_vault_sources})
+    target_include_directories(timepiece_vaults_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_vaults_test PRIVATE Qt6::DBus Qt6::Test)
+    if(TICKTOCK_TIMEPIECE_HAVE_PRINTING)
+        find_package(Cups REQUIRED) # its imported target is the host directory's
+        target_link_libraries(timepiece_vaults_test PRIVATE Cups::Cups)
+        target_compile_definitions(timepiece_vaults_test PRIVATE TT_HAVE_PRINTING=1)
+    endif()
+    add_test(NAME tick-tock-timepiece.host.vaults-and-printing
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_vaults_test>)
     add_executable(timepiece_plasmatray_test host/plasmatray_test.cpp ${PROJECT_SOURCE_DIR}/src/host/plasmatray.cpp)
     target_include_directories(timepiece_plasmatray_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
     target_link_libraries(timepiece_plasmatray_test PRIVATE Qt6::Test KF6::ConfigCore)
@@ -171,6 +204,11 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     add_test(NAME tick-tock-timepiece.host.unlock-arrival
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_unlockarrival_test>)
     if(TICKTOCK_TIMEPIECE_HAVE_MICROPHONE)
+        # The camera and screen glyphs' reading of PipeWire's graph (missing tools 9, 10).
+        add_executable(timepiece_capturestatus_test host/capturestatus_test.cpp ${PROJECT_SOURCE_DIR}/src/host/capturestatus.cpp)
+        target_include_directories(timepiece_capturestatus_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+        target_link_libraries(timepiece_capturestatus_test PRIVATE Qt6::Test PkgConfig::WIREPLUMBER)
+        add_test(NAME tick-tock-timepiece.host.capture-status COMMAND timepiece_capturestatus_test)
         # A real PipeWire and WirePlumber of its own; skips without them.
         add_executable(timepiece_microphonestatus_test host/microphonestatus_test.cpp ${PROJECT_SOURCE_DIR}/src/host/microphonestatus.cpp)
         target_include_directories(timepiece_microphonestatus_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
