@@ -799,7 +799,7 @@ Item {
         if (id === "layout")
             // Each layout, the one in use checked (a radio group), then the
             // settings; more than seven becomes a reel (rule 2.21).
-            return layoutList.map((l, i) => menuItem("l" + i, l.name, "tt-keyboard", "timepiece.layout", { index: i },
+            return layoutList.map((l, i) => menuItem("l" + i, l.name, "tt-keyboard", "timepiece.layout", { index: String(i) },
                                                      { checked: i === layoutCurrent, description: l.code }))
                 .concat([settingsItem("Keyboard settings…", "kcm_keyboard")])
         if (id === "vpn")
@@ -2554,7 +2554,7 @@ Item {
         } else if (actionType === "devices.remove" && devices) {
             devices.safelyRemove(args.id)
         } else if (actionType === "timepiece.layout" && keyboardLayouts) {
-            keyboardLayouts.setLayout(args.index)
+            keyboardLayouts.setLayout(Number(args.index)) // menu arguments are strings
         } else if (actionType === "timepiece.vpn-disconnect" && network) {
             network.disconnectVpn()
         } else if (actionType === "timepiece.configure") {
