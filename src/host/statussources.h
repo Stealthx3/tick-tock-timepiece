@@ -49,6 +49,18 @@ class NetworkStatus : public QObject
     Q_PROPERTY(QVariantList networks READ networks NOTIFY networksChanged)
     /// A scan() is on its way.
     Q_PROPERTY(bool scanning READ scanning NOTIFY networksChanged)
+    /// Mobile broadband switched on (NetworkManager's WwanEnabled).
+    Q_PROPERTY(bool wwanEnabled READ wwanEnabled NOTIFY changed)
+    /// The hotspot is up: an active connection named as Plasma names its
+    /// hotspot (plasma-nm's HotspotName; missing tools 7, approved 2026-12-22).
+    Q_PROPERTY(bool hotspot READ hotspot NOTIFY changed)
+    /// The hotspot's name and password, as Plasma keeps them (plasma-nm,
+    /// [General] HotspotName and HotspotPassword).
+    Q_PROPERTY(QString hotspotName READ hotspotName NOTIFY changed)
+    Q_PROPERTY(QString hotspotPassword READ hotspotPassword NOTIFY changed)
+    /// The saved VPN and WireGuard connections: a list of { path, name,
+    /// active }, read by readVpns() (missing tools 8).
+    Q_PROPERTY(QVariantList vpnConnections READ vpnConnections NOTIFY changed)
 
 public:
     explicit NetworkStatus(QObject *parent = nullptr, const QDBusConnection &bus = QDBusConnection::systemBus());
@@ -93,6 +105,20 @@ public:
     {
         return m_wiredActive;
     }
+    bool wwanEnabled() const
+    {
+        return m_wwanEnabled;
+    }
+    bool hotspot() const
+    {
+        return !m_hotspotPath.isEmpty();
+    }
+    QString hotspotName() const;
+    QString hotspotPassword() const;
+    QVariantList vpnConnections() const
+    {
+        return m_vpns;
+    }
 
     QVariantList networks() const
     {
@@ -121,6 +147,17 @@ public:
     Q_INVOKABLE void connectTo(const QString &ssid);
     /// Ends the active VPN and WireGuard connections.
     Q_INVOKABLE void disconnectVpn();
+    /// Switches mobile broadband on or off (NetworkManager's WwanEnabled).
+    Q_INVOKABLE void setWwanEnabled(bool on);
+    /// Starts or stops the hotspot, as Plasma's network applet does: a
+    /// volatile access point connection on the Wi-Fi device, shared IPv4,
+    /// WPA2 with Plasma's password (made, as Plasma makes it, when none is
+    /// kept yet).
+    Q_INVOKABLE void setHotspot(bool on);
+    /// Reads the saved VPN connections again, off the GUI thread.
+    Q_INVOKABLE void readVpns();
+    /// Activates the saved connection at `path` (a VPN).
+    Q_INVOKABLE void activate(const QString &path);
 
 public Q_SLOTS:
     void read();
@@ -148,6 +185,9 @@ private:
     QString m_wifiName;
     bool m_offline = false;
     QString m_vpnName;
+    bool m_wwanEnabled = false;
+    QString m_hotspotPath; ///< The hotspot's active connection, or empty.
+    QVariantList m_vpns;
     bool m_reading = false; ///< A read is on its way (off the GUI thread).
     bool m_readAgain = false; ///< Something changed while it was.
     QSet<QString> m_watched; ///< The paths whose changes matter now; replaced on each read.
