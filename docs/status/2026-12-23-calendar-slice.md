@@ -17,7 +17,7 @@
 - `renderer.timepiece`: `trayPie` (the eight labels); `trayPieCalendar` (it opens the calendar with a stand-in source, shows the source's holiday for today, and Back returns to the pie). `TICKTOCK_TEST_KEEP` keeps `calendar-slice` and `calendar-open`.
 - `host.plasma-time`: `calendarPlugins` (no file, no choice, a list, an empty list, Plasma 5's paths, several clocks, another applet).
 - e2e `traypie`: the eight labels.
-- All 24 non-e2e Timepiece tests pass in the whole-shell build in `ticktock-dev:arch-plasma`, with tick-tock-controls' and the engine's calendar branches.
+- All 26 non-e2e Timepiece tests pass in the whole-shell build in `ticktock-dev:arch-plasma`, with tick-tock-controls' and the engine's calendar branches, after merging main (#197, #198).
 
 ## Interface needs
 
