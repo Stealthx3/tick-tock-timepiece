@@ -1060,7 +1060,7 @@ traypie)
     "$TT_FAKE" move "$x" "$y" sleep 150 click right sleep 600
     check tray-pie-open "boolean true" "$(prop PieOpen)"
     check which-pie tray "$(prop OpenPie)"
-    check seven-slices "Move|Size|Clock face|Always show|Order|Notifications|Configure…" "$(prop Slices)"
+    check eight-slices "Move|Size|Clock face|Calendar|Always show|Order|Notifications|Configure…" "$(prop Slices)"
     checkmatch from-the-clock "edge-fan 270 $x,* hubless" "$(prop PieShape)"
     call Snapshot "string:$h/traypie.png"
     # Clock face opens its options; Digital changes the face (rule 4.3).

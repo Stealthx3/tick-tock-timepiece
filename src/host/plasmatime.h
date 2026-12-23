@@ -21,6 +21,8 @@
 #include <QString>
 #include <QTimer>
 
+#include <optional>
+
 class PlasmaTime : public QObject
 {
     Q_OBJECT
@@ -31,6 +33,12 @@ public:
     /// region. With several clocks the first that made a choice counts, by
     /// containment and applet number.
     static QString clockChoice(const QString &path);
+    /// The calendar plugins a digital clock in the appletsrc at `path` shows
+    /// events from (its [Configuration][General] enabledCalendarPlugins, as
+    /// plugin ids: "holidaysevents", "pimevents", ...), for the Timepiece's
+    /// Calendar. The first clock that has the entry, by containment and
+    /// applet number; nothing when none has it (empty: the clock shows none).
+    static std::optional<QStringList> calendarPlugins(const QString &path);
     /// The variables that name the time's locale, the strongest first.
     static QStringList variables();
     /// The locale's name for times: each variable from Plasma's file

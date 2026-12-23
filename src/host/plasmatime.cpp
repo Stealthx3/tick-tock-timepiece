@@ -81,6 +81,45 @@ QString PlasmaTime::clockChoice(const QString &path)
     return first.second;
 }
 
+std::optional<QStringList> PlasmaTime::calendarPlugins(const QString &path)
+{
+    if (!QFileInfo::exists(path)) {
+        return std::nullopt;
+    }
+    const KConfig config(path, KConfig::SimpleConfig);
+    const KConfigGroup containments = config.group(u"Containments"_s);
+    std::optional<std::pair<std::pair<int, int>, QStringList>> first;
+    const QStringList containmentIds = containments.groupList();
+    for (const QString &id : containmentIds) {
+        const KConfigGroup applets = containments.group(id).group(u"Applets"_s);
+        const QStringList appletIds = applets.groupList();
+        for (const QString &appletId : appletIds) {
+            const KConfigGroup a = applets.group(appletId);
+            if (a.readEntry("plugin", QString()) != "org.kde.plasma.digitalclock"_L1) {
+                continue;
+            }
+            const KConfigGroup general = a.group(u"Configuration"_s).group(u"General"_s);
+            if (!general.hasKey("enabledCalendarPlugins")) {
+                continue;
+            }
+            const std::pair<int, int> at{id.toInt(), appletId.toInt()};
+            if (!first || at < first->first) {
+                QStringList ids = general.readEntry("enabledCalendarPlugins", QStringList());
+                // Plasma 5 wrote paths to the plugin files: their base names are the ids.
+                for (QString &plugin : ids) {
+                    plugin = QFileInfo(plugin).completeBaseName();
+                }
+                ids.removeAll(QString());
+                first = {at, ids};
+            }
+        }
+    }
+    if (!first) {
+        return std::nullopt;
+    }
+    return first->second;
+}
+
 PlasmaTime::PlasmaTime(QObject *parent)
     : QObject(parent)
     , m_applets(PlasmaTray::defaultPath())

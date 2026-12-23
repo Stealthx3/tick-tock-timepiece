@@ -1089,7 +1089,8 @@ Item {
         })
     }
 
-    /// The Timepiece pie (rule 4.15, plate p. 93): seven slices, left to right.
+    /// The Timepiece pie (rule 4.15, plate p. 93): seven slices, left to right,
+    /// and Calendar after Clock face (missing tools 24, 2026-12-22).
     /// Move and Clock face are radio groups: one slice showing the current
     /// choice, its options opening from it (rule 2.27). Always show holds one
     /// flip slice per icon. Configure… opens the tray settings window
@@ -1171,6 +1172,11 @@ Item {
               items: controller.faces().map(f => ({ id: f, label: controller.faceLabel(f),
                   description: f === face ? "Current" : "",
                   action: { type: "timepiece.face", args: { face: f } } })) },
+            // The month, in the pie's place (missing tools 24; the maintainer,
+            // 2026-12-22): tick-tock-controls' calendar, with the desktop's
+            // holidays and events (controls.calendarSource, from the host).
+            { id: "calendar", label: "Calendar", icon: "tt-calendar", description: Qt.formatDate(now, "dddd d MMMM"),
+              control: { type: "calendar" } },
             { id: "always", label: "Always show", icon: "tt-favorite",
               items: alwaysCandidates.map(c => ({ id: c.id, label: c.label, control: { type: "flip" },
                   checked: alwaysShown.indexOf(c.id) >= 0,

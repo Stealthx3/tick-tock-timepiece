@@ -74,6 +74,32 @@ private Q_SLOTS:
         is("[Containments][2][Applets][3]\nplugin=org.kde.plasma.other\n\n[Containments][2][Applets][3][Configuration][Appearance]\nuse24hFormat=0\n", u"region"_s);
     }
 
+    void calendarPlugins()
+    {
+        // The Calendar slice's holidays and events: what a digital clock shows.
+        const QString path = m_dir->filePath(u"appletsrc"_s);
+        QVERIFY(!PlasmaTime::calendarPlugins(path)); // no file
+        const auto plugins = [](const char *containment, const char *applet, const char *list) -> QByteArray {
+            const QByteArray at = QByteArray("[Containments][") + containment + "][Applets][" + applet + "]";
+            return at + "\nplugin=org.kde.plasma.digitalclock\n\n" + at + "[Configuration][General]\nenabledCalendarPlugins=" + list + "\n\n";
+        };
+        replace(path, clock("2", "20", "2"));
+        QVERIFY(!PlasmaTime::calendarPlugins(path)); // a clock that never chose
+        replace(path, plugins("2", "20", "holidaysevents,pimevents"));
+        QCOMPARE(PlasmaTime::calendarPlugins(path), std::optional(QStringList{u"holidaysevents"_s, u"pimevents"_s}));
+        replace(path, plugins("2", "20", ""));
+        QCOMPARE(PlasmaTime::calendarPlugins(path), std::optional(QStringList{})); // it shows none
+        // Plasma 5 wrote the plugins' files.
+        replace(path, plugins("2", "20", "/usr/lib/qt5/plugins/plasmacalendarplugins/holidaysevents.so"));
+        QCOMPARE(PlasmaTime::calendarPlugins(path), std::optional(QStringList{u"holidaysevents"_s}));
+        // Several clocks: the first with the entry, by number.
+        replace(path, plugins("10", "3", "pimevents") + plugins("9", "40", "holidaysevents"));
+        QCOMPARE(PlasmaTime::calendarPlugins(path), std::optional(QStringList{u"holidaysevents"_s}));
+        // Another applet's setting is not a clock's.
+        replace(path, "[Containments][2][Applets][3]\nplugin=org.kde.plasma.other\n\n[Containments][2][Applets][3][Configuration][General]\nenabledCalendarPlugins=pimevents\n");
+        QVERIFY(!PlasmaTime::calendarPlugins(path));
+    }
+
     void regionName()
     {
         using Map = QMap<QString, QString>;

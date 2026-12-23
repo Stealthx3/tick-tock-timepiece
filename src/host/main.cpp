@@ -2483,6 +2483,33 @@ int main(int argc, char **argv)
         QObject::connect(parcWatcher.data(), &KConfigWatcher::configChanged, timepiece, applyParc);
     }
 
+    // The Calendar slice's holidays and events (missing tools 24, decided by
+    // the maintainer 2026-12-22): tick-tock-controls' PlasmaCalendarEvents, on
+    // the plugins Plasma's Digital Clock shows (its enabledCalendarPlugins),
+    // read again as the Timepiece pie opens; with no clock, holidays and KDE
+    // PIM's events where installed. An older tick-tock-controls has neither
+    // the source nor the calendar: the month then shows without events, or
+    // the slice is dimmed.
+    if (auto *controls = timepiece->property("controls").value<QObject *>(); controls && controls->metaObject()->indexOfProperty("calendarSource") >= 0) {
+        QQmlComponent component(&engine);
+        component.setData("import org.ticktock.controls.desktop\nPlasmaCalendarEvents {}\n", QUrl());
+        if (QObject *events = component.create()) {
+            events->setParent(&app);
+            controls->setProperty("calendarSource", QVariant::fromValue(events));
+            const auto applyPlugins = [events] {
+                const QStringList plugins = PlasmaTime::calendarPlugins(PlasmaTray::defaultPath()).value_or(QStringList{u"holidaysevents"_s, u"pimevents"_s});
+                if (const QVariant now = events->property("plugins"); now.isNull() || now.toStringList() != plugins) {
+                    events->setProperty("plugins", plugins);
+                    qCInfo(lcTimepiece).noquote() << "calendar events from:" << (plugins.isEmpty() ? u"none"_s : plugins.join(u", "_s));
+                }
+            };
+            applyPlugins();
+            new SignalRelay(timepiece, SIGNAL(fanOpening(QString)), applyPlugins);
+        } else {
+            qCInfo(lcTimepiece) << "no calendar events (tick-tock-controls before the calendar?):" << component.errorString().trimmed();
+        }
+    }
+
     // Music in the home fan, as in tick-tock-home's pie (homemusic.h). After
     // the bindings, which it adds to.
     HomeMusic homeMusic(&engine, timepiece, &home);
