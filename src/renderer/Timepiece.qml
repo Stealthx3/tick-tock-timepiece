@@ -744,7 +744,12 @@ Item {
         if (id === "microphone") return microphone && microphone.apps && microphone.apps.length ? microphone.apps.join(", ") : "In use"
         if (id === "vpn") return network && network.vpnName ? network.vpnName : "Off"
         if (id === "devices") return deviceList.length === 1 ? deviceState(deviceList[0]) : deviceList.length + " devices"
-        if (id === "battery") return power && power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : unknownValue
+        if (id === "battery") {
+            if (power && power.percentage >= 0) return power.percentage + "%" + (power.charging ? " charging" : "")
+            // No battery, but something keeps the machine awake (missing tools 11).
+            if (power && (power.keepAwake || (power.inhibitors && power.inhibitors.length))) return "Kept awake"
+            return unknownValue
+        }
         return ""
     }
     /// A status icon's hint (the maintainer, 2026-12-18): its name, its state
@@ -792,8 +797,26 @@ Item {
             // The current profile is checked, a radio choice (pie-engine#93; LW-38).
             const profiles = !power ? [] : power.profiles.map(p => menuItem(p, profileLabel(p), profileIcon(p),
                 "timepiece.power-profile", { profile: p }, { checked: p === power.activeProfile }))
-            return profiles.concat([dialItem("brightness", "Brightness", "tt-sun", "screen-brightness"),
-                                    settingsItem("Power settings…", "kcm_powerdevilprofilesconfig")])
+            // Missing tools 1, 11, 12 (the maintainer approved, 2026-12-22):
+            // the keyboard's backlight, Keep awake naming the apps that block
+            // sleep, the other batteries, and the battery's health. PLACEHOLDER
+            // wording.
+            const more = []
+            if (bindingFor("keyboard-brightness") && bindingFor("keyboard-brightness").available)
+                more.push(dialItem("keyboard", "Keyboard light", "tt-keyboard", "keyboard-brightness"))
+            const awake = flipItem("keep-awake", "Keep awake", "tt-sun", "keep-awake")
+            const apps = power && power.inhibitors ? power.inhibitors : []
+            if (apps.length) awake.description = "Kept awake by " + apps.join(", ")
+            more.push(awake)
+            const others = power && power.batteries ? power.batteries : []
+            if (others.length)
+                more.push({ id: "batteries", label: "Other batteries", icon: batteryKindIcon(others[0].kind),
+                            description: others.length === 1 ? others[0].name + " " + others[0].percentage + "%" : others.length + " devices",
+                            items: others.slice(0, 8).map((b, i) => menuItem("b" + i, b.name, batteryKindIcon(b.kind), "status.none", {},
+                                                                              { description: b.percentage + "%" })) })
+            const settings = settingsItem("Power settings…", "kcm_powerdevilprofilesconfig")
+            if (power && power.health >= 0) settings.description = "Battery health " + power.health + "%"
+            return profiles.concat([dialItem("brightness", "Brightness", "tt-sun", "screen-brightness")], more, [settings])
         }
         if (id === "devices") return devicesItems()
         return []
@@ -888,6 +911,13 @@ Item {
         }
     }
 
+    /// Another battery's icon by its kind (PowerStatus.batteries). Ember
+    /// draws some; Breeze stands in for the rest (the icon thread's list).
+    function batteryKindIcon(kind) {
+        return ({ phone: "tt-phone", tablet: "tt-tablet", controller: "tt-gamepad", headset: "tt-headphones",
+                  headphones: "tt-headphones", keyboard: "tt-keyboard", watch: "tt-watch", speakers: "tt-audio",
+                  mouse: "input-mouse", pen: "input-tablet", touchpad: "input-touchpad", remote: "input-remote" })[kind] || "battery"
+    }
     function indicatorMenuJson(id) {
         const s = statusItems.find(x => x.id === id)
         const items = indicatorItems(id)
@@ -941,6 +971,7 @@ Item {
     function openIndicator(id, held, from) {
         // The networks fill in when the scan is done.
         if (id === "network" && network && network.wifiEnabled) network.scan()
+        if (id === "battery" && power && typeof power.refresh === "function") power.refresh()
         if (id === "devices") {
             if (devices && typeof devices.refresh === "function") devices.refresh()
             devicesShapeOpen = devicesShape
@@ -1506,7 +1537,10 @@ Item {
         if (id === "network") return !!network && network.available && network.offline
         if (id === "vpn") return !!network && network.available && network.vpn
         if (id === "devices") return deviceList.length > 0
-        if (id === "battery") return !!power && power.percentage >= 0 && !!power.low
+        // Low, or something keeps the machine awake: an app blocking sleep,
+        // or Keep awake (missing tools 11, the maintainer approved 2026-12-22).
+        if (id === "battery") return !!power && ((power.percentage >= 0 && !!power.low) || !!power.keepAwake
+                                                 || (!!power.inhibitors && power.inhibitors.length > 0))
         return false
     }
     function hasStatus(list) { return list.some(i => i.kind === "status") }

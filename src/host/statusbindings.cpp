@@ -5,7 +5,9 @@
 #include "statussources.h"
 
 #include <KConfigGroup>
+#include <QDBusArgument>
 #include <QDBusConnection>
+#include <QDBusObjectPath>
 #include <QStandardPaths>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -13,6 +15,8 @@
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QLoggingCategory>
+
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
@@ -36,6 +40,15 @@ const QString profileInterface = u"org.kde.Solid.PowerManagement.Actions.PowerPr
 const QString upowerService = u"org.freedesktop.UPower"_s;
 const QString displayDevicePath = u"/org/freedesktop/UPower/devices/DisplayDevice"_s;
 const QString deviceInterface = u"org.freedesktop.UPower.Device"_s;
+const QString upowerPath = u"/org/freedesktop/UPower"_s;
+const QString upowerInterface = u"org.freedesktop.UPower"_s;
+const QString policyAgentService = u"org.kde.Solid.PowerManagement.PolicyAgent"_s;
+const QString policyAgentPath = u"/org/kde/Solid/PowerManagement/PolicyAgent"_s;
+const QString inhibitService = u"org.freedesktop.PowerManagement"_s;
+const QString inhibitPath = u"/org/freedesktop/PowerManagement/Inhibit"_s;
+const QString inhibitInterface = u"org.freedesktop.PowerManagement.Inhibit"_s;
+const QString screenSaverService = u"org.freedesktop.ScreenSaver"_s;
+const QString screenSaverPath = u"/ScreenSaver"_s;
 } // namespace
 
 // ---- SwitchBinding ----------------------------------------------------------
@@ -309,6 +322,246 @@ PowerStatus::PowerStatus(QObject *parent)
 
     QDBusConnection::systemBus().connect(upowerService, displayDevicePath, propertiesInterface, u"PropertiesChanged"_s, this, SLOT(readBattery()));
     readBattery();
+
+    // The apps blocking sleep (PowerDevil's PolicyAgent), and the other
+    // batteries as they come and go (UPower).
+    session.connect(policyAgentService, policyAgentPath, policyAgentService, u"InhibitionsChanged"_s, this, SLOT(readInhibitions()));
+    readInhibitions();
+    QDBusConnection::systemBus().connect(upowerService, upowerPath, upowerInterface, u"DeviceAdded"_s, this, SLOT(readBatteries()));
+    QDBusConnection::systemBus().connect(upowerService, upowerPath, upowerInterface, u"DeviceRemoved"_s, this, SLOT(readBatteries()));
+    readBatteries();
+}
+
+PowerStatus::~PowerStatus()
+{
+    setKeepAwake(false);
+}
+
+QString PowerStatus::inhibitorName()
+{
+    return u"Tick-Tock"_s;
+}
+
+QString PowerStatus::batteryKind(uint type)
+{
+    switch (type) {
+    case 5:
+        return u"mouse"_s;
+    case 6:
+        return u"keyboard"_s;
+    case 8:
+        return u"phone"_s;
+    case 10:
+        return u"tablet"_s;
+    case 12:
+        return u"controller"_s;
+    case 13:
+        return u"pen"_s;
+    case 14:
+        return u"touchpad"_s;
+    case 17:
+        return u"headset"_s;
+    case 18:
+        return u"speakers"_s;
+    case 19:
+        return u"headphones"_s;
+    case 22:
+        return u"remote"_s;
+    case 26:
+        return u"watch"_s;
+    case 0: // unknown
+    case 1: // line power
+    case 2: // the laptop's own battery
+    case 3: // UPS
+    case 4: // monitor
+        return {};
+    default:
+        return u"device"_s;
+    }
+}
+
+void PowerStatus::refresh()
+{
+    readInhibitions();
+    readBatteries();
+    readBattery();
+}
+
+void PowerStatus::setKeepAwake(bool on)
+{
+    if (on == m_wantAwake) {
+        return;
+    }
+    qCInfo(lcStatus) << "keep awake" << on;
+    m_wantAwake = on;
+    if (on) {
+        hold(inhibitService, inhibitPath, inhibitInterface, &m_sleepCookie);
+        hold(screenSaverService, screenSaverPath, screenSaverService, &m_lockCookie);
+    } else {
+        const bool was = keepAwake();
+        release(inhibitService, inhibitPath, inhibitInterface, &m_sleepCookie);
+        release(screenSaverService, screenSaverPath, screenSaverService, &m_lockCookie);
+        if (was) {
+            Q_EMIT changed();
+        }
+    }
+}
+
+void PowerStatus::hold(const QString &service, const QString &path, const QString &interface, uint *cookie)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(service, path, interface, u"Inhibit"_s);
+    call << inhibitorName() << u"Keep awake, from the Timepiece"_s;
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, service, path, interface, cookie](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        const QDBusMessage reply = c->reply();
+        if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+            qCWarning(lcStatus) << "cannot inhibit through" << service << reply.errorMessage();
+            return;
+        }
+        const uint got = reply.arguments().first().toUInt();
+        if (!m_wantAwake) {
+            // Turned off before the answer came: lift it at once.
+            QDBusMessage lift = QDBusMessage::createMethodCall(service, path, interface, u"UnInhibit"_s);
+            lift << got;
+            QDBusConnection::sessionBus().asyncCall(lift);
+            return;
+        }
+        const bool was = keepAwake();
+        *cookie = got == 0 ? 1 : got; // (a cookie of 0 is still a hold; lifting 1 then is harmless)
+        if (keepAwake() != was || cookie == &m_lockCookie) {
+            Q_EMIT changed();
+        }
+    });
+}
+
+void PowerStatus::release(const QString &service, const QString &path, const QString &interface, uint *cookie)
+{
+    if (*cookie == 0) {
+        return;
+    }
+    QDBusMessage call = QDBusMessage::createMethodCall(service, path, interface, u"UnInhibit"_s);
+    call << *cookie;
+    QDBusConnection::sessionBus().asyncCall(call);
+    *cookie = 0;
+}
+
+void PowerStatus::readInhibitions()
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(policyAgentService, policyAgentPath, policyAgentService, u"ListInhibitions"_s);
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        const QDBusMessage reply = c->reply();
+        QStringList apps;
+        if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
+            const QDBusArgument arg = reply.arguments().first().value<QDBusArgument>();
+            arg.beginArray();
+            while (!arg.atEnd()) {
+                QString app;
+                QString reason;
+                arg.beginStructure();
+                arg >> app >> reason;
+                arg.endStructure();
+                if (!app.isEmpty() && app != inhibitorName() && !apps.contains(app)) {
+                    apps << app;
+                }
+            }
+            arg.endArray();
+        }
+        if (apps != m_inhibitors) {
+            m_inhibitors = apps;
+            Q_EMIT changed();
+        }
+    });
+}
+
+void PowerStatus::readBatteries()
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(upowerService, upowerPath, upowerInterface, u"EnumerateDevices"_s);
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(call), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        const QDBusPendingReply<QList<QDBusObjectPath>> reply = *c;
+        if (reply.isError()) {
+            if (!m_batteries.isEmpty() || m_health >= 0) {
+                m_batteries.clear();
+                m_health = -1;
+                Q_EMIT changed();
+            }
+            return;
+        }
+        // Each device's properties, read in turn; the list is set once all
+        // have answered, in UPower's order.
+        const QList<QDBusObjectPath> paths = reply.value();
+        auto found = std::make_shared<QList<QVariantMap>>(paths.size());
+        auto left = std::make_shared<int>(paths.size());
+        auto health = std::make_shared<int>(-1);
+        const auto finish = [this, found, health] {
+            QVariantList batteries;
+            for (const QVariantMap &b : std::as_const(*found)) {
+                if (!b.isEmpty()) {
+                    batteries << b;
+                }
+            }
+            if (batteries != m_batteries || *health != m_health) {
+                m_batteries = batteries;
+                m_health = *health;
+                Q_EMIT changed();
+            }
+        };
+        if (paths.isEmpty()) {
+            finish();
+            return;
+        }
+        for (int i = 0; i < paths.size(); ++i) {
+            QDBusMessage get = QDBusMessage::createMethodCall(upowerService, paths[i].path(), propertiesInterface, u"GetAll"_s);
+            get << deviceInterface;
+            auto *g = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(get), this);
+            connect(g, &QDBusPendingCallWatcher::finished, this, [i, found, left, health, finish](QDBusPendingCallWatcher *d) {
+                d->deleteLater();
+                const QDBusPendingReply<QVariantMap> props = *d;
+                if (!props.isError()) {
+                    const QVariantMap p = props.value();
+                    const uint type = p.value(u"Type"_s).toUInt();
+                    if (type == 2 && p.value(u"PowerSupply"_s).toBool() && p.value(u"IsPresent"_s).toBool() && *health < 0) {
+                        const double capacity = p.value(u"Capacity"_s).toDouble();
+                        if (capacity > 0) {
+                            *health = qRound(qMin(capacity, 100.0));
+                        }
+                    }
+                    const QString kind = batteryKind(type);
+                    const double percentage = p.value(u"Percentage"_s).toDouble();
+                    if (!kind.isEmpty() && !p.value(u"PowerSupply"_s).toBool() && percentage > 0) {
+                        QString name = p.value(u"Model"_s).toString().trimmed();
+                        if (name.isEmpty()) {
+                            name = kind.at(0).toUpper() + kind.mid(1);
+                        }
+                        (*found)[i] = QVariantMap{{u"name"_s, name}, {u"kind"_s, kind}, {u"percentage"_s, qRound(percentage)}};
+                    }
+                }
+                if (--*left == 0) {
+                    finish();
+                }
+            });
+        }
+    });
+}
+
+KeepAwakeBinding::KeepAwakeBinding(PowerStatus *power, QObject *parent)
+    : SwitchBinding(u"keep-awake"_s, u"Keep awake"_s, parent)
+    , m_power(power)
+{
+    const auto follow = [this] {
+        setState(true, m_power->keepAwake());
+    };
+    connect(m_power, &PowerStatus::changed, this, follow);
+    follow();
+}
+
+void KeepAwakeBinding::switchSource(bool on)
+{
+    m_power->setKeepAwake(on);
 }
 
 void PowerStatus::readProfiles()
