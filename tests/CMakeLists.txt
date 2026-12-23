@@ -124,6 +124,11 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_statusbindings_test PRIVATE Qt6::DBus Qt6::Test KF6::ConfigCore)
     add_test(NAME tick-tock-timepiece.host.status-bindings
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_statusbindings_test>)
+    add_executable(timepiece_keyboardlayouts_test host/keyboardlayouts_test.cpp ${PROJECT_SOURCE_DIR}/src/host/keyboardlayouts.cpp)
+    target_include_directories(timepiece_keyboardlayouts_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_keyboardlayouts_test PRIVATE Qt6::DBus Qt6::Test)
+    add_test(NAME tick-tock-timepiece.host.keyboard-layouts
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_keyboardlayouts_test>)
     add_executable(timepiece_plasmatray_test host/plasmatray_test.cpp ${PROJECT_SOURCE_DIR}/src/host/plasmatray.cpp)
     target_include_directories(timepiece_plasmatray_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
     target_link_libraries(timepiece_plasmatray_test PRIVATE Qt6::Test KF6::ConfigCore)
@@ -172,6 +177,11 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     add_test(NAME tick-tock-timepiece.host.unlock-arrival
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_unlockarrival_test>)
     if(TICKTOCK_TIMEPIECE_HAVE_MICROPHONE)
+        # The camera and screen glyphs' reading of PipeWire's graph (missing tools 9, 10).
+        add_executable(timepiece_capturestatus_test host/capturestatus_test.cpp ${PROJECT_SOURCE_DIR}/src/host/capturestatus.cpp)
+        target_include_directories(timepiece_capturestatus_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+        target_link_libraries(timepiece_capturestatus_test PRIVATE Qt6::Test PkgConfig::WIREPLUMBER)
+        add_test(NAME tick-tock-timepiece.host.capture-status COMMAND timepiece_capturestatus_test)
         # A real PipeWire and WirePlumber of its own; skips without them.
         add_executable(timepiece_microphonestatus_test host/microphonestatus_test.cpp ${PROJECT_SOURCE_DIR}/src/host/microphonestatus.cpp)
         target_include_directories(timepiece_microphonestatus_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)

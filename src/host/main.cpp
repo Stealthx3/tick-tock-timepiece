@@ -33,9 +33,11 @@
 #include "mediawatcher.h"
 #include "statusbindings.h"
 #include "statussources.h"
+#include "keyboardlayouts.h"
 #ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
 #include "audiodevices.h"
 #include "microphonestatus.h"
+#include "capturestatus.h"
 #endif
 #ifdef TICKTOCK_TIMEPIECE_HAVE_DEVICES
 #include "removabledevices.h"
@@ -2446,12 +2448,16 @@ int main(int argc, char **argv)
     timepiece->setProperty("network", QVariant::fromValue<QObject *>(&network));
     BluetoothStatus bluetooth;
     timepiece->setProperty("bluetooth", QVariant::fromValue<QObject *>(&bluetooth));
+    KeyboardLayouts layouts; // the layout glyph (missing tools 5)
+    timepiece->setProperty("keyboardLayouts", QVariant::fromValue<QObject *>(&layouts));
 #ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
     MicrophoneStatus microphone;
     AudioDevices audio;
     timepiece->setProperty("audio", QVariant::fromValue<QObject *>(&audio));
     bindings << new MuteBinding(u"output-mute"_s, &audio, false, &audio) << new MuteBinding(u"input-mute"_s, &audio, true, &audio);
     timepiece->setProperty("microphone", QVariant::fromValue<QObject *>(&microphone));
+    CaptureStatus capture; // the camera and screen glyphs (missing tools 9, 10)
+    timepiece->setProperty("capture", QVariant::fromValue<QObject *>(&capture));
 #endif
 #ifdef TICKTOCK_TIMEPIECE_HAVE_DEVICES
     RemovableDevices devices; // the devices glyph and pie (the maintainer, 2026-12-22)

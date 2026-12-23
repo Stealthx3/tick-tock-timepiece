@@ -157,6 +157,25 @@ private Q_SLOTS:
                 property alias network: fakeNetwork
                 property alias bluetooth: fakeBluetooth
                 property alias microphone: fakeMicrophone
+                property alias capture: fakeCapture
+                // The camera and the screen as the host provides them (capturestatus.h).
+                QtObject {
+                    id: fakeCapture
+                    property bool available: true
+                    property var cameraApps: []
+                    property var screenApps: []
+                }
+                property alias layouts: fakeLayouts
+                // KWin's keyboard layouts as the host provides them (keyboardlayouts.h).
+                QtObject {
+                    id: fakeLayouts
+                    property bool available: true
+                    property var layouts: [{ code: "us", name: "English" }, { code: "de", name: "German" }]
+                    property int current: 0
+                    property var chosen: []
+                    function setLayout(i) { chosen = chosen.concat([i]); current = i }
+                    function next() { current = (current + 1) % layouts.length }
+                }
                 property alias devices: fakeDevices
                 // Removable devices as the host provides them (removabledevices.h).
                 QtObject {
@@ -2673,6 +2692,116 @@ private Q_SLOTS:
         network->setProperty("hotspot", false);
         QCOMPARE(closing.count(), 1);
         QVERIFY(card->property("password").toString().isEmpty());
+    }
+
+    // Missing tools 5 (the maintainer approved, 2026-12-22): the keyboard
+    // layout glyph shows its code while more than one layout is set; its pie
+    // lists them, the one in use checked, and switches.
+    void keyboardLayoutGlyph()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *layouts = m_root->property("layouts").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            layouts->setProperty("current", 0);
+            m_view->setProperty("keyboardLayouts", QVariant::fromValue<QObject *>(nullptr));
+        });
+        const auto glyph = [&]() -> QString {
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                if (v.toMap().value(QStringLiteral("id")).toString() == QStringLiteral("layout")) {
+                    return v.toMap().value(QStringLiteral("glyph")).toString();
+                }
+            }
+            return QStringLiteral("(none)");
+        };
+        QCOMPARE(glyph(), QStringLiteral("(none)"));
+        // One layout: nothing to switch, no glyph.
+        layouts->setProperty("layouts", QVariantList{QVariantMap{{QStringLiteral("code"), QStringLiteral("us")}, {QStringLiteral("name"), QStringLiteral("English (US)")}}});
+        m_view->setProperty("keyboardLayouts", QVariant::fromValue(layouts));
+        QCOMPARE(glyph(), QStringLiteral("(none)"));
+        layouts->setProperty("layouts", QVariantList{QVariantMap{{QStringLiteral("code"), QStringLiteral("us")}, {QStringLiteral("name"), QStringLiteral("English (US)")}},
+                                                     QVariantMap{{QStringLiteral("code"), QStringLiteral("de")}, {QStringLiteral("name"), QStringLiteral("German")}}});
+        QCOMPARE(glyph(), QStringLiteral("us"));
+        layouts->setProperty("current", 1);
+        QCOMPARE(glyph(), QStringLiteral("de"));
+        QTest::qWait(400);
+        keepPicture(w, QStringLiteral("layout-glyph"));
+        QVariant opened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("layout")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QStringList labels;
+        QStringList checked;
+        for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+            labels << v.toMap().value(QStringLiteral("label")).toString();
+            if (v.toMap().value(QStringLiteral("checked")).toBool()) {
+                checked << v.toMap().value(QStringLiteral("label")).toString();
+            }
+        }
+        QCOMPARE(labels.join(u'|'), QStringLiteral("English (US)|German|Keyboard settings…"));
+        QCOMPARE(checked, QStringList{QStringLiteral("German")});
+        QCOMPARE(pie->property("hubLabel").toString(), QStringLiteral("Keyboard layout"));
+        keepPicture(w, QStringLiteral("layout-pie"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 0));
+        QTRY_COMPARE(layouts->property("current").toInt(), 0);
+        QCOMPARE(glyph(), QStringLiteral("us"));
+    }
+
+    // Missing tools 9 and 10 (the maintainer approved, 2026-12-22): the
+    // camera and screen glyphs, amber while an app records from a camera or
+    // captures the screen, as the microphone's; their pies name the apps.
+    void cameraAndScreenGlyphs()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *capture = m_root->property("capture").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_view->setProperty("capture", QVariant::fromValue(capture));
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            capture->setProperty("cameraApps", QStringList());
+            capture->setProperty("screenApps", QStringList());
+            m_view->setProperty("capture", QVariant::fromValue<QObject *>(nullptr));
+        });
+        const auto live = [&]() {
+            QStringList out;
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                const QVariantMap m = v.toMap();
+                if (m.value(QStringLiteral("id")) == QStringLiteral("camera") || m.value(QStringLiteral("id")) == QStringLiteral("screen")) {
+                    out << m.value(QStringLiteral("id")).toString() + (m.value(QStringLiteral("live")).toBool() ? QStringLiteral(" amber") : QString());
+                }
+            }
+            return out.join(u'|');
+        };
+        QCOMPARE(live(), QString());
+        capture->setProperty("cameraApps", QStringList{QStringLiteral("Video Call")});
+        QCOMPARE(live(), QStringLiteral("camera amber"));
+        capture->setProperty("screenApps", QStringList{QStringLiteral("Recorder"), QStringLiteral("Video Call")});
+        QCOMPARE(live(), QStringLiteral("camera amber|screen amber"));
+        QTest::qWait(400);
+        keepPicture(w, QStringLiteral("capture-glyphs"));
+        QVariant opened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("screen")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QStringList labels;
+        for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+            labels << v.toMap().value(QStringLiteral("label")).toString();
+        }
+        QCOMPARE(labels.join(u'|'), QStringLiteral("Recorder|Video Call"));
+        QCOMPARE(pie->property("hubLabel").toString(), QStringLiteral("Screen sharing"));
+        keepPicture(w, QStringLiteral("capture-screen-pie"));
+        // Gone with the last app.
+        QMetaObject::invokeMethod(pie, "dismiss");
+        capture->setProperty("cameraApps", QStringList());
+        capture->setProperty("screenApps", QStringList());
+        QCOMPARE(live(), QString());
     }
 
     void statusSourcesShow()
