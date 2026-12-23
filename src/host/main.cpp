@@ -43,6 +43,9 @@
 #ifdef TICKTOCK_TIMEPIECE_HAVE_DEVICES
 #include "removabledevices.h"
 #endif
+#ifdef TICKTOCK_TIMEPIECE_HAVE_DISPLAY
+#include "displaylayout.h"
+#endif
 #include "outputorder.h"
 #include "plasmatime.h"
 #include "plasmatray.h"
@@ -2461,6 +2464,10 @@ int main(int argc, char **argv)
     timepiece->setProperty("microphone", QVariant::fromValue<QObject *>(&microphone));
     CaptureStatus capture; // the camera and screen glyphs (missing tools 9, 10)
     timepiece->setProperty("capture", QVariant::fromValue<QObject *>(&capture));
+#endif
+#ifdef TICKTOCK_TIMEPIECE_HAVE_DISPLAY
+    DisplayLayout display; // the Display list on a held Brightness (missing tools 14)
+    timepiece->setProperty("display", QVariant::fromValue<QObject *>(&display));
 #endif
 #ifdef TICKTOCK_TIMEPIECE_HAVE_DEVICES
     RemovableDevices devices; // the devices glyph and pie (the maintainer, 2026-12-22)

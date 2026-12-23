@@ -73,6 +73,8 @@ if(TICKTOCK_BUILD_HOST)
     find_package(KF6Crash ${KF_MIN_VERSION} QUIET)
     # The removable devices glyph and pie: Plasma's Disks & Devices backend.
     find_package(KF6Solid ${KF_MIN_VERSION} QUIET)
+    # The Display list on a held Brightness (missing tools 14): libkscreen.
+    find_package(KF6Screen QUIET)
     find_package(LayerShellQt REQUIRED)
     find_package(Wayland REQUIRED COMPONENTS Client)
     find_package(PlasmaWaylandProtocols REQUIRED)

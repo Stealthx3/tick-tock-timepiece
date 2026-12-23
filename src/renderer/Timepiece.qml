@@ -284,6 +284,15 @@ Item {
     /// 2 any input), `tabletMode`, `show()`, `hide()`, `setMode(mode)`.
     /// Null: its glyph never shows.
     property var onScreenKeyboard: null
+    /// The screens' layout, from the host (displaylayout.h, libkscreen):
+    /// `available`, `screens`, `mode` ("extend", "mirror", "only-this",
+    /// "only-other"), `canRotate`, `rotationLocked`, `setMode(mode)`,
+    /// `setRotationLocked(on)`. Null: holding Brightness opens nothing.
+    property var display: null
+    /// Holding Brightness opens the Display list (missing tools 14, the
+    /// maintainer approved 2026-12-22) while there is something to choose:
+    /// two screens or more, or a built-in screen that turns by itself.
+    readonly property bool displayList: !!display && display.available && (display.screens > 1 || display.canRotate)
     /// Removable devices, from the host (removabledevices.h, Solid, as
     /// Plasma's Disks & Devices): `devices` (a list of { id, label, kind,
     /// icon, ejectable, busy, error, usedPercent, fullness, volumes: [{ id,
@@ -656,6 +665,21 @@ Item {
             items = network.networks.map((n, i) => ({ id: "n" + i, label: n.ssid,
                 description: n.active ? "Connected" : n.strength + "%" + (n.secured && !n.known ? " · password" : ""),
                 action: { type: "wifi.connect", args: { ssid: n.ssid } } }))
+        } else if (which === "display" && display) {
+            // Extend, Mirror and one screen as Plasma's Meta+P, the one in
+            // use checked (a radio group); rotation lock on a convertible.
+            // PLACEHOLDER wording.
+            label = "Display"
+            if (display.screens > 1)
+                items = [["extend", "Extend", "tt-extend"], ["mirror", "Mirror", "tt-mirror"], ["only-this", "This screen only", "tt-onlythis"],
+                         ["only-other", "Other screen only", "tt-otherscreen"]].map(([m, l, icon]) => ({ id: m, label: l, icon: icon,
+                    checked: display.mode === m, action: { type: "timepiece.display-mode", args: { mode: m } } }))
+            if (display.canRotate)
+                items.push({ id: "rotation", label: "Rotation lock", icon: "tt-rotatelock", description: display.rotationLocked ? "On" : "Off",
+                             action: { type: "timepiece.rotation-lock", args: {} } })
+            items.push({ id: "settings", label: "Display settings…", icon: "tt-settings",
+                         action: { type: "timepiece.settings", args: { page: "kcm_kscreen" } } })
+            return JSON.stringify({ format: "org.ticktock.menu", version: 2, menu: { id: which, label: label, items: items } })
         } else if (which === "bluetooth" && bluetooth) {
             label = "Bluetooth"
             items = bluetooth.devices.map((d, i) => ({ id: "d" + i, label: d.name,
@@ -707,7 +731,8 @@ Item {
             root.listHoldFired = true
             const which = root.listHoldSlice
             pie.dismiss()
-            const opened = which === "nightlight" ? root.openPad("nightlight") : root.openFan("list:" + which, false, root.statusBandRect)
+            const opened = which === "nightlight" ? root.openPad("nightlight")
+                : root.openFan("list:" + (which === "brightness" ? "display" : which), false, root.statusBandRect)
             // Back from it returns to the status fan, its slice aimed (LW-15).
             root.backToStatus = opened ? which : ""
         }
@@ -2673,6 +2698,10 @@ Item {
             onScreenKeyboard.hide()
         } else if (actionType === "timepiece.keyboard-mode" && onScreenKeyboard) {
             onScreenKeyboard.setMode(Number(args.mode)) // menu arguments are strings
+        } else if (actionType === "timepiece.display-mode" && display) {
+            display.setMode(args.mode)
+        } else if (actionType === "timepiece.rotation-lock" && display) {
+            display.setRotationLocked(!display.rotationLocked)
         } else if (actionType === "timepiece.vpn-disconnect" && network) {
             network.disconnectVpn()
         } else if (actionType === "timepiece.configure") {
@@ -3935,7 +3964,7 @@ Item {
             // the pie (listHold).
             root.listHoldFired = false
             const aimed = root.openPie === "status" && pie.levels.length === 1 && !controls.controlActive ? root.aimedSliceId() : ""
-            if (aimed === "wifi" || aimed === "bluetooth" || aimed === "nightlight") {
+            if (aimed === "wifi" || aimed === "bluetooth" || aimed === "nightlight" || (aimed === "brightness" && root.displayList)) {
                 // The networks are read from the press on, so the list is
                 // often in by the time the hold opens it (open point 46).
                 if (aimed === "wifi" && root.network) root.network.scan()
