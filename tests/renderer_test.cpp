@@ -2593,7 +2593,9 @@ private Q_SLOTS:
             always << v.toMap().value(QStringLiteral("id")).toString();
         }
         QVERIFY(!always.contains(QStringLiteral("bluetooth")));
-        QCOMPARE(always.mid(0, 5).join(u'|'), QStringLiteral("volume|microphone|network|vpn|battery"));
+        // The on-screen keyboard is offered too: a Steam Deck's trackpads are
+        // mice, so KWin is not in tablet mode there (missing tools 13).
+        QCOMPARE(always.mid(0, 6).join(u'|'), QStringLiteral("volume|microphone|network|vpn|keyboard|battery"));
     }
 
     // The maintainer, 2026-12-13: "System tray apps like bluetooth, wifi,
