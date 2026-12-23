@@ -2489,7 +2489,7 @@ private Q_SLOTS:
         };
         const auto [order, descriptions] = slices();
         QCOMPARE(order, QStringLiteral("Power save|Balanced|Performance|Brightness|Keyboard light|Keep awake|Other batteries|Power settings…"));
-        QCOMPARE(descriptions.value(QStringLiteral("Keep awake")), QStringLiteral("Kept awake by Video Player"));
+        QCOMPARE(descriptions.value(QStringLiteral("Keep awake")), QStringLiteral("Video Player"));
         QCOMPARE(descriptions.value(QStringLiteral("Other batteries")), QStringLiteral("2 devices"));
         QCOMPARE(descriptions.value(QStringLiteral("Power settings…")), QStringLiteral("Battery health 87%"));
         // Other batteries opens the list.

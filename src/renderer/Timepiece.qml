@@ -806,7 +806,9 @@ Item {
                 more.push(dialItem("keyboard", "Keyboard light", "tt-keyboard", "keyboard-brightness"))
             const awake = flipItem("keep-awake", "Keep awake", "tt-sun", "keep-awake")
             const apps = power && power.inhibitors ? power.inhibitors : []
-            if (apps.length) awake.description = "Kept awake by " + apps.join(", ")
+            // The apps by name: short enough for a fan's hub ("Keep awake /
+            // Video Player").
+            if (apps.length) awake.description = apps.join(", ")
             more.push(awake)
             const others = power && power.batteries ? power.batteries : []
             if (others.length)

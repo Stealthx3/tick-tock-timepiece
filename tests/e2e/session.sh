@@ -2504,11 +2504,11 @@ batterypie)
     "$TT_FAKE" move "$(cx "$g")" "$(cy "$g")" sleep 150 click left sleep 800
     check battery-pie ind:battery "$(prop OpenPie)"
     check battery-slices "Power save|Balanced|Performance|Brightness|Keyboard light|Keep awake|Other batteries|Power settings…" "$(prop Slices)"
-    checkmatch battery-states "*|Kept awake by Video Player|2 devices|Battery health 87%" "$(prop SliceDescriptions)"
+    checkmatch battery-states "*|Video Player|2 devices|Battery health 87%" "$(prop SliceDescriptions)"
     call Snapshot "string:$h/battery-pie.png"
     p=$(ask SlicePoint "string:Keep awake")
     "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 300
-    check keep-awake-hub "Kept awake by Video Player" "$(prop HubDescription)"
+    check keep-awake-hub "Video Player" "$(prop HubDescription)"
     call Snapshot "string:$h/battery-keep-awake.png"
     # Keep awake holds sleep and screen locking (a click flips it, rule 2.26).
     "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 800
