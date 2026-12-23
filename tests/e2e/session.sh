@@ -2511,7 +2511,7 @@ batterypie)
     check keep-awake-hub "Kept awake by Video Player" "$(prop HubDescription)"
     call Snapshot "string:$h/battery-keep-awake.png"
     # Keep awake holds sleep and screen locking (a click flips it, rule 2.26).
-    "$TT_FAKE" click left sleep 800
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 800
     check keep-awake-holds 2 "$(grep -c ' Inhibit (' "$h/fakepower.log")"
     p=$(ask SlicePoint "string:Other batteries")
     "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 700

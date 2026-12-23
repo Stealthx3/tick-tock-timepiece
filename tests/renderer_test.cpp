@@ -202,10 +202,10 @@ private Q_SLOTS:
                 property list<QtObject> testBindings: [
                     MemoryBinding { objectName: "volume"; bindingId: "output-volume"; toggleBindingId: "output-mute"; current: 0.5; step: 0.02; page: 0.1; unit: "%"; hasToggle: true },
                     MemoryBinding { objectName: "brightness"; bindingId: "screen-brightness"; current: 0.6; step: 0.05; unit: "%" },
-                    MemoryBinding { objectName: "keyboard"; bindingId: "keyboard-brightness"; current: 0.5; step: 0.5; unit: "%" },
-                    MemoryBinding { objectName: "awake"; bindingId: "keep-awake"; current: 0; step: 1 },
                     MemoryBinding { objectName: "dnd"; bindingId: "do-not-disturb"; current: 0; step: 1 },
-                    MemoryBinding { objectName: "nightlight"; bindingId: "night-light-on"; current: 1; step: 1 }
+                    MemoryBinding { objectName: "nightlight"; bindingId: "night-light-on"; current: 1; step: 1 },
+                    MemoryBinding { objectName: "keyboard"; bindingId: "keyboard-brightness"; current: 0.5; step: 0.5; unit: "%"; present: true },
+                    MemoryBinding { objectName: "awake"; bindingId: "keep-awake"; current: 0; step: 1 }
                 ]
                 // Power profiles as the host provides them (statusbindings.h).
                 QtObject {
@@ -2434,6 +2434,14 @@ private Q_SLOTS:
         QObject *power = m_root->property("power").value<QObject *>();
         QObject *pie = m_view->property("pie").value<QObject *>();
         m_view->setProperty("power", QVariant::fromValue(power));
+        // The host's bindings, the keyboard light and Keep awake among them.
+        const QVariant bindingsBefore = m_view->property("bindings");
+        QQmlListReference list(m_root.data(), "testBindings");
+        QList<QObject *> bs;
+        for (qsizetype i = 0; i < list.count(); ++i) {
+            bs << list.at(i);
+        }
+        m_view->setProperty("bindings", QVariant::fromValue(bs));
         // The fake has a battery, which shows while it exists unless Plasma
         // hides it: hidden here, so rule 4.12 decides.
         m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("hidden"), QStringList{QStringLiteral("org.kde.plasma.battery")}}});
@@ -2446,6 +2454,7 @@ private Q_SLOTS:
             power->setProperty("health", -1);
             m_view->setProperty("plasmaTray", QVariantMap{});
             m_view->setProperty("power", QVariant::fromValue<QObject *>(nullptr));
+            m_view->setProperty("bindings", bindingsBefore);
         });
         const auto shows = [&] {
             for (const QVariant &v : m_view->property("visibleStatus").toList()) {
@@ -2822,7 +2831,7 @@ private Q_SLOTS:
         QCOMPARE(open(QStringLiteral("bluetooth")), QStringLiteral("Bluetooth|Headset|Mouse|Bluetooth settings…"));
         QCOMPARE(open(QStringLiteral("vpn")), QStringLiteral("Disconnect|Network settings…"));
         QSignalSpy pages(m_view, SIGNAL(settingsRequested(QString)));
-        QVERIFY(open(QStringLiteral("battery")).endsWith(QStringLiteral("Brightness|Keyboard light|Keep awake|Power settings…")));
+        QVERIFY(open(QStringLiteral("battery")).endsWith(QStringLiteral("Brightness|Keep awake|Power settings…")));
         p = slicePoint(pie, QStringLiteral("Power settings…"));
         QTest::mouseMove(w, p);
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
@@ -3261,8 +3270,8 @@ private Q_SLOTS:
         }
         m_view->setProperty("bindings", QVariant::fromValue(bs));
         m_view->setProperty("power", m_root->property("power"));
-        QCOMPARE(QQmlListReference(m_view->property("controls").value<QObject *>(), "bindings").count(), 4);
-        QCOMPARE(bs.size(), 4);
+        QCOMPARE(QQmlListReference(m_view->property("controls").value<QObject *>(), "bindings").count(), 6);
+        QCOMPARE(bs.size(), 6);
         QObject *volume = bs.at(0), *dnd = bs.at(2), *nightlight = bs.at(3);
         QObject *pie = m_view->property("pie").value<QObject *>();
         QObject *controls = m_view->property("controls").value<QObject *>();
