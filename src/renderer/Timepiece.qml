@@ -257,9 +257,10 @@ Item {
     /// The keyboard layouts, from the host (keyboardlayouts.h, KWin's
     /// org.kde.keyboard): `available`, `layouts` ({ code, name }), `current`,
     /// `setLayout(index)`, `next()`. Null: its glyph never shows.
-    property var layouts: null
-    readonly property var layoutList: layouts && layouts.available && layouts.layouts ? layouts.layouts : []
-    readonly property string layoutCode: layouts && layouts.current >= 0 && layouts.current < layoutList.length ? layoutList[layouts.current].code : ""
+    property var keyboardLayouts: null
+    readonly property var layoutList: keyboardLayouts && keyboardLayouts.available && keyboardLayouts.layouts ? keyboardLayouts.layouts : []
+    readonly property int layoutCurrent: keyboardLayouts ? keyboardLayouts.current : -1
+    readonly property string layoutCode: layoutCurrent >= 0 && layoutCurrent < layoutList.length ? layoutList[layoutCurrent].code : ""
     /// Removable devices, from the host (removabledevices.h, Solid, as
     /// Plasma's Disks & Devices): `devices` (a list of { id, label, kind,
     /// icon, ejectable, busy, error, usedPercent, fullness, volumes: [{ id,
@@ -753,7 +754,7 @@ Item {
         }
         if (id === "microphone") return microphone && microphone.apps && microphone.apps.length ? microphone.apps.join(", ") : "In use"
         if (id === "vpn") return network && network.vpnName ? network.vpnName : "Off"
-        if (id === "layout") return layouts && layouts.current >= 0 && layouts.current < layoutList.length ? layoutList[layouts.current].name : unknownValue
+        if (id === "layout") return layoutCurrent >= 0 && layoutCurrent < layoutList.length ? layoutList[layoutCurrent].name : unknownValue
         if (id === "devices") return deviceList.length === 1 ? deviceState(deviceList[0]) : deviceList.length + " devices"
         if (id === "battery") return power && power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : unknownValue
         return ""
@@ -799,7 +800,7 @@ Item {
             // Each layout, the one in use checked (a radio group), then the
             // settings; more than seven becomes a reel (rule 2.21).
             return layoutList.map((l, i) => menuItem("l" + i, l.name, "tt-keyboard", "timepiece.layout", { index: i },
-                                                     { checked: i === layouts.current, description: l.code }))
+                                                     { checked: i === layoutCurrent, description: l.code }))
                 .concat([settingsItem("Keyboard settings…", "kcm_keyboard")])
         if (id === "vpn")
             return [menuItem("disconnect", "Disconnect", "tt-off", "timepiece.vpn-disconnect", {},
@@ -2552,8 +2553,8 @@ Item {
             devices.unmount(args.id)
         } else if (actionType === "devices.remove" && devices) {
             devices.safelyRemove(args.id)
-        } else if (actionType === "timepiece.layout" && layouts) {
-            layouts.setLayout(args.index)
+        } else if (actionType === "timepiece.layout" && keyboardLayouts) {
+            keyboardLayouts.setLayout(args.index)
         } else if (actionType === "timepiece.vpn-disconnect" && network) {
             network.disconnectVpn()
         } else if (actionType === "timepiece.configure") {

@@ -2453,7 +2453,7 @@ private Q_SLOTS:
                 QMetaObject::invokeMethod(pie, "dismiss");
             }
             layouts->setProperty("current", 0);
-            m_view->setProperty("layouts", QVariant::fromValue<QObject *>(nullptr));
+            m_view->setProperty("keyboardLayouts", QVariant::fromValue<QObject *>(nullptr));
         });
         const auto glyph = [&]() -> QString {
             for (const QVariant &v : m_view->property("visibleStatus").toList()) {
@@ -2466,7 +2466,7 @@ private Q_SLOTS:
         QCOMPARE(glyph(), QStringLiteral("(none)"));
         // One layout: nothing to switch, no glyph.
         layouts->setProperty("layouts", QVariantList{QVariantMap{{QStringLiteral("code"), QStringLiteral("us")}, {QStringLiteral("name"), QStringLiteral("English (US)")}}});
-        m_view->setProperty("layouts", QVariant::fromValue(layouts));
+        m_view->setProperty("keyboardLayouts", QVariant::fromValue(layouts));
         QCOMPARE(glyph(), QStringLiteral("(none)"));
         layouts->setProperty("layouts", QVariantList{QVariantMap{{QStringLiteral("code"), QStringLiteral("us")}, {QStringLiteral("name"), QStringLiteral("English (US)")}},
                                                      QVariantMap{{QStringLiteral("code"), QStringLiteral("de")}, {QStringLiteral("name"), QStringLiteral("German")}}});
