@@ -214,6 +214,8 @@ Item {
     /// Configure… was chosen in the Timepiece pie: the host opens the tray
     /// settings window (rule 4.15).
     signal configureRequested()
+    /// Hotspot details (missing tools 7): the host shows them in a window.
+    signal hotspotDetailsRequested()
     /// "Notification settings…": the host opens System Settings there.
     signal notificationSettingsRequested()
     /// An indicator pie asks for a System Settings page (a KCM's name).
@@ -775,10 +777,12 @@ Item {
             // 2.21): up to three networks, else two and the rest in a
             // submenu. PLACEHOLDER wording.
             const tail = [flipItem("airplane", "Airplane mode", "network-flightmode-on", "airplane-mode")]
-            const spot = flipItem("hotspot", "Hotspot", "tt-hotspot", "hotspot")
-            if (network && network.hotspot && network.hotspotPassword)
-                spot.description = network.hotspotName + " · " + network.hotspotPassword
-            tail.push(spot)
+            tail.push(flipItem("hotspot", "Hotspot", "tt-hotspot", "hotspot"))
+            // While it is up: its details, the whole password and a QR code
+            // to join, in a window of their own (the maintainer, 2026-12-22).
+            if (network && network.hotspot)
+                tail.push(menuItem("hotspot-details", "Hotspot details", "tt-hotspot", "timepiece.hotspot-details", {},
+                                   { description: network.hotspotName }))
             const vpns = network && network.vpnConnections ? network.vpnConnections : []
             if (vpns.length)
                 tail.push({ id: "vpns", label: "VPN", icon: "tt-vpn", description: network.vpn ? network.vpnName : "Off",
@@ -2596,6 +2600,8 @@ Item {
             devices.unmount(args.id)
         } else if (actionType === "devices.remove" && devices) {
             devices.safelyRemove(args.id)
+        } else if (actionType === "timepiece.hotspot-details") {
+            hotspotDetailsRequested()
         } else if (actionType === "timepiece.vpn-connect" && network) {
             network.activate(args.path)
         } else if (actionType === "timepiece.vpn-disconnect" && network) {

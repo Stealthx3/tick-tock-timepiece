@@ -2600,18 +2600,25 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(network, "answerScan"));
         network->setProperty("networks", six);
         QMetaObject::invokeMethod(network, "networksChanged");
-        QTRY_COMPARE(labels(), QStringLiteral("Wi-Fi|Net 0|Net 1|More networks|Airplane mode|Hotspot|VPN|Network settings…"));
+        QTRY_COMPARE(labels(), QStringLiteral("Wi-Fi|Net 0|More networks|Airplane mode|Hotspot|Hotspot details|VPN|Network settings…"));
         keepPicture(w, QStringLiteral("network-pie"));
-        // Aimed, the hotspot names itself and its password.
+        // While it is up, Hotspot details names it (its password is in the window).
         for (int i = 0; i < 10; ++i) {
             QVariant aimed;
             QMetaObject::invokeMethod(m_view, "aimedSliceId", Q_RETURN_ARG(QVariant, aimed));
-            if (aimed.toString() == QStringLiteral("hotspot")) {
+            if (aimed.toString() == QStringLiteral("hotspot-details")) {
                 break;
             }
             QMetaObject::invokeMethod(pie, "step", Q_ARG(int, 1));
         }
-        QCOMPARE(pie->property("hubDescription").toString(), QStringLiteral("Desk-hotspot · 0123ABCD"));
+        QCOMPARE(pie->property("hubDescription").toString(), QStringLiteral("Desk-hotspot"));
+        QSignalSpy details(m_view, SIGNAL(hotspotDetailsRequested()));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 5));
+        QTRY_COMPARE(details.count(), 1);
+        QVariant reopened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, reopened), Q_ARG(QVariant, QStringLiteral("network")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
         keepPicture(w, QStringLiteral("network-hotspot"));
         // The VPNs: choosing one connects it.
         QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 6));
@@ -2619,6 +2626,45 @@ private Q_SLOTS:
         keepPicture(w, QStringLiteral("network-vpns"));
         QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 1));
         QTRY_COMPARE(network->property("lastActivated").toString(), QStringLiteral("/s/2"));
+    }
+
+    // Hotspot details (the maintainer, 2026-12-22): the name, the whole
+    // password and a QR code to join, in a window of their own; it empties
+    // when the hotspot goes off. The password is never printed: compared
+    // with QVERIFY, which shows no values.
+    void hotspotDetailsCard()
+    {
+        QObject *network = m_root->property("network").value<QObject *>();
+        m_view->setProperty("network", QVariant::fromValue(network));
+        network->setProperty("hotspot", true);
+        auto reset = qScopeGuard([&] {
+            network->setProperty("hotspot", false);
+            m_view->setProperty("network", QVariant::fromValue<QObject *>(nullptr));
+        });
+        QQmlComponent component(qmlEngine(m_root.data()));
+        component.setData(R"(import QtQuick
+            import org.ticktock.timepiece
+            Window {
+                property alias timepiece: card.timepiece
+                property alias card: card
+                width: 360; height: 440; visible: true
+                HotspotCard { id: card; anchors.fill: parent; timepiece: null }
+            })", QUrl());
+        std::unique_ptr<QObject> window(component.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
+        QVERIFY2(window, qPrintable(component.errorString()));
+        QObject *card = window->property("card").value<QObject *>();
+        QVERIFY(card->property("up").toBool());
+        QCOMPARE(card->property("name").toString(), QStringLiteral("Desk-hotspot"));
+        QVERIFY(card->property("password").toString() == network->property("hotspotPassword").toString());
+        QVERIFY(card->property("qrText").toString()
+                == QString(QStringLiteral("WIFI:T:WPA;S:Desk-hotspot;P:") + network->property("hotspotPassword").toString() + QStringLiteral(";;")));
+        auto *w = qobject_cast<QQuickWindow *>(window.get());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        keepPicture(w, QStringLiteral("hotspot-details"));
+        QSignalSpy closing(card, SIGNAL(closeRequested()));
+        network->setProperty("hotspot", false);
+        QCOMPARE(closing.count(), 1);
+        QVERIFY(card->property("password").toString().isEmpty());
     }
 
     void statusSourcesShow()
