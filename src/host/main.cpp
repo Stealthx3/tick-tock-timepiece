@@ -35,6 +35,10 @@
 #include "statussources.h"
 #include "keyboardlayouts.h"
 #include "onscreenkeyboard.h"
+#include "vaults.h"
+#ifdef TICKTOCK_TIMEPIECE_HAVE_PRINTING
+#include "printjobs.h"
+#endif
 #ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
 #include "audiodevices.h"
 #include "microphonestatus.h"
@@ -2456,6 +2460,12 @@ int main(int argc, char **argv)
     timepiece->setProperty("keyboardLayouts", QVariant::fromValue<QObject *>(&layouts));
     OnScreenKeyboard onScreenKeyboard; // the on-screen keyboard glyph (missing tools 13)
     timepiece->setProperty("onScreenKeyboard", QVariant::fromValue<QObject *>(&onScreenKeyboard));
+    Vaults vaults; // the vault glyph (missing tools 18)
+    timepiece->setProperty("vaults", QVariant::fromValue<QObject *>(&vaults));
+#ifdef TICKTOCK_TIMEPIECE_HAVE_PRINTING
+    PrintJobs printJobs; // the printer glyph (missing tools 17)
+    timepiece->setProperty("printJobs", QVariant::fromValue<QObject *>(&printJobs));
+#endif
 #ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
     MicrophoneStatus microphone;
     AudioDevices audio;

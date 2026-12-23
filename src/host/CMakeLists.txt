@@ -29,7 +29,7 @@ add_executable(tick-tock-timepiece
     dbusmenu.cpp dbusmenu.h
     statusbindings.cpp statusbindings.h
     statussources.cpp statussources.h keyboardlayouts.cpp keyboardlayouts.h
-    onscreenkeyboard.cpp onscreenkeyboard.h
+    onscreenkeyboard.cpp onscreenkeyboard.h vaults.cpp vaults.h
     homelink.cpp homelink.h
     homemusic.cpp homemusic.h
     windowslink.cpp windowslink.h dbusintrospection.h
@@ -132,6 +132,16 @@ if(KF6Screen_FOUND)
     target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_HAVE_DISPLAY=1)
 endif()
 set(TICKTOCK_TIMEPIECE_HAVE_DISPLAY ${KF6Screen_FOUND} PARENT_SCOPE)
+# The printer glyph (missing tools 17, the maintainer approved 2026-12-22):
+# libcups, as Plasma's printer applet; without it, no glyph.
+find_package(Cups QUIET)
+add_feature_info(Cups Cups_FOUND "the printer glyph: one's own print jobs (libcups)")
+if(Cups_FOUND)
+    target_sources(tick-tock-timepiece PRIVATE printjobs.cpp printjobs.h)
+    target_link_libraries(tick-tock-timepiece PRIVATE Cups::Cups)
+    target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_HAVE_PRINTING=1)
+endif()
+set(TICKTOCK_TIMEPIECE_HAVE_PRINTING ${Cups_FOUND} PARENT_SCOPE)
 if(TARGET TickTock::ContextPiesHost)
     target_link_libraries(tick-tock-timepiece PRIVATE TickTock::ContextPiesHost)
     target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_HAVE_CONTEXTPIES=1)
