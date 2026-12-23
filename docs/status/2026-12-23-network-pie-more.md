@@ -12,7 +12,6 @@ All three work the way Plasma's network applet (plasma-nm) does.
   - While it is on, the Network glyph shows as an airplane (`network-flightmode-on`) and its hub reads "Airplane mode".
 - **Hotspot (line 7):** a flip, `hotspot`.
   - On, it starts a volatile access point connection on the Wi-Fi device: shared IPv4, WPA2, plasma-nm's `HotspotName` and `HotspotPassword`. When no password is kept yet, one is made as plasma-nm makes it (26 hex digits) and kept for both.
-  - Its second line shows the name and password while it is up.
   - The hotspot's connection is no longer taken for the network joined.
   - It is dimmed without Wi-Fi.
 - **VPN (line 8):** a slice opening the saved VPN and WireGuard connections. Choosing one connects it; the connected one disconnects. They are read again when the pie opens.
@@ -30,8 +29,9 @@ All three work the way Plasma's network applet (plasma-nm) does.
 - `renderer.timepiece`, `networkPieMore`: airplane mode shows the glyph and its hub; six networks, the hotspot and two VPNs in eight slots; the hotspot's second line; choosing a VPN. It also saves the pictures, through a new helper (`keepPicture`, when `TICKTOCK_TEST_KEEP` is set).
 - All pass in a whole-shell build in `ticktock-dev:arch-plasma` (2026-12-23; the Dell was unreachable).
 
+- **Hotspot details** (the maintainer, 2026-12-22): while the hotspot is up, a Hotspot details slice opens a window of its own, as Tray settings (`HotspotCard.qml`). It shows the name, the whole password readable, and a QR code a phone scans to join (`WIFI:T:WPA;S:<name>;P:<password>;;`, through KDE's Prison, loaded only where installed). It closes when the hotspot goes off. The password is never logged or printed by the tests.
+
 ## Open points
 
-- **The hotspot's password is too long for a fan's hub:** Plasma's is 26 characters, and the hub cuts it short. Plasma shows it in its applet with a QR code. A decision for the maintainer: a hotspot details slice, or the password alone as the second line.
 - **Icons:** Ember has `tt-hotspot`, `tt-vpn`, `tt-wifi`. Missing, Breeze stands in: airplane mode (`network-flightmode-on`), for the slice and the glyph. For the icon thread.
 - This branch and #195 (battery) both add test bindings and both change the binding count in `statusPieControls`; the second to merge needs main merged in.
