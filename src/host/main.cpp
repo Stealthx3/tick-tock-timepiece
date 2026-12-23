@@ -33,6 +33,7 @@
 #include "mediawatcher.h"
 #include "statusbindings.h"
 #include "statussources.h"
+#include "onscreenkeyboard.h"
 #ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
 #include "audiodevices.h"
 #include "microphonestatus.h"
@@ -2444,6 +2445,8 @@ int main(int argc, char **argv)
     timepiece->setProperty("network", QVariant::fromValue<QObject *>(&network));
     BluetoothStatus bluetooth;
     timepiece->setProperty("bluetooth", QVariant::fromValue<QObject *>(&bluetooth));
+    OnScreenKeyboard onScreenKeyboard; // the on-screen keyboard glyph (missing tools 13)
+    timepiece->setProperty("onScreenKeyboard", QVariant::fromValue<QObject *>(&onScreenKeyboard));
 #ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
     MicrophoneStatus microphone;
     AudioDevices audio;

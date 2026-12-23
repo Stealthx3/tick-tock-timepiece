@@ -24,6 +24,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQuickTest/quicktest.h>
+#include <QDir>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -119,6 +120,19 @@ QStringList labels(QObject *pie)
 }
 } // namespace
 
+/// A picture of the window for the maintainer, when TICKTOCK_TEST_KEEP
+/// names a folder: <folder>/renderer/<name>.png. Nothing otherwise.
+void keepPicture(QQuickWindow *w, const QString &name)
+{
+    const QString dir = qEnvironmentVariable("TICKTOCK_TEST_KEEP");
+    if (dir.isEmpty() || !w) {
+        return;
+    }
+    QDir().mkpath(dir + QStringLiteral("/renderer"));
+    QTest::qWait(300); // the pie's opening has settled
+    w->grabWindow().save(dir + QStringLiteral("/renderer/") + name + QStringLiteral(".png"));
+}
+
 class RendererTest : public QObject
 {
     Q_OBJECT
@@ -143,6 +157,18 @@ private Q_SLOTS:
                 property alias network: fakeNetwork
                 property alias bluetooth: fakeBluetooth
                 property alias microphone: fakeMicrophone
+                property alias onScreenKeyboard: fakeKeyboard
+                // KWin's on-screen keyboard as the host provides it (onscreenkeyboard.h).
+                QtObject {
+                    id: fakeKeyboard
+                    property bool available: true
+                    property bool visible: false
+                    property int mode: 1
+                    property bool tabletMode: false
+                    function show() { visible = true }
+                    function hide() { visible = false }
+                    function setMode(m) { mode = m }
+                }
                 property alias devices: fakeDevices
                 // Removable devices as the host provides them (removabledevices.h).
                 QtObject {
@@ -2412,6 +2438,65 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(controls, "pull", Q_ARG(qreal, 1.0));
         QMetaObject::invokeMethod(controls, "pull", Q_ARG(qreal, 0.0));
         QTRY_COMPARE(devices->property("calls").toStringList(), QStringList{QStringLiteral("remove stick")});
+    }
+
+    // Missing tools 13 (the maintainer approved, 2026-12-22): the on-screen
+    // keyboard's glyph in tablet mode or while it is up; its pie shows or
+    // hides it and sets when it comes by itself.
+    void onScreenKeyboardGlyph()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *keyboard = m_root->property("onScreenKeyboard").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_view->setProperty("onScreenKeyboard", QVariant::fromValue(keyboard));
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            keyboard->setProperty("tabletMode", false);
+            keyboard->setProperty("visible", false);
+            keyboard->setProperty("mode", 1);
+            m_view->setProperty("onScreenKeyboard", QVariant::fromValue<QObject *>(nullptr));
+        });
+        const auto shows = [&] {
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                if (v.toMap().value(QStringLiteral("id")).toString() == QStringLiteral("keyboard")) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const auto labels = [&] {
+            QStringList out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out << v.toMap().value(QStringLiteral("label")).toString() + (v.toMap().value(QStringLiteral("checked")).toBool() ? QStringLiteral("*") : QString());
+            }
+            return out.join(u'|');
+        };
+        QVERIFY(!shows());
+        keyboard->setProperty("tabletMode", true);
+        QVERIFY(shows());
+        QTest::qWait(400);
+        QVariant opened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("keyboard")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QCOMPARE(labels(), QStringLiteral("Show keyboard|Never by itself|With touch*|Always|On-screen keyboard settings…"));
+        keepPicture(w, QStringLiteral("keyboard-pie"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 0));
+        QTRY_VERIFY(keyboard->property("visible").toBool());
+        // Up, out of tablet mode: still shown, and it hides.
+        keyboard->setProperty("tabletMode", false);
+        QVERIFY(shows());
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("keyboard")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QVERIFY(labels().startsWith(QStringLiteral("Hide keyboard|")));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 3)); // Always
+        QTRY_COMPARE(keyboard->property("mode").toInt(), 2);
+        keyboard->setProperty("visible", false);
+        QVERIFY(!shows());
     }
 
     void statusSourcesShow()
