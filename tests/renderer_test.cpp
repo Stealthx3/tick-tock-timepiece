@@ -24,6 +24,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQuickTest/quicktest.h>
+#include <QDir>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -119,6 +120,19 @@ QStringList labels(QObject *pie)
 }
 } // namespace
 
+/// A picture of the window for the maintainer, when TICKTOCK_TEST_KEEP
+/// names a folder: <folder>/renderer/<name>.png. Nothing otherwise.
+void keepPicture(QQuickWindow *w, const QString &name)
+{
+    const QString dir = qEnvironmentVariable("TICKTOCK_TEST_KEEP");
+    if (dir.isEmpty() || !w) {
+        return;
+    }
+    QDir().mkpath(dir + QStringLiteral("/renderer"));
+    QTest::qWait(300); // the pie's opening has settled
+    w->grabWindow().save(dir + QStringLiteral("/renderer/") + name + QStringLiteral(".png"));
+}
+
 class RendererTest : public QObject
 {
     Q_OBJECT
@@ -143,6 +157,18 @@ private Q_SLOTS:
                 property alias network: fakeNetwork
                 property alias bluetooth: fakeBluetooth
                 property alias microphone: fakeMicrophone
+                property alias display: fakeDisplay
+                // The screens' layout as the host provides it (displaylayout.h).
+                QtObject {
+                    id: fakeDisplay
+                    property bool available: true
+                    property int screens: 2
+                    property string mode: "extend"
+                    property bool canRotate: true
+                    property bool rotationLocked: false
+                    function setMode(m) { mode = m }
+                    function setRotationLocked(on) { rotationLocked = on }
+                }
                 property alias devices: fakeDevices
                 // Removable devices as the host provides them (removabledevices.h).
                 QtObject {
@@ -2412,6 +2438,57 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(controls, "pull", Q_ARG(qreal, 1.0));
         QMetaObject::invokeMethod(controls, "pull", Q_ARG(qreal, 0.0));
         QTRY_COMPARE(devices->property("calls").toStringList(), QStringList{QStringLiteral("remove stick")});
+    }
+
+    // Missing tools 14 (the maintainer approved, 2026-12-22): holding
+    // Brightness in the status pie opens the Display list: Extend, Mirror,
+    // one screen, rotation lock and Display settings….
+    void displayListOnBrightness()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *display = m_root->property("display").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_view->setProperty("display", QVariant::fromValue(display));
+        m_view->setProperty("holdMs", 150);
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            display->setProperty("mode", QStringLiteral("extend"));
+            display->setProperty("rotationLocked", false);
+            m_view->setProperty("display", QVariant::fromValue<QObject *>(nullptr));
+            m_view->setProperty("holdMs", 600);
+        });
+        const auto labels = [&] {
+            QStringList out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out << v.toMap().value(QStringLiteral("label")).toString() + (v.toMap().value(QStringLiteral("checked")).toBool() ? QStringLiteral("*") : QString());
+            }
+            return out.join(u'|');
+        };
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QTRY_VERIFY(pie->property("open").toBool());
+        const QPoint p = slicePoint(pie, QStringLiteral("Brightness"));
+        QTest::mouseMove(w, p);
+        QTest::mousePress(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("list:display"));
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        QCOMPARE(labels(), QStringLiteral("Extend*|Mirror|This screen only|Other screen only|Rotation lock|Display settings…"));
+        keepPicture(w, QStringLiteral("display-list"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 1)); // Mirror
+        QTRY_COMPARE(display->property("mode").toString(), QStringLiteral("mirror"));
+        // One screen and no sensor: nothing to choose, so a hold on
+        // Brightness opens nothing (its dial is a click away).
+        if (pie->property("open").toBool()) {
+            QMetaObject::invokeMethod(pie, "dismiss");
+        }
+        display->setProperty("screens", 1);
+        display->setProperty("canRotate", false);
+        QVERIFY(!m_view->property("displayList").toBool());
+        display->setProperty("screens", 2);
+        display->setProperty("canRotate", true);
     }
 
     void statusSourcesShow()

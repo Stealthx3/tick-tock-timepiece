@@ -123,6 +123,13 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_statusbindings_test PRIVATE Qt6::DBus Qt6::Test KF6::ConfigCore)
     add_test(NAME tick-tock-timepiece.host.status-bindings
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_statusbindings_test>)
+    if(TICKTOCK_TIMEPIECE_HAVE_DISPLAY)
+        # The Display list's layouts (missing tools 14).
+        add_executable(timepiece_displaylayout_test host/displaylayout_test.cpp ${PROJECT_SOURCE_DIR}/src/host/displaylayout.cpp)
+        target_include_directories(timepiece_displaylayout_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+        target_link_libraries(timepiece_displaylayout_test PRIVATE Qt6::Test KF6::Screen)
+        add_test(NAME tick-tock-timepiece.host.display-layout COMMAND timepiece_displaylayout_test)
+    endif()
     add_executable(timepiece_plasmatray_test host/plasmatray_test.cpp ${PROJECT_SOURCE_DIR}/src/host/plasmatray.cpp)
     target_include_directories(timepiece_plasmatray_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
     target_link_libraries(timepiece_plasmatray_test PRIVATE Qt6::Test KF6::ConfigCore)
