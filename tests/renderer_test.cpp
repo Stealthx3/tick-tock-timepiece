@@ -2620,8 +2620,16 @@ private Q_SLOTS:
                                   Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
         QTRY_VERIFY(pie->property("open").toBool());
         keepPicture(w, QStringLiteral("network-hotspot"));
-        // The VPNs: choosing one connects it.
-        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 6));
+        // The VPNs: choosing one connects it. (Reopened, the pie scans again,
+        // so the VPN slice is found by its name, not its place.)
+        int vpnIndex = -1;
+        for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+            if (v.toMap().value(QStringLiteral("label")).toString() == QStringLiteral("VPN")) {
+                vpnIndex = v.toMap().value(QStringLiteral("index")).toInt();
+            }
+        }
+        QVERIFY(vpnIndex >= 0);
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, vpnIndex));
         QTRY_COMPARE(labels(), QStringLiteral("Work|Tunnel"));
         keepPicture(w, QStringLiteral("network-vpns"));
         QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 1));
