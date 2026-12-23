@@ -542,12 +542,13 @@ void NetworkStatus::setHotspot(bool on)
         return;
     }
     // Plasma's name and password; a password made as Plasma makes it (26
-    // hex digits) when none is kept, and kept for both.
+    // hex digits, from the system's secure random source) when none is
+    // kept, and kept for both.
     KConfigGroup group(KSharedConfig::openConfig(u"plasma-nm"_s), u"General"_s);
     QString password = group.readEntry("HotspotPassword", QString());
     if (password.isEmpty()) {
         for (int i = 0; i < 26; ++i) {
-            password += QString::number(QRandomGenerator::global()->bounded(16), 16).toUpper();
+            password += QString::number(QRandomGenerator::system()->bounded(16), 16).toUpper();
         }
         group.writeEntry("HotspotPassword", password, KConfigBase::Notify);
         group.sync();
