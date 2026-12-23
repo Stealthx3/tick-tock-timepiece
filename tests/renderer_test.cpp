@@ -24,6 +24,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQuickTest/quicktest.h>
+#include <QDir>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -119,6 +120,19 @@ QStringList labels(QObject *pie)
 }
 } // namespace
 
+/// A picture of the window for the maintainer, when TICKTOCK_TEST_KEEP
+/// names a folder: <folder>/renderer/<name>.png. Nothing otherwise.
+void keepPicture(QQuickWindow *w, const QString &name)
+{
+    const QString dir = qEnvironmentVariable("TICKTOCK_TEST_KEEP");
+    if (dir.isEmpty() || !w) {
+        return;
+    }
+    QDir().mkpath(dir + QStringLiteral("/renderer"));
+    QTest::qWait(300); // the pie's opening has settled
+    w->grabWindow().save(dir + QStringLiteral("/renderer/") + name + QStringLiteral(".png"));
+}
+
 class RendererTest : public QObject
 {
     Q_OBJECT
@@ -213,8 +227,8 @@ private Q_SLOTS:
                     MemoryBinding { objectName: "brightness"; bindingId: "screen-brightness"; current: 0.6; step: 0.05; unit: "%" },
                     MemoryBinding { objectName: "dnd"; bindingId: "do-not-disturb"; current: 0; step: 1 },
                     MemoryBinding { objectName: "nightlight"; bindingId: "night-light-on"; current: 1; step: 1 },
-                    MemoryBinding { objectName: "airplane"; bindingId: "airplane-mode"; current: 0; step: 1 },
-                    MemoryBinding { objectName: "hotspot"; bindingId: "hotspot"; current: 0; step: 1 }
+                    MemoryBinding { objectName: "airplane"; bindingId: "airplane-mode"; current: 0; step: 1; present: true },
+                    MemoryBinding { objectName: "hotspot"; bindingId: "hotspot"; current: 1; step: 1; present: true }
                 ]
                 // Power profiles as the host provides them (statusbindings.h).
                 QtObject {
@@ -2437,6 +2451,14 @@ private Q_SLOTS:
         QObject *airplane = m_root->findChild<QObject *>(QStringLiteral("airplane"));
         QVERIFY(airplane);
         m_view->setProperty("network", QVariant::fromValue(network));
+        // The host's bindings, Airplane mode and the hotspot among them.
+        const QVariant bindingsBefore = m_view->property("bindings");
+        QQmlListReference list(m_root.data(), "testBindings");
+        QList<QObject *> bs;
+        for (qsizetype i = 0; i < list.count(); ++i) {
+            bs << list.at(i);
+        }
+        m_view->setProperty("bindings", QVariant::fromValue(bs));
         auto reset = qScopeGuard([&] {
             if (pie->property("open").toBool()) {
                 QMetaObject::invokeMethod(pie, "dismiss");
@@ -2445,6 +2467,7 @@ private Q_SLOTS:
             network->setProperty("vpnConnections", QVariantList());
             network->setProperty("hotspot", false);
             m_view->setProperty("network", QVariant::fromValue<QObject *>(nullptr));
+            m_view->setProperty("bindings", bindingsBefore);
         });
         const auto labels = [&] {
             QStringList out;
@@ -2488,9 +2511,22 @@ private Q_SLOTS:
         network->setProperty("networks", six);
         QMetaObject::invokeMethod(network, "networksChanged");
         QTRY_COMPARE(labels(), QStringLiteral("Wi-Fi|Net 0|Net 1|More networks|Airplane mode|Hotspot|VPN|Network settings…"));
+        keepPicture(w, QStringLiteral("network-pie"));
+        // Aimed, the hotspot names itself and its password.
+        for (int i = 0; i < 10; ++i) {
+            QVariant aimed;
+            QMetaObject::invokeMethod(m_view, "aimedSliceId", Q_RETURN_ARG(QVariant, aimed));
+            if (aimed.toString() == QStringLiteral("hotspot")) {
+                break;
+            }
+            QMetaObject::invokeMethod(pie, "step", Q_ARG(int, 1));
+        }
+        QCOMPARE(pie->property("hubDescription").toString(), QStringLiteral("Desk-hotspot · 0123ABCD"));
+        keepPicture(w, QStringLiteral("network-hotspot"));
         // The VPNs: choosing one connects it.
         QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 6));
         QTRY_COMPARE(labels(), QStringLiteral("Work|Tunnel"));
+        keepPicture(w, QStringLiteral("network-vpns"));
         QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 1));
         QTRY_COMPARE(network->property("lastActivated").toString(), QStringLiteral("/s/2"));
     }
@@ -3267,8 +3303,8 @@ private Q_SLOTS:
         }
         m_view->setProperty("bindings", QVariant::fromValue(bs));
         m_view->setProperty("power", m_root->property("power"));
-        QCOMPARE(QQmlListReference(m_view->property("controls").value<QObject *>(), "bindings").count(), 4);
-        QCOMPARE(bs.size(), 4);
+        QCOMPARE(QQmlListReference(m_view->property("controls").value<QObject *>(), "bindings").count(), 6);
+        QCOMPARE(bs.size(), 6);
         QObject *volume = bs.at(0), *dnd = bs.at(2), *nightlight = bs.at(3);
         QObject *pie = m_view->property("pie").value<QObject *>();
         QObject *controls = m_view->property("controls").value<QObject *>();
