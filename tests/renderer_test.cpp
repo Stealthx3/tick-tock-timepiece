@@ -24,6 +24,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQuickTest/quicktest.h>
+#include <QDir>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -119,6 +120,19 @@ QStringList labels(QObject *pie)
 }
 } // namespace
 
+/// A picture of the window for the maintainer, when TICKTOCK_TEST_KEEP
+/// names a folder: <folder>/renderer/<name>.png. Nothing otherwise.
+void keepPicture(QQuickWindow *w, const QString &name)
+{
+    const QString dir = qEnvironmentVariable("TICKTOCK_TEST_KEEP");
+    if (dir.isEmpty() || !w) {
+        return;
+    }
+    QDir().mkpath(dir + QStringLiteral("/renderer"));
+    QTest::qWait(300); // the pie's opening has settled
+    w->grabWindow().save(dir + QStringLiteral("/renderer/") + name + QStringLiteral(".png"));
+}
+
 class RendererTest : public QObject
 {
     Q_OBJECT
@@ -143,6 +157,14 @@ private Q_SLOTS:
                 property alias network: fakeNetwork
                 property alias bluetooth: fakeBluetooth
                 property alias microphone: fakeMicrophone
+                property alias capture: fakeCapture
+                // The camera and the screen as the host provides them (capturestatus.h).
+                QtObject {
+                    id: fakeCapture
+                    property bool available: true
+                    property var cameraApps: []
+                    property var screenApps: []
+                }
                 property alias devices: fakeDevices
                 // Removable devices as the host provides them (removabledevices.h).
                 QtObject {
@@ -2412,6 +2434,59 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(controls, "pull", Q_ARG(qreal, 1.0));
         QMetaObject::invokeMethod(controls, "pull", Q_ARG(qreal, 0.0));
         QTRY_COMPARE(devices->property("calls").toStringList(), QStringList{QStringLiteral("remove stick")});
+    }
+
+    // Missing tools 9 and 10 (the maintainer approved, 2026-12-22): the
+    // camera and screen glyphs, amber while an app records from a camera or
+    // captures the screen, as the microphone's; their pies name the apps.
+    void cameraAndScreenGlyphs()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *capture = m_root->property("capture").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_view->setProperty("capture", QVariant::fromValue(capture));
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            capture->setProperty("cameraApps", QStringList());
+            capture->setProperty("screenApps", QStringList());
+            m_view->setProperty("capture", QVariant::fromValue<QObject *>(nullptr));
+        });
+        const auto live = [&]() {
+            QStringList out;
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                const QVariantMap m = v.toMap();
+                if (m.value(QStringLiteral("id")) == QStringLiteral("camera") || m.value(QStringLiteral("id")) == QStringLiteral("screen")) {
+                    out << m.value(QStringLiteral("id")).toString() + (m.value(QStringLiteral("live")).toBool() ? QStringLiteral(" amber") : QString());
+                }
+            }
+            return out.join(u'|');
+        };
+        QCOMPARE(live(), QString());
+        capture->setProperty("cameraApps", QStringList{QStringLiteral("Video Call")});
+        QCOMPARE(live(), QStringLiteral("camera amber"));
+        capture->setProperty("screenApps", QStringList{QStringLiteral("Recorder"), QStringLiteral("Video Call")});
+        QCOMPARE(live(), QStringLiteral("camera amber|screen amber"));
+        QTest::qWait(400);
+        keepPicture(w, QStringLiteral("capture-glyphs"));
+        QVariant opened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("screen")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QStringList labels;
+        for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+            labels << v.toMap().value(QStringLiteral("label")).toString();
+        }
+        QCOMPARE(labels.join(u'|'), QStringLiteral("Recorder|Video Call"));
+        QCOMPARE(pie->property("hubLabel").toString(), QStringLiteral("Screen sharing"));
+        keepPicture(w, QStringLiteral("capture-screen-pie"));
+        // Gone with the last app.
+        QMetaObject::invokeMethod(pie, "dismiss");
+        capture->setProperty("cameraApps", QStringList());
+        capture->setProperty("screenApps", QStringList());
+        QCOMPARE(live(), QString());
     }
 
     void statusSourcesShow()

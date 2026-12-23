@@ -90,6 +90,11 @@ Item {
     property var statusItems: [
         { id: "volume", label: "Volume", glyph: "V" },
         { id: "microphone", label: "Microphone", glyph: "M" },
+        // In amber while an app records from a camera or captures the screen,
+        // as the microphone (missing tools 9 and 10, the maintainer approved
+        // 2026-12-22).
+        { id: "camera", label: "Camera", glyph: "C" },
+        { id: "screen", label: "Screen sharing", glyph: "S" },
         { id: "network", label: "Network", glyph: "N" },
         { id: "bluetooth", label: "Bluetooth", glyph: "T" },
         { id: "vpn", label: "VPN", glyph: "P" },
@@ -250,6 +255,14 @@ Item {
     /// `available`, `inUse` (an app captures audio) and `apps` (their names).
     /// Null: its glyph never shows.
     property var microphone: null
+    /// The camera in use and the screen shared, from the host
+    /// (capturestatus.h, PipeWire): `available`, `cameraApps`, `screenApps`.
+    /// Null: their glyphs never show.
+    property var capture: null
+    function captureApps(id) {
+        if (!capture || !capture.available) return []
+        return (id === "camera" ? capture.cameraApps : capture.screenApps) || []
+    }
     /// Removable devices, from the host (removabledevices.h, Solid, as
     /// Plasma's Disks & Devices): `devices` (a list of { id, label, kind,
     /// icon, ejectable, busy, error, usedPercent, fullness, volumes: [{ id,
@@ -505,7 +518,7 @@ Item {
         if (i.id === "bluetooth") return bluetoothIcon()
         // The newest device's kind (USB stick, SD card, disc, phone…).
         if (i.id === "devices") return deviceList.length ? deviceList[deviceList.length - 1].icon : ""
-        return ({ microphone: "tt-mic", vpn: "tt-vpn" })[i.id] || ""
+        return ({ microphone: "tt-mic", vpn: "tt-vpn", camera: "tt-camera", screen: "tt-cast" })[i.id] || ""
     }
     function bluetoothIcon() {
         if (bluetooth && bluetooth.available && !bluetooth.powered) return "tt-bluetooth-off"
@@ -742,6 +755,7 @@ Item {
             return !b || !b.available ? unknownValue : b.hasToggle && b.toggled ? (b.toggleLabel || "Off") : percentOf(b)
         }
         if (id === "microphone") return microphone && microphone.apps && microphone.apps.length ? microphone.apps.join(", ") : "In use"
+        if (id === "camera" || id === "screen") return captureApps(id).length ? captureApps(id).join(", ") : "In use"
         if (id === "vpn") return network && network.vpnName ? network.vpnName : "Off"
         if (id === "devices") return deviceList.length === 1 ? deviceState(deviceList[0]) : deviceList.length + " devices"
         if (id === "battery") return power && power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : unknownValue
@@ -784,6 +798,11 @@ Item {
         }
         if (id === "microphone")
             return [flipItem("mute", "Mute microphone", "tt-mic", "input-mute"), settingsItem("Sound settings…", "kcm_pulseaudio")]
+        if (id === "camera" || id === "screen")
+            // Who records or captures, by name; nothing to stop from here
+            // (the portal offers no way). PLACEHOLDER wording.
+            return captureApps(id).slice(0, 8).map((a, i) => menuItem("a" + i, a, id === "camera" ? "tt-camera" : "tt-cast", "status.none", {},
+                { description: id === "camera" ? "Using the camera" : "Sharing the screen" }))
         if (id === "vpn")
             return [menuItem("disconnect", "Disconnect", "tt-off", "timepiece.vpn-disconnect", {},
                              { enabled: !!network && network.vpn }),
@@ -1058,7 +1077,7 @@ Item {
         const t = name.replace("-", " ")
         return t.charAt(0).toUpperCase() + t.slice(1)
     }
-    readonly property var alwaysCandidates: statusItems.filter(s => s.id !== "bluetooth" && s.id !== "devices").map(s => ({ id: s.id, label: s.label }))
+    readonly property var alwaysCandidates: statusItems.filter(s => ["bluetooth", "devices", "camera", "screen"].indexOf(s.id) < 0).map(s => ({ id: s.id, label: s.label }))
         .concat(trayItems.map(t => ({ id: trayKey(t), label: t.title || t.id })))
     /// The Timepiece's size (maintainer decision 2026-12-04): "theme" (the
     /// theme's own), "small", "large" or "larger". It scales the clock, the
@@ -1388,7 +1407,7 @@ Item {
     readonly property var visibleStatus: statusItems.filter(s => statusShows(s.id))
         .map(s => ({ kind: "status", id: s.id, key: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false,
                      // Rule 4.12 (artbook 5.13): the microphone is amber while any app records.
-                     live: s.id === "microphone" && statusOff(s.id) }))
+                     live: (s.id === "microphone" || s.id === "camera" || s.id === "screen") && statusOff(s.id) }))
     readonly property var visibleTray: trayItems.filter(t => trayOnThisScreen(trayKey(t))
             && controller.trayItemShows(t.status, trayVisibilityNow(trayKey(t)), alwaysShown.indexOf(trayKey(t)) >= 0))
         .map(t => ({ kind: "tray", id: t.id, key: trayKey(t), label: t.title || t.id, glyph: (t.title || t.id || "?").charAt(0),
@@ -1503,6 +1522,7 @@ Item {
             return !!b && b.available && b.hasToggle && b.toggled
         }
         if (id === "microphone") return !!microphone && microphone.available && microphone.inUse
+        if (id === "camera" || id === "screen") return captureApps(id).length > 0
         if (id === "network") return !!network && network.available && network.offline
         if (id === "vpn") return !!network && network.available && network.vpn
         if (id === "devices") return deviceList.length > 0
