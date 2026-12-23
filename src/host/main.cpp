@@ -2461,6 +2461,9 @@ int main(int argc, char **argv)
     bindings << new KeepAwakeBinding(&power, &power);
     // Wi-Fi and Bluetooth are flip slices (maintainer decision 31).
     bindings << new WifiBinding(&network, &network) << new BluetoothBinding(&bluetooth, &bluetooth);
+    // Airplane mode and the hotspot, the Network pie's flips (missing tools
+    // 6 and 7, the maintainer approved 2026-12-22).
+    bindings << new AirplaneBinding(&network, &bluetooth, &network) << new HotspotBinding(&network, &network);
     timepiece->setProperty("bindings", QVariant::fromValue(bindings));
     // Scrolling over the volume glyph steps as Plasma's volume applet does
     // (the maintainer, 2026-12-13): the step and the raised maximum from

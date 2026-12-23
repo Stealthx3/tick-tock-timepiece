@@ -289,6 +289,75 @@ void WifiBinding::switchSource(bool on)
     m_network->setWifiEnabled(on);
 }
 
+AirplaneBinding::AirplaneBinding(NetworkStatus *network, BluetoothStatus *bluetooth, QObject *parent)
+    : SwitchBinding(u"airplane-mode"_s, u"Airplane mode"_s, parent)
+    , m_network(network)
+    , m_bluetooth(bluetooth)
+    , m_config(KSharedConfig::openConfig(u"plasma-nm"_s))
+{
+    m_watcher = KConfigWatcher::create(m_config);
+    connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &group) {
+        if (group.name() == u"General"_s) {
+            follow();
+        }
+    });
+    connect(m_network, &NetworkStatus::changed, this, &AirplaneBinding::follow);
+    follow();
+}
+
+void AirplaneBinding::follow()
+{
+    m_config->reparseConfiguration();
+    setState(m_network->available(), KConfigGroup(m_config, u"General"_s).readEntry("AirplaneModeEnabled", false));
+}
+
+void AirplaneBinding::switchSource(bool on)
+{
+    qCInfo(lcStatus) << "airplane mode" << on;
+    if (on) {
+        m_wifiWas = m_network->wifiEnabled();
+        m_wwanWas = m_network->wwanEnabled();
+        m_bluetoothWas = m_bluetooth && m_bluetooth->available() && m_bluetooth->powered();
+        m_remembered = true;
+        if (m_bluetooth) {
+            m_bluetooth->setPowered(false);
+        }
+        m_network->setWifiEnabled(false);
+        m_network->setWwanEnabled(false);
+    } else {
+        if (m_bluetooth && m_remembered && m_bluetoothWas) {
+            m_bluetooth->setPowered(true);
+        }
+        if (!m_remembered || m_wifiWas) {
+            m_network->setWifiEnabled(true);
+        }
+        if (m_remembered && m_wwanWas) {
+            m_network->setWwanEnabled(true);
+        }
+        m_remembered = false;
+    }
+    KConfigGroup group(m_config, u"General"_s);
+    group.writeEntry("AirplaneModeEnabled", on, KConfigBase::Notify);
+    group.sync();
+    follow();
+}
+
+HotspotBinding::HotspotBinding(NetworkStatus *network, QObject *parent)
+    : SwitchBinding(u"hotspot"_s, u"Hotspot"_s, parent)
+    , m_network(network)
+{
+    const auto follow = [this] {
+        setState(m_network->available() && m_network->hasWifi() && m_network->wifiEnabled(), m_network->hotspot());
+    };
+    connect(m_network, &NetworkStatus::changed, this, follow);
+    follow();
+}
+
+void HotspotBinding::switchSource(bool on)
+{
+    m_network->setHotspot(on);
+}
+
 BluetoothBinding::BluetoothBinding(BluetoothStatus *bluetooth, QObject *parent)
     : SwitchBinding(u"bluetooth"_s, u"Bluetooth"_s, parent)
     , m_bluetooth(bluetooth)

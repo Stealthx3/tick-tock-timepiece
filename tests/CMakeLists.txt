@@ -112,9 +112,10 @@ endif()
 find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session)
 if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS DBus)
-    add_executable(timepiece_statussources_test host/statussources_test.cpp ${PROJECT_SOURCE_DIR}/src/host/statussources.cpp)
+    add_executable(timepiece_statussources_test host/statussources_test.cpp ${PROJECT_SOURCE_DIR}/src/host/statussources.cpp
+        ${PROJECT_SOURCE_DIR}/src/host/statusbindings.cpp)
     target_include_directories(timepiece_statussources_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
-    target_link_libraries(timepiece_statussources_test PRIVATE Qt6::DBus Qt6::Test)
+    target_link_libraries(timepiece_statussources_test PRIVATE Qt6::DBus Qt6::Test KF6::ConfigCore)
     add_test(NAME tick-tock-timepiece.host.status-sources
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_statussources_test>)
     add_executable(timepiece_statusbindings_test host/statusbindings_test.cpp
