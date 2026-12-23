@@ -2429,6 +2429,9 @@ int main(int argc, char **argv)
     }
     auto *hideDelay = new HideDelayBinding(&app);
     bindings << new DoNotDisturbBinding(&app) << new NightLightSwitch(&app) << hideDelay;
+    // The Timepiece pie's Accessibility ring (missing tools 19).
+    bindings << new ScreenReaderBinding(&app) << new EffectBinding(u"zoom"_s, u"Zoom"_s, u"zoom"_s, &app)
+             << new EffectBinding(u"invert-colors"_s, u"Invert colors"_s, u"invert"_s, &app) << new StickyKeysBinding(&app);
     // KConfig sends its notification asynchronously, and a writer that exits
     // at once (kwriteconfig6 --notify, a script) can lose it
     // (tick-tock-table#117). So each fan reads the file again just before it

@@ -207,6 +207,62 @@ private:
     PowerStatus *m_power;
 };
 
+/// The Timepiece pie's Accessibility ring (missing tools 19, the maintainer
+/// approved 2026-12-22), each switched the way System Settings'
+/// Accessibility page switches it:
+/// - `screen-reader`: kded's screen reader module (/modules/screenreader,
+///   org.kde.screenreader: enabled, setEnabled), which starts Orca;
+/// - `zoom` and `invert-colors`: KWin's zoom and invert effects, loaded or
+///   unloaded at once (/Effects) and kept in kwinrc [Plugins];
+/// - `sticky-keys`: kaccessrc [Keyboard] StickyKeys, for kaccess.
+/// Each follows its setting when it changes elsewhere.
+class ScreenReaderBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    explicit ScreenReaderBinding(QObject *parent = nullptr, const QDBusConnection &bus = QDBusConnection::sessionBus());
+
+protected:
+    void switchSource(bool on) override;
+
+private:
+    void read();
+    QDBusConnection m_bus;
+    KConfigWatcher::Ptr m_watcher;
+};
+
+class EffectBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    EffectBinding(const QString &id, const QString &label, const QString &effect, QObject *parent = nullptr,
+                  const QDBusConnection &bus = QDBusConnection::sessionBus());
+
+protected:
+    void switchSource(bool on) override;
+
+private:
+    void read();
+    QString m_effect;
+    QDBusConnection m_bus;
+    KConfigWatcher::Ptr m_watcher;
+};
+
+class StickyKeysBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    explicit StickyKeysBinding(QObject *parent = nullptr);
+
+protected:
+    void switchSource(bool on) override;
+
+private:
+    void read();
+    KSharedConfigPtr m_config;
+    KConfigWatcher::Ptr m_watcher;
+};
+
 /// `bluetooth`: an adapter powered (BlueZ), for the Bluetooth flip slice
 /// (maintainer decision 31). Unavailable without an adapter.
 class BluetoothBinding : public SwitchBinding

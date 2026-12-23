@@ -24,6 +24,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQuickTest/quicktest.h>
+#include <QDir>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -4611,8 +4612,24 @@ private Q_SLOTS:
         QTest::mouseClick(w, Qt::RightButton, {}, clock);
         QVERIFY(pie->property("open").toBool());
         QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("tray"));
-        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Move|Size|Clock face|Always show|Order|Notifications|Configure…"));
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Move|Size|Clock face|Always show|Order|Notifications|Accessibility|Configure…"));
         QVERIFY(pie->property("levels").toList().first().toMap().value(QStringLiteral("hubless")).toBool());
+        // Accessibility (missing tools 19, the maintainer approved
+        // 2026-12-22): a ring like Notifications.
+        {
+            QPoint a = slicePoint(pie, QStringLiteral("Accessibility"));
+            QTest::mouseMove(w, a);
+            QTest::mouseClick(w, Qt::LeftButton, {}, a);
+            QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Screen reader|Zoom|Invert colors|Sticky keys|Accessibility settings…"));
+            if (const QString keep = qEnvironmentVariable("TICKTOCK_TEST_KEEP"); !keep.isEmpty()) {
+                QDir().mkpath(keep + QStringLiteral("/renderer"));
+                QTest::qWait(300);
+                w->grabWindow().save(keep + QStringLiteral("/renderer/accessibility-ring.png"));
+            }
+            QMetaObject::invokeMethod(pie, "dismiss");
+            QTest::mouseClick(w, Qt::RightButton, {}, clock);
+            QTRY_VERIFY(pie->property("open").toBool());
+        }
 
         if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
             QTest::mouseMove(w, slicePoint(pie, QStringLiteral("Clock face")));
