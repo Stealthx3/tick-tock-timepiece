@@ -2490,6 +2490,11 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(m_view, "indicatorState", Q_RETURN_ARG(QVariant, state), Q_ARG(QVariant, QStringLiteral("network")));
         QCOMPARE(state.toString(), QStringLiteral("Airplane mode"));
         airplane->setProperty("current", 0);
+        // Shown, so the pie opens from its icon, as a person sees it.
+        const QStringList shownBefore = m_view->property("alwaysShown").toStringList();
+        m_view->setProperty("alwaysShown", shownBefore + QStringList{QStringLiteral("network")});
+        auto unshow = qScopeGuard([&] { m_view->setProperty("alwaysShown", shownBefore); });
+        QTRY_VERIFY(glyphs().contains(QStringLiteral("network")));
 
         // Six networks, the hotspot up and two VPNs: two networks, then the rest.
         QVariantList six;
@@ -2503,6 +2508,7 @@ private Q_SLOTS:
                                           QVariantMap{{QStringLiteral("path"), QStringLiteral("/s/2")}, {QStringLiteral("name"), QStringLiteral("Tunnel")}, {QStringLiteral("active"), false}}});
         const int reads = network->property("vpnReads").toInt();
         QVariant opened;
+        QTest::qWait(400); // the band has settled
         QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("network")),
                                   Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
         QTRY_VERIFY(pie->property("open").toBool());
