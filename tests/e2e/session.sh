@@ -28,6 +28,25 @@ outward() { # cx cy x y: fake-input moves from (x, y) straight away from (cx, cy
             printf " move %d %d sleep 20", x + (x - cx) / r * d, y + (y - cy) / r * d
     }'
 }
+outward_room() { # cx cy x y: as outward, but where that runs off the screen it turns, by up to 90°, to where there is room
+    # A pull is measured from the center in any direction (tick-tock-controls'
+    # PullModel), so a user near an edge pulls aside. Straight on, the pull of
+    # a slice that faces a near edge stops at the edge short of the notch
+    # (the devices case: the USB stick's Safely remove, the lower half of a
+    # round pie 235 px above the bottom edge, its notch 320 px out).
+    _s=${TICKTOCK_TEST_SIZE:-1280x800}
+    awk -v cx="$1" -v cy="$2" -v x="$3" -v y="$4" -v w="${_s%x*}" -v h="${_s#*x}" 'BEGIN {
+        pi = atan2(0, -1); r = sqrt((x - cx) ^ 2 + (y - cy) ^ 2); far = r + 300
+        base = atan2(y - cy, x - cx)
+        for (k = 0; k <= 36; k++) {
+            a = base + (k % 2 ? 1 : -1) * int((k + 1) / 2) * 5 * pi / 180
+            tx = cx + far * cos(a); ty = cy + far * sin(a)
+            if (tx >= 2 && tx <= w - 3 && ty >= 2 && ty <= h - 3) break
+        }
+        for (i = 1; i <= 15; i++)
+            printf " move %d %d sleep 20", x + (tx - x) * i / 15, y + (ty - y) * i / 15
+    }'
+}
 px() { echo "$1" | cut -d, -f1; }
 py() { echo "$1" | cut -d, -f2; }
 # Every line of the result ends in the time since the session started, so a run
@@ -2406,7 +2425,9 @@ devices)
         c=$(prop PieShape | awk '{ print $3 }'); p=$(ask SlicePoint "string:$1")
         snap=
         if [ -n "${2:-}" ]; then (sleep 1.0; call Snapshot "string:$h/$2") & snap=$!; fi
-        "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 200 down left sleep 150 $(outward "$(px "$c")" "$(py "$c")" "$(px "$p")" "$(py "$p")") \
+        # Aside where the edge is near: the stick's actions are a round pie
+        # whose Safely remove faces the bottom edge (outward_room).
+        "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 200 down left sleep 150 $(outward_room "$(px "$c")" "$(py "$c")" "$(px "$p")" "$(py "$p")") \
             sleep 900 up left sleep 800
         [ -z "$snap" ] || wait "$snap"
     }
