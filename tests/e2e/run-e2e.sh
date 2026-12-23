@@ -40,6 +40,10 @@
 #              holds its actions, several one slice each, a drive's partitions
 #              a slice each; Mount, a failed mount, Safely remove, and a drive
 #              pulled out while mounted (one notice); the glyph goes with the last
+#   batterypie the Battery pie on stand-ins for UPower and PowerDevil
+#              (fakepower.py): Keyboard light, Keep awake naming the app that
+#              blocks sleep and holding sleep and screen locking, the other
+#              batteries and the battery's health
 #   statuskey  Meta+Alt+T (the KWin script) opens the status pie (TP-15)
 #   handaa     the clock's hands anti-aliased in device pixels at scale
 #              TICKTOCK_TEST_SCALE (handaa-125, handaa-150: 1.25, 1.5)

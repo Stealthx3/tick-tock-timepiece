@@ -6,7 +6,12 @@
 // stand-ins live on their own connection in their own thread, so the sources'
 // blocking calls are answered.
 
+#include "statusbindings.h"
 #include "statussources.h"
+
+#include <KConfigGroup>
+#include <KSharedConfig>
+#include <QStandardPaths>
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -114,6 +119,23 @@ public:
             connection.send(r);
             return true;
         }
+        if (message.member() == u"AddAndActivateConnection2"_s) {
+            const InterfaceMap settings = qdbus_cast<InterfaceMap>(message.arguments().value(0));
+            calls << u"AddAndActivateConnection2 %1 %2 %3 %4 %5"_s.arg(
+                QString::fromUtf8(settings.value(u"802-11-wireless"_s).value(u"ssid"_s).toByteArray()),
+                settings.value(u"802-11-wireless"_s).value(u"mode"_s).toString(), settings.value(u"ipv4"_s).value(u"method"_s).toString(),
+                settings.value(u"802-11-wireless-security"_s).value(u"key-mgmt"_s).toString(),
+                qdbus_cast<QVariantMap>(message.arguments().value(3)).value(u"persist"_s).toString());
+            QDBusMessage r = message.createReply();
+            r << QVariant::fromValue(QDBusObjectPath(u"/conn/spot"_s)) << QVariant::fromValue(QDBusObjectPath(u"/active/11"_s)) << QVariantMap();
+            connection.send(r);
+            return true;
+        }
+        if (message.member() == u"DeactivateConnection"_s) {
+            calls << u"DeactivateConnection "_s + qdbus_cast<QDBusObjectPath>(message.arguments().value(0)).path();
+            connection.send(message.createReply());
+            return true;
+        }
         if (message.member() == u"RequestScan"_s || message.member() == u"Connect"_s || message.member() == u"Disconnect"_s) {
             calls << message.member() + u' ' + message.path();
             connection.send(message.createReply());
@@ -191,6 +213,16 @@ private:
     }
 
 private Q_SLOTS:
+    void initTestCase()
+    {
+        // Airplane mode and the hotspot write plasma-nm's settings: a test
+        // folder of their own, never the person's.
+        QStandardPaths::setTestModeEnabled(true);
+        KConfigGroup group(KSharedConfig::openConfig(u"plasma-nm"_s), u"General"_s);
+        group.deleteGroup();
+        group.config()->sync();
+    }
+
     void missingServicesAreUnavailable()
     {
         NetworkStatus network(nullptr, QDBusConnection::sessionBus());
@@ -593,6 +625,102 @@ private Q_SLOTS:
 
         thread.quit();
         thread.wait();
+    }
+
+    // Missing tools 6 to 8 (the maintainer approved, 2026-12-22): the
+    // hotspot as Plasma makes it, kept out of the Wi-Fi name; the saved VPNs
+    // and activating one; airplane mode turning the radios off and back, with
+    // plasma-nm's flag.
+    void hotspotVpnsAndAirplane()
+    {
+        Service nm(u"org.freedesktop.NetworkManager"_s, nmPath);
+        Service bluez(u"org.bluez"_s, u"/"_s);
+        const QString device = nmPath + u"/Devices/3"_s;
+        const QString spot = nmPath + u"/ActiveConnection/7"_s;
+        KConfigGroup group(KSharedConfig::openConfig(u"plasma-nm"_s), u"General"_s);
+        group.writeEntry("HotspotName", u"Desk-hotspot"_s);
+        group.config()->sync();
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            nm.standIn.properties[nmPath][u"org.freedesktop.NetworkManager"_s] = {
+                {u"WirelessEnabled"_s, true}, {u"WwanEnabled"_s, true}, {u"State"_s, 70u},
+                {u"Devices"_s, QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(device)})},
+                {u"ActiveConnections"_s, QVariant::fromValue(QList<QDBusObjectPath>{})}};
+            nm.standIn.properties[device][u"org.freedesktop.NetworkManager.Device"_s] = {{u"DeviceType"_s, 2u}};
+            nm.standIn.properties[device][u"org.freedesktop.NetworkManager.Device.Wireless"_s] = {
+                {u"AccessPoints"_s, QVariant::fromValue(QList<QDBusObjectPath>{})}};
+            nm.standIn.properties[spot][activeInterface] = {{u"Type"_s, u"802-11-wireless"_s}, {u"Id"_s, u"Desk-hotspot"_s}};
+            InterfaceMap work, wg, home;
+            work[u"connection"_s] = QVariantMap{{u"id"_s, u"Work"_s}, {u"type"_s, u"vpn"_s}};
+            wg[u"connection"_s] = QVariantMap{{u"id"_s, u"Tunnel"_s}, {u"type"_s, u"wireguard"_s}};
+            home[u"connection"_s] = QVariantMap{{u"id"_s, u"Home"_s}, {u"type"_s, u"802-11-wireless"_s}};
+            nm.standIn.connectionSettings[nmPath + u"/Settings/1"_s] = work;
+            nm.standIn.connectionSettings[nmPath + u"/Settings/2"_s] = wg;
+            nm.standIn.connectionSettings[nmPath + u"/Settings/3"_s] = home;
+        }
+        {
+            QMutexLocker l(&bluez.standIn.lock);
+            bluez.standIn.objects[QDBusObjectPath(u"/org/bluez/hci0"_s)][u"org.bluez.Adapter1"_s] = {{u"Powered"_s, true}};
+        }
+        QThread nmThread, bluezThread;
+        run(&nm, &nmThread);
+        run(&bluez, &bluezThread);
+
+        NetworkStatus network(nullptr, QDBusConnection::sessionBus());
+        BluetoothStatus bluetooth(nullptr, QDBusConnection::sessionBus());
+        HotspotBinding hotspot(&network);
+        AirplaneBinding airplane(&network, &bluetooth);
+        QTRY_VERIFY(network.available() && bluetooth.available());
+        QVERIFY(hotspot.available());
+        QVERIFY(!hotspot.isOn());
+        QVERIFY(network.wwanEnabled());
+
+        // The hotspot, as plasma-nm makes it, with a password made and kept.
+        hotspot.requestSwitch(true);
+        QTRY_VERIFY(nm.standIn.calls.contains(u"AddAndActivateConnection2 Desk-hotspot ap shared wpa-psk volatile"_s));
+        group.config()->reparseConfiguration();
+        QCOMPARE(group.readEntry("HotspotPassword", QString()).size(), 26);
+        // Up: on, and not taken for the network joined.
+        {
+            QMutexLocker l(&nm.standIn.lock);
+            nm.standIn.properties[nmPath][u"org.freedesktop.NetworkManager"_s][u"ActiveConnections"_s] =
+                QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(spot)});
+        }
+        QMetaObject::invokeMethod(&nm, "changed", Q_ARG(QString, nmPath), Q_ARG(QString, u"org.freedesktop.NetworkManager"_s));
+        QTRY_VERIFY(network.hotspot());
+        QVERIFY(hotspot.isOn());
+        QCOMPARE(network.wifiName(), QString());
+        hotspot.requestSwitch(false);
+        QTRY_VERIFY(nm.standIn.calls.contains(u"DeactivateConnection "_s + spot));
+
+        // The saved VPNs; WireGuard counts; Wi-Fi does not.
+        network.readVpns();
+        QTRY_COMPARE(network.vpnConnections().size(), 2);
+        QCOMPARE(network.vpnConnections().at(0).toMap().value(u"name"_s).toString(), u"Work"_s);
+        QCOMPARE(network.vpnConnections().at(1).toMap().value(u"name"_s).toString(), u"Tunnel"_s);
+        network.activate(nmPath + u"/Settings/2"_s);
+        QTRY_VERIFY(nm.standIn.calls.contains(u"ActivateConnection "_s + nmPath + u"/Settings/2 /"_s));
+
+        // Airplane mode: every radio off, plasma-nm's flag on; off again:
+        // what was on comes back.
+        QVERIFY(!airplane.isOn());
+        airplane.requestSwitch(true);
+        QTRY_VERIFY(nm.standIn.calls.contains(u"Set "_s + nmPath + u" WirelessEnabled=false"_s));
+        QTRY_VERIFY(nm.standIn.calls.contains(u"Set "_s + nmPath + u" WwanEnabled=false"_s));
+        QTRY_VERIFY(!bluetooth.powered());
+        QVERIFY(airplane.isOn());
+        group.config()->reparseConfiguration();
+        QVERIFY(group.readEntry("AirplaneModeEnabled", false));
+        airplane.requestSwitch(false);
+        QTRY_VERIFY(nm.standIn.calls.contains(u"Set "_s + nmPath + u" WirelessEnabled=true"_s));
+        QTRY_VERIFY(nm.standIn.calls.contains(u"Set "_s + nmPath + u" WwanEnabled=true"_s));
+        QTRY_VERIFY(bluetooth.powered());
+        QVERIFY(!airplane.isOn());
+
+        nmThread.quit();
+        nmThread.wait();
+        bluezThread.quit();
+        bluezThread.wait();
     }
 };
 

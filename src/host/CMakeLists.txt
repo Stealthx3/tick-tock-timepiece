@@ -28,7 +28,8 @@ add_executable(tick-tock-timepiece
     trayhost.cpp trayhost.h
     dbusmenu.cpp dbusmenu.h
     statusbindings.cpp statusbindings.h
-    statussources.cpp statussources.h
+    statussources.cpp statussources.h keyboardlayouts.cpp keyboardlayouts.h
+    onscreenkeyboard.cpp onscreenkeyboard.h
     homelink.cpp homelink.h
     homemusic.cpp homemusic.h
     windowslink.cpp windowslink.h dbusintrospection.h
@@ -103,7 +104,8 @@ if(PKG_CONFIG_FOUND)
 endif()
 add_feature_info(WirePlumber WIREPLUMBER_FOUND "the microphone-in-use glyph (libwireplumber-0.5 development files)")
 if(WIREPLUMBER_FOUND)
-    target_sources(tick-tock-timepiece PRIVATE microphonestatus.cpp microphonestatus.h audiodevices.cpp audiodevices.h)
+    target_sources(tick-tock-timepiece PRIVATE microphonestatus.cpp microphonestatus.h audiodevices.cpp audiodevices.h
+        capturestatus.cpp capturestatus.h) # the camera and screen glyphs (missing tools 9, 10)
     target_link_libraries(tick-tock-timepiece PRIVATE PkgConfig::WIREPLUMBER)
     target_compile_definitions(tick-tock-timepiece PRIVATE TICKTOCK_TIMEPIECE_HAVE_MICROPHONE=1)
 else()

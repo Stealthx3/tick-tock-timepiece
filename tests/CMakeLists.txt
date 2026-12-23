@@ -112,9 +112,10 @@ endif()
 find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session)
 if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS DBus)
-    add_executable(timepiece_statussources_test host/statussources_test.cpp ${PROJECT_SOURCE_DIR}/src/host/statussources.cpp)
+    add_executable(timepiece_statussources_test host/statussources_test.cpp ${PROJECT_SOURCE_DIR}/src/host/statussources.cpp
+        ${PROJECT_SOURCE_DIR}/src/host/statusbindings.cpp)
     target_include_directories(timepiece_statussources_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
-    target_link_libraries(timepiece_statussources_test PRIVATE Qt6::DBus Qt6::Test)
+    target_link_libraries(timepiece_statussources_test PRIVATE Qt6::DBus Qt6::Test KF6::ConfigCore)
     add_test(NAME tick-tock-timepiece.host.status-sources
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_statussources_test>)
     add_executable(timepiece_statusbindings_test host/statusbindings_test.cpp
@@ -123,6 +124,16 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_statusbindings_test PRIVATE Qt6::DBus Qt6::Test KF6::ConfigCore)
     add_test(NAME tick-tock-timepiece.host.status-bindings
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_statusbindings_test>)
+    add_executable(timepiece_keyboardlayouts_test host/keyboardlayouts_test.cpp ${PROJECT_SOURCE_DIR}/src/host/keyboardlayouts.cpp)
+    target_include_directories(timepiece_keyboardlayouts_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_keyboardlayouts_test PRIVATE Qt6::DBus Qt6::Test)
+    add_test(NAME tick-tock-timepiece.host.keyboard-layouts
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_keyboardlayouts_test>)
+    add_executable(timepiece_onscreenkeyboard_test host/onscreenkeyboard_test.cpp ${PROJECT_SOURCE_DIR}/src/host/onscreenkeyboard.cpp)
+    target_include_directories(timepiece_onscreenkeyboard_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_onscreenkeyboard_test PRIVATE Qt6::DBus Qt6::Test)
+    add_test(NAME tick-tock-timepiece.host.onscreen-keyboard
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_onscreenkeyboard_test>)
     if(TICKTOCK_TIMEPIECE_HAVE_DISPLAY)
         # The Display list's layouts (missing tools 14).
         add_executable(timepiece_displaylayout_test host/displaylayout_test.cpp ${PROJECT_SOURCE_DIR}/src/host/displaylayout.cpp)
@@ -178,6 +189,11 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     add_test(NAME tick-tock-timepiece.host.unlock-arrival
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_unlockarrival_test>)
     if(TICKTOCK_TIMEPIECE_HAVE_MICROPHONE)
+        # The camera and screen glyphs' reading of PipeWire's graph (missing tools 9, 10).
+        add_executable(timepiece_capturestatus_test host/capturestatus_test.cpp ${PROJECT_SOURCE_DIR}/src/host/capturestatus.cpp)
+        target_include_directories(timepiece_capturestatus_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+        target_link_libraries(timepiece_capturestatus_test PRIVATE Qt6::Test PkgConfig::WIREPLUMBER)
+        add_test(NAME tick-tock-timepiece.host.capture-status COMMAND timepiece_capturestatus_test)
         # A real PipeWire and WirePlumber of its own; skips without them.
         add_executable(timepiece_microphonestatus_test host/microphonestatus_test.cpp ${PROJECT_SOURCE_DIR}/src/host/microphonestatus.cpp)
         target_include_directories(timepiece_microphonestatus_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
@@ -274,6 +290,14 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         list(APPEND _cases traypie drag modifierdrag statuskey aim motion arrival announce parts facebeads timeformat idle)
         if(TICKTOCK_TIMEPIECE_HAVE_DEVICES)
             list(APPEND _cases devices) # Solid's fake backend stands in for the devices
+        endif()
+        # Stand-ins for UPower and PowerDevil, in Python with Gio.
+        find_program(_python3_gio python3)
+        if(_python3_gio)
+            execute_process(COMMAND ${_python3_gio} -c "from gi.repository import Gio" RESULT_VARIABLE _gio_rc OUTPUT_QUIET ERROR_QUIET)
+            if(_gio_rc EQUAL 0)
+                list(APPEND _cases batterypie)
+            endif()
         endif()
     endif()
     # The clock's home pie from the real tick-tock-home (integration decision

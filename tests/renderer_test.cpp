@@ -169,6 +169,37 @@ private Q_SLOTS:
                     function setMode(m) { mode = m }
                     function setRotationLocked(on) { rotationLocked = on }
                 }
+                property alias onScreenKeyboard: fakeKeyboard
+                // KWin's on-screen keyboard as the host provides it (onscreenkeyboard.h).
+                QtObject {
+                    id: fakeKeyboard
+                    property bool available: true
+                    property bool visible: false
+                    property int mode: 1
+                    property bool tabletMode: false
+                    function show() { visible = true }
+                    function hide() { visible = false }
+                    function setMode(m) { mode = m }
+                }
+                property alias capture: fakeCapture
+                // The camera and the screen as the host provides them (capturestatus.h).
+                QtObject {
+                    id: fakeCapture
+                    property bool available: true
+                    property var cameraApps: []
+                    property var screenApps: []
+                }
+                property alias layouts: fakeLayouts
+                // KWin's keyboard layouts as the host provides them (keyboardlayouts.h).
+                QtObject {
+                    id: fakeLayouts
+                    property bool available: true
+                    property var layouts: [{ code: "us", name: "English" }, { code: "de", name: "German" }]
+                    property int current: 0
+                    property var chosen: []
+                    function setLayout(i) { chosen = chosen.concat([i]); current = i }
+                    function next() { current = (current + 1) % layouts.length }
+                }
                 property alias devices: fakeDevices
                 // Removable devices as the host provides them (removabledevices.h).
                 QtObject {
@@ -213,6 +244,15 @@ private Q_SLOTS:
                                     { ssid: "Cafe", strength: 40, secured: false, active: false, known: false }]
                     }
                     function connectTo(ssid) { lastConnect = ssid }
+                    // Missing tools 7 and 8: the hotspot and the saved VPNs.
+                    property bool hotspot: false
+                    property string hotspotName: "Desk-hotspot"
+                    property string hotspotPassword: "0123ABCD"
+                    property var vpnConnections: []
+                    property int vpnReads: 0
+                    property string lastActivated
+                    function readVpns() { vpnReads++ }
+                    function activate(path) { lastActivated = path }
                 }
                 QtObject {
                     id: fakeBluetooth
@@ -229,7 +269,11 @@ private Q_SLOTS:
                     MemoryBinding { objectName: "volume"; bindingId: "output-volume"; toggleBindingId: "output-mute"; current: 0.5; step: 0.02; page: 0.1; unit: "%"; hasToggle: true },
                     MemoryBinding { objectName: "brightness"; bindingId: "screen-brightness"; current: 0.6; step: 0.05; unit: "%" },
                     MemoryBinding { objectName: "dnd"; bindingId: "do-not-disturb"; current: 0; step: 1 },
-                    MemoryBinding { objectName: "nightlight"; bindingId: "night-light-on"; current: 1; step: 1 }
+                    MemoryBinding { objectName: "nightlight"; bindingId: "night-light-on"; current: 1; step: 1 },
+                    MemoryBinding { objectName: "keyboard"; bindingId: "keyboard-brightness"; current: 0.5; step: 0.5; unit: "%"; present: true },
+                    MemoryBinding { objectName: "awake"; bindingId: "keep-awake"; current: 0; step: 1 },
+                    MemoryBinding { objectName: "airplane"; bindingId: "airplane-mode"; current: 0; step: 1; present: true },
+                    MemoryBinding { objectName: "hotspot"; bindingId: "hotspot"; current: 1; step: 1; present: true }
                 ]
                 // Power profiles as the host provides them (statusbindings.h).
                 QtObject {
@@ -239,7 +283,14 @@ private Q_SLOTS:
                     property int percentage: 81
                     property bool charging: false
                     property bool low: false
+                    property bool keepAwake: false
+                    property var inhibitors: []
+                    property int health: -1
+                    property var batteries: []
+                    property int refreshes: 0
                     function setProfile(p) { activeProfile = p }
+                    function setKeepAwake(on) { keepAwake = on }
+                    function refresh() { refreshes++ }
                 }
                 TimepieceController { id: tp }
                 Timepiece { id: view; anchors.fill: parent; controller: tp; motionScale: 0; motionOverride: 0; tray: fakeTray }
@@ -2440,6 +2491,402 @@ private Q_SLOTS:
         QTRY_COMPARE(devices->property("calls").toStringList(), QStringList{QStringLiteral("remove stick")});
     }
 
+    // Missing tools 1, 11 and 12 (the maintainer approved, 2026-12-22): the
+    // Battery pie's keyboard light, Keep awake naming the apps that block
+    // sleep, the other batteries and the battery's health; the Battery glyph
+    // shows while something keeps the machine awake.
+    void batteryPieMore()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *power = m_root->property("power").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_view->setProperty("power", QVariant::fromValue(power));
+        // The host's bindings, the keyboard light and Keep awake among them.
+        const QVariant bindingsBefore = m_view->property("bindings");
+        QQmlListReference list(m_root.data(), "testBindings");
+        QList<QObject *> bs;
+        for (qsizetype i = 0; i < list.count(); ++i) {
+            bs << list.at(i);
+        }
+        m_view->setProperty("bindings", QVariant::fromValue(bs));
+        // The fake has a battery, which shows while it exists unless Plasma
+        // hides it: hidden here, so rule 4.12 decides.
+        m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("hidden"), QStringList{QStringLiteral("org.kde.plasma.battery")}}});
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            power->setProperty("inhibitors", QStringList());
+            power->setProperty("batteries", QVariantList());
+            power->setProperty("health", -1);
+            m_view->setProperty("plasmaTray", QVariantMap{});
+            m_view->setProperty("power", QVariant::fromValue<QObject *>(nullptr));
+            m_view->setProperty("bindings", bindingsBefore);
+        });
+        const auto shows = [&] {
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                if (v.toMap().value(QStringLiteral("id")).toString() == QStringLiteral("battery")) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(!shows());
+        power->setProperty("inhibitors", QStringList{QStringLiteral("Video Player")});
+        QVERIFY(shows());
+        power->setProperty("batteries", QVariantList{QVariantMap{{QStringLiteral("name"), QStringLiteral("Mouse")}, {QStringLiteral("kind"), QStringLiteral("mouse")},
+                                                                 {QStringLiteral("percentage"), 40}},
+                                                     QVariantMap{{QStringLiteral("name"), QStringLiteral("Headset")}, {QStringLiteral("kind"), QStringLiteral("headset")},
+                                                                 {QStringLiteral("percentage"), 75}}});
+        power->setProperty("health", 87);
+        const int before = power->property("refreshes").toInt();
+        QVariant opened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("battery")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QCOMPARE(power->property("refreshes").toInt(), before + 1); // read again as it opens
+        const auto slices = [&] {
+            QMap<QString, QString> out;
+            QStringList order;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out[v.toMap().value(QStringLiteral("label")).toString()] = v.toMap().value(QStringLiteral("description")).toString();
+                order << v.toMap().value(QStringLiteral("label")).toString();
+            }
+            return std::make_pair(order.join(u'|'), out);
+        };
+        const auto [order, descriptions] = slices();
+        QCOMPARE(order, QStringLiteral("Power save|Balanced|Performance|Brightness|Keyboard light|Keep awake|Other batteries|Power settings…"));
+        QCOMPARE(descriptions.value(QStringLiteral("Keep awake")), QStringLiteral("Video Player"));
+        QCOMPARE(descriptions.value(QStringLiteral("Other batteries")), QStringLiteral("2 devices"));
+        QCOMPARE(descriptions.value(QStringLiteral("Power settings…")), QStringLiteral("Battery health 87%"));
+        // Other batteries opens the list.
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 6));
+        QTRY_COMPARE(slices().first, QStringLiteral("Mouse|Headset"));
+        QCOMPARE(slices().second.value(QStringLiteral("Headset")), QStringLiteral("75%"));
+    }
+
+    // Missing tools 6 to 8 (the maintainer approved, 2026-12-22): the Network
+    // pie's Airplane mode, hotspot and VPNs; eight slots at most, the rest of
+    // the networks in a submenu; airplane mode shows the Network glyph.
+    void networkPieMore()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *network = m_root->property("network").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QObject *airplane = m_root->findChild<QObject *>(QStringLiteral("airplane"));
+        QVERIFY(airplane);
+        m_view->setProperty("network", QVariant::fromValue(network));
+        // The host's bindings, Airplane mode and the hotspot among them.
+        const QVariant bindingsBefore = m_view->property("bindings");
+        QQmlListReference list(m_root.data(), "testBindings");
+        QList<QObject *> bs;
+        for (qsizetype i = 0; i < list.count(); ++i) {
+            bs << list.at(i);
+        }
+        m_view->setProperty("bindings", QVariant::fromValue(bs));
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            airplane->setProperty("current", 0);
+            network->setProperty("vpnConnections", QVariantList());
+            network->setProperty("hotspot", false);
+            m_view->setProperty("network", QVariant::fromValue<QObject *>(nullptr));
+            m_view->setProperty("bindings", bindingsBefore);
+        });
+        const auto labels = [&] {
+            QStringList out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out << v.toMap().value(QStringLiteral("label")).toString();
+            }
+            return out.join(u'|');
+        };
+        const auto glyphs = [&] {
+            QStringList out;
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                out << v.toMap().value(QStringLiteral("id")).toString();
+            }
+            return out;
+        };
+        QVERIFY(!glyphs().contains(QStringLiteral("network")));
+        airplane->setProperty("current", 1);
+        QTRY_VERIFY(glyphs().contains(QStringLiteral("network")));
+        QVariant state;
+        QMetaObject::invokeMethod(m_view, "indicatorState", Q_RETURN_ARG(QVariant, state), Q_ARG(QVariant, QStringLiteral("network")));
+        QCOMPARE(state.toString(), QStringLiteral("Airplane mode"));
+        airplane->setProperty("current", 0);
+        // Shown, so the pie opens from its icon, as a person sees it.
+        const QStringList shownBefore = m_view->property("alwaysShown").toStringList();
+        m_view->setProperty("alwaysShown", shownBefore + QStringList{QStringLiteral("network")});
+        auto unshow = qScopeGuard([&] { m_view->setProperty("alwaysShown", shownBefore); });
+        QTRY_VERIFY(glyphs().contains(QStringLiteral("network")));
+
+        // Six networks, the hotspot up and two VPNs: two networks, then the rest.
+        QVariantList six;
+        for (int i = 0; i < 6; ++i) {
+            six << QVariantMap{{QStringLiteral("ssid"), QStringLiteral("Net %1").arg(i)}, {QStringLiteral("strength"), 70 - i * 10},
+                               {QStringLiteral("secured"), false}, {QStringLiteral("active"), i == 0}, {QStringLiteral("known"), i == 0}};
+        }
+        network->setProperty("hotspot", true);
+        network->setProperty("vpnConnections",
+                             QVariantList{QVariantMap{{QStringLiteral("path"), QStringLiteral("/s/1")}, {QStringLiteral("name"), QStringLiteral("Work")}, {QStringLiteral("active"), false}},
+                                          QVariantMap{{QStringLiteral("path"), QStringLiteral("/s/2")}, {QStringLiteral("name"), QStringLiteral("Tunnel")}, {QStringLiteral("active"), false}}});
+        const int reads = network->property("vpnReads").toInt();
+        QVariant opened;
+        QTest::qWait(400); // the band has settled
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("network")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QCOMPARE(network->property("vpnReads").toInt(), reads + 1); // read again as it opens
+        QVERIFY(QMetaObject::invokeMethod(network, "answerScan"));
+        network->setProperty("networks", six);
+        QMetaObject::invokeMethod(network, "networksChanged");
+        QTRY_COMPARE(labels(), QStringLiteral("Wi-Fi|Net 0|More networks|Airplane mode|Hotspot|Hotspot details|VPN|Network settings…"));
+        keepPicture(w, QStringLiteral("network-pie"));
+        // While it is up, Hotspot details names it (its password is in the window).
+        for (int i = 0; i < 10; ++i) {
+            QVariant aimed;
+            QMetaObject::invokeMethod(m_view, "aimedSliceId", Q_RETURN_ARG(QVariant, aimed));
+            if (aimed.toString() == QStringLiteral("hotspot-details")) {
+                break;
+            }
+            QMetaObject::invokeMethod(pie, "step", Q_ARG(int, 1));
+        }
+        QCOMPARE(pie->property("hubDescription").toString(), QStringLiteral("Desk-hotspot"));
+        QSignalSpy details(m_view, SIGNAL(hotspotDetailsRequested()));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 5));
+        QTRY_COMPARE(details.count(), 1);
+        QVariant reopened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, reopened), Q_ARG(QVariant, QStringLiteral("network")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        keepPicture(w, QStringLiteral("network-hotspot"));
+        // The VPNs: choosing one connects it. (Reopened, the pie scans again,
+        // so the VPN slice is found by its name, not its place.)
+        int vpnIndex = -1;
+        for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+            if (v.toMap().value(QStringLiteral("label")).toString() == QStringLiteral("VPN")) {
+                vpnIndex = v.toMap().value(QStringLiteral("index")).toInt();
+            }
+        }
+        QVERIFY(vpnIndex >= 0);
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, vpnIndex));
+        QTRY_COMPARE(labels(), QStringLiteral("Work|Tunnel"));
+        keepPicture(w, QStringLiteral("network-vpns"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 1));
+        QTRY_COMPARE(network->property("lastActivated").toString(), QStringLiteral("/s/2"));
+    }
+
+    // Hotspot details (the maintainer, 2026-12-22): the name, the whole
+    // password and a QR code to join, in a window of their own; it empties
+    // when the hotspot goes off. The password is never printed: compared
+    // with QVERIFY, which shows no values.
+    void hotspotDetailsCard()
+    {
+        QObject *network = m_root->property("network").value<QObject *>();
+        m_view->setProperty("network", QVariant::fromValue(network));
+        network->setProperty("hotspot", true);
+        auto reset = qScopeGuard([&] {
+            network->setProperty("hotspot", false);
+            m_view->setProperty("network", QVariant::fromValue<QObject *>(nullptr));
+        });
+        QQmlComponent component(qmlEngine(m_root.data()));
+        component.setData(R"(import QtQuick
+            import org.ticktock.timepiece
+            Window {
+                property alias timepiece: card.timepiece
+                property alias card: card
+                width: 360; height: 440; visible: true
+                HotspotCard { id: card; anchors.fill: parent; timepiece: null }
+            })", QUrl());
+        std::unique_ptr<QObject> window(component.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
+        QVERIFY2(window, qPrintable(component.errorString()));
+        QObject *card = window->property("card").value<QObject *>();
+        QVERIFY(card->property("up").toBool());
+        QCOMPARE(card->property("name").toString(), QStringLiteral("Desk-hotspot"));
+        QVERIFY(card->property("password").toString() == network->property("hotspotPassword").toString());
+        QVERIFY(card->property("qrText").toString()
+                == QString(QStringLiteral("WIFI:T:WPA;S:Desk-hotspot;P:") + network->property("hotspotPassword").toString() + QStringLiteral(";;")));
+        auto *w = qobject_cast<QQuickWindow *>(window.get());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        keepPicture(w, QStringLiteral("hotspot-details"));
+        QSignalSpy closing(card, SIGNAL(closeRequested()));
+        network->setProperty("hotspot", false);
+        QCOMPARE(closing.count(), 1);
+        QVERIFY(card->property("password").toString().isEmpty());
+    }
+
+    // Missing tools 5 (the maintainer approved, 2026-12-22): the keyboard
+    // layout glyph shows its code while more than one layout is set; its pie
+    // lists them, the one in use checked, and switches.
+    void keyboardLayoutGlyph()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *layouts = m_root->property("layouts").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            layouts->setProperty("current", 0);
+            m_view->setProperty("keyboardLayouts", QVariant::fromValue<QObject *>(nullptr));
+        });
+        const auto glyph = [&]() -> QString {
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                if (v.toMap().value(QStringLiteral("id")).toString() == QStringLiteral("layout")) {
+                    return v.toMap().value(QStringLiteral("glyph")).toString();
+                }
+            }
+            return QStringLiteral("(none)");
+        };
+        QCOMPARE(glyph(), QStringLiteral("(none)"));
+        // One layout: nothing to switch, no glyph.
+        layouts->setProperty("layouts", QVariantList{QVariantMap{{QStringLiteral("code"), QStringLiteral("us")}, {QStringLiteral("name"), QStringLiteral("English (US)")}}});
+        m_view->setProperty("keyboardLayouts", QVariant::fromValue(layouts));
+        QCOMPARE(glyph(), QStringLiteral("(none)"));
+        layouts->setProperty("layouts", QVariantList{QVariantMap{{QStringLiteral("code"), QStringLiteral("us")}, {QStringLiteral("name"), QStringLiteral("English (US)")}},
+                                                     QVariantMap{{QStringLiteral("code"), QStringLiteral("de")}, {QStringLiteral("name"), QStringLiteral("German")}}});
+        QCOMPARE(glyph(), QStringLiteral("us"));
+        layouts->setProperty("current", 1);
+        QCOMPARE(glyph(), QStringLiteral("de"));
+        QTest::qWait(400);
+        keepPicture(w, QStringLiteral("layout-glyph"));
+        QVariant opened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("layout")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QStringList labels;
+        QStringList checked;
+        for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+            labels << v.toMap().value(QStringLiteral("label")).toString();
+            if (v.toMap().value(QStringLiteral("checked")).toBool()) {
+                checked << v.toMap().value(QStringLiteral("label")).toString();
+            }
+        }
+        QCOMPARE(labels.join(u'|'), QStringLiteral("English (US)|German|Keyboard settings…"));
+        QCOMPARE(checked, QStringList{QStringLiteral("German")});
+        QCOMPARE(pie->property("hubLabel").toString(), QStringLiteral("Keyboard layout"));
+        keepPicture(w, QStringLiteral("layout-pie"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 0));
+        QTRY_COMPARE(layouts->property("current").toInt(), 0);
+        QCOMPARE(glyph(), QStringLiteral("us"));
+    }
+
+    // Missing tools 9 and 10 (the maintainer approved, 2026-12-22): the
+    // camera and screen glyphs, amber while an app records from a camera or
+    // captures the screen, as the microphone's; their pies name the apps.
+    void cameraAndScreenGlyphs()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *capture = m_root->property("capture").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_view->setProperty("capture", QVariant::fromValue(capture));
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            capture->setProperty("cameraApps", QStringList());
+            capture->setProperty("screenApps", QStringList());
+            m_view->setProperty("capture", QVariant::fromValue<QObject *>(nullptr));
+        });
+        const auto live = [&]() {
+            QStringList out;
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                const QVariantMap m = v.toMap();
+                if (m.value(QStringLiteral("id")) == QStringLiteral("camera") || m.value(QStringLiteral("id")) == QStringLiteral("screen")) {
+                    out << m.value(QStringLiteral("id")).toString() + (m.value(QStringLiteral("live")).toBool() ? QStringLiteral(" amber") : QString());
+                }
+            }
+            return out.join(u'|');
+        };
+        QCOMPARE(live(), QString());
+        capture->setProperty("cameraApps", QStringList{QStringLiteral("Video Call")});
+        QCOMPARE(live(), QStringLiteral("camera amber"));
+        capture->setProperty("screenApps", QStringList{QStringLiteral("Recorder"), QStringLiteral("Video Call")});
+        QCOMPARE(live(), QStringLiteral("camera amber|screen amber"));
+        QTest::qWait(400);
+        keepPicture(w, QStringLiteral("capture-glyphs"));
+        QVariant opened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("screen")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QStringList labels;
+        for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+            labels << v.toMap().value(QStringLiteral("label")).toString();
+        }
+        QCOMPARE(labels.join(u'|'), QStringLiteral("Recorder|Video Call"));
+        QCOMPARE(pie->property("hubLabel").toString(), QStringLiteral("Screen sharing"));
+        keepPicture(w, QStringLiteral("capture-screen-pie"));
+        // Gone with the last app.
+        QMetaObject::invokeMethod(pie, "dismiss");
+        capture->setProperty("cameraApps", QStringList());
+        capture->setProperty("screenApps", QStringList());
+        QCOMPARE(live(), QString());
+    }
+
+    // Missing tools 13 (the maintainer approved, 2026-12-22): the on-screen
+    // keyboard's glyph in tablet mode or while it is up; its pie shows or
+    // hides it and sets when it comes by itself.
+    void onScreenKeyboardGlyph()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *keyboard = m_root->property("onScreenKeyboard").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_view->setProperty("onScreenKeyboard", QVariant::fromValue(keyboard));
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            keyboard->setProperty("tabletMode", false);
+            keyboard->setProperty("visible", false);
+            keyboard->setProperty("mode", 1);
+            m_view->setProperty("onScreenKeyboard", QVariant::fromValue<QObject *>(nullptr));
+        });
+        const auto shows = [&] {
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                if (v.toMap().value(QStringLiteral("id")).toString() == QStringLiteral("keyboard")) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const auto labels = [&] {
+            QStringList out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out << v.toMap().value(QStringLiteral("label")).toString() + (v.toMap().value(QStringLiteral("checked")).toBool() ? QStringLiteral("*") : QString());
+            }
+            return out.join(u'|');
+        };
+        QVERIFY(!shows());
+        keyboard->setProperty("tabletMode", true);
+        QVERIFY(shows());
+        QTest::qWait(400);
+        QVariant opened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("keyboard")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QCOMPARE(labels(), QStringLiteral("Show keyboard|Never by itself|With touch*|Always|On-screen keyboard settings…"));
+        keepPicture(w, QStringLiteral("keyboard-pie"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 0));
+        QTRY_VERIFY(keyboard->property("visible").toBool());
+        // Up, out of tablet mode: still shown, and it hides.
+        keyboard->setProperty("tabletMode", false);
+        QVERIFY(shows());
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("keyboard")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QVERIFY(labels().startsWith(QStringLiteral("Hide keyboard|")));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 3)); // Always
+        QTRY_COMPARE(keyboard->property("mode").toInt(), 2);
+        keyboard->setProperty("visible", false);
+        QVERIFY(!shows());
+    }
+
     // Missing tools 14 (the maintainer approved, 2026-12-22): holding
     // Brightness in the status pie opens the Display list: Extend, Mirror,
     // one screen, rotation lock and Display settings….
@@ -2585,7 +3032,9 @@ private Q_SLOTS:
             always << v.toMap().value(QStringLiteral("id")).toString();
         }
         QVERIFY(!always.contains(QStringLiteral("bluetooth")));
-        QCOMPARE(always.mid(0, 5).join(u'|'), QStringLiteral("volume|microphone|network|vpn|battery"));
+        // The on-screen keyboard is offered too: a Steam Deck's trackpads are
+        // mice, so KWin is not in tablet mode there (missing tools 13).
+        QCOMPARE(always.mid(0, 6).join(u'|'), QStringLiteral("volume|microphone|network|vpn|keyboard|battery"));
     }
 
     // The maintainer, 2026-12-13: "System tray apps like bluetooth, wifi,
@@ -2817,14 +3266,14 @@ private Q_SLOTS:
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
         QTRY_COMPARE(holder->property("audio").value<QObject *>()->property("chosen").toString(), QStringLiteral("b"));
         QCOMPARE(open(QStringLiteral("microphone")), QStringLiteral("Mute microphone|Sound settings…"));
-        QCOMPARE(open(QStringLiteral("network")), QStringLiteral("Wi-Fi|Searching…|Network settings…"));
+        QCOMPARE(open(QStringLiteral("network")), QStringLiteral("Wi-Fi|Searching…|Airplane mode|Hotspot|Network settings…"));
         QVERIFY(QMetaObject::invokeMethod(network, "answerScan"));
         QMetaObject::invokeMethod(network, "networksChanged");
-        QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Wi-Fi|Home|Cafe|Network settings…"));
+        QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Wi-Fi|Home|Cafe|Airplane mode|Hotspot|Network settings…"));
         QCOMPARE(open(QStringLiteral("bluetooth")), QStringLiteral("Bluetooth|Headset|Mouse|Bluetooth settings…"));
         QCOMPARE(open(QStringLiteral("vpn")), QStringLiteral("Disconnect|Network settings…"));
         QSignalSpy pages(m_view, SIGNAL(settingsRequested(QString)));
-        QVERIFY(open(QStringLiteral("battery")).endsWith(QStringLiteral("Brightness|Power settings…")));
+        QVERIFY(open(QStringLiteral("battery")).endsWith(QStringLiteral("Brightness|Keep awake|Power settings…")));
         p = slicePoint(pie, QStringLiteral("Power settings…"));
         QTest::mouseMove(w, p);
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
@@ -3263,8 +3712,8 @@ private Q_SLOTS:
         }
         m_view->setProperty("bindings", QVariant::fromValue(bs));
         m_view->setProperty("power", m_root->property("power"));
-        QCOMPARE(QQmlListReference(m_view->property("controls").value<QObject *>(), "bindings").count(), 4);
-        QCOMPARE(bs.size(), 4);
+        QCOMPARE(QQmlListReference(m_view->property("controls").value<QObject *>(), "bindings").count(), 8);
+        QCOMPARE(bs.size(), 8);
         QObject *volume = bs.at(0), *dnd = bs.at(2), *nightlight = bs.at(3);
         QObject *pie = m_view->property("pie").value<QObject *>();
         QObject *controls = m_view->property("controls").value<QObject *>();
