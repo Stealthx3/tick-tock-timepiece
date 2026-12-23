@@ -203,7 +203,9 @@ private Q_SLOTS:
                     MemoryBinding { objectName: "volume"; bindingId: "output-volume"; toggleBindingId: "output-mute"; current: 0.5; step: 0.02; page: 0.1; unit: "%"; hasToggle: true },
                     MemoryBinding { objectName: "brightness"; bindingId: "screen-brightness"; current: 0.6; step: 0.05; unit: "%" },
                     MemoryBinding { objectName: "dnd"; bindingId: "do-not-disturb"; current: 0; step: 1 },
-                    MemoryBinding { objectName: "nightlight"; bindingId: "night-light-on"; current: 1; step: 1 }
+                    MemoryBinding { objectName: "nightlight"; bindingId: "night-light-on"; current: 1; step: 1 },
+                    MemoryBinding { objectName: "keyboard"; bindingId: "keyboard-brightness"; current: 0.5; step: 0.5; unit: "%"; present: true },
+                    MemoryBinding { objectName: "awake"; bindingId: "keep-awake"; current: 0; step: 1 }
                 ]
                 // Power profiles as the host provides them (statusbindings.h).
                 QtObject {
@@ -213,7 +215,14 @@ private Q_SLOTS:
                     property int percentage: 81
                     property bool charging: false
                     property bool low: false
+                    property bool keepAwake: false
+                    property var inhibitors: []
+                    property int health: -1
+                    property var batteries: []
+                    property int refreshes: 0
                     function setProfile(p) { activeProfile = p }
+                    function setKeepAwake(on) { keepAwake = on }
+                    function refresh() { refreshes++ }
                 }
                 TimepieceController { id: tp }
                 Timepiece { id: view; anchors.fill: parent; controller: tp; motionScale: 0; motionOverride: 0; tray: fakeTray }
@@ -2414,6 +2423,81 @@ private Q_SLOTS:
         QTRY_COMPARE(devices->property("calls").toStringList(), QStringList{QStringLiteral("remove stick")});
     }
 
+    // Missing tools 1, 11 and 12 (the maintainer approved, 2026-12-22): the
+    // Battery pie's keyboard light, Keep awake naming the apps that block
+    // sleep, the other batteries and the battery's health; the Battery glyph
+    // shows while something keeps the machine awake.
+    void batteryPieMore()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *power = m_root->property("power").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_view->setProperty("power", QVariant::fromValue(power));
+        // The host's bindings, the keyboard light and Keep awake among them.
+        const QVariant bindingsBefore = m_view->property("bindings");
+        QQmlListReference list(m_root.data(), "testBindings");
+        QList<QObject *> bs;
+        for (qsizetype i = 0; i < list.count(); ++i) {
+            bs << list.at(i);
+        }
+        m_view->setProperty("bindings", QVariant::fromValue(bs));
+        // The fake has a battery, which shows while it exists unless Plasma
+        // hides it: hidden here, so rule 4.12 decides.
+        m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("hidden"), QStringList{QStringLiteral("org.kde.plasma.battery")}}});
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            power->setProperty("inhibitors", QStringList());
+            power->setProperty("batteries", QVariantList());
+            power->setProperty("health", -1);
+            m_view->setProperty("plasmaTray", QVariantMap{});
+            m_view->setProperty("power", QVariant::fromValue<QObject *>(nullptr));
+            m_view->setProperty("bindings", bindingsBefore);
+        });
+        const auto shows = [&] {
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                if (v.toMap().value(QStringLiteral("id")).toString() == QStringLiteral("battery")) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(!shows());
+        power->setProperty("inhibitors", QStringList{QStringLiteral("Video Player")});
+        QVERIFY(shows());
+        power->setProperty("batteries", QVariantList{QVariantMap{{QStringLiteral("name"), QStringLiteral("Mouse")}, {QStringLiteral("kind"), QStringLiteral("mouse")},
+                                                                 {QStringLiteral("percentage"), 40}},
+                                                     QVariantMap{{QStringLiteral("name"), QStringLiteral("Headset")}, {QStringLiteral("kind"), QStringLiteral("headset")},
+                                                                 {QStringLiteral("percentage"), 75}}});
+        power->setProperty("health", 87);
+        const int before = power->property("refreshes").toInt();
+        QVariant opened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("battery")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QCOMPARE(power->property("refreshes").toInt(), before + 1); // read again as it opens
+        const auto slices = [&] {
+            QMap<QString, QString> out;
+            QStringList order;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out[v.toMap().value(QStringLiteral("label")).toString()] = v.toMap().value(QStringLiteral("description")).toString();
+                order << v.toMap().value(QStringLiteral("label")).toString();
+            }
+            return std::make_pair(order.join(u'|'), out);
+        };
+        const auto [order, descriptions] = slices();
+        QCOMPARE(order, QStringLiteral("Power save|Balanced|Performance|Brightness|Keyboard light|Keep awake|Other batteries|Power settings…"));
+        QCOMPARE(descriptions.value(QStringLiteral("Keep awake")), QStringLiteral("Video Player"));
+        QCOMPARE(descriptions.value(QStringLiteral("Other batteries")), QStringLiteral("2 devices"));
+        QCOMPARE(descriptions.value(QStringLiteral("Power settings…")), QStringLiteral("Battery health 87%"));
+        // Other batteries opens the list.
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 6));
+        QTRY_COMPARE(slices().first, QStringLiteral("Mouse|Headset"));
+        QCOMPARE(slices().second.value(QStringLiteral("Headset")), QStringLiteral("75%"));
+    }
+
     void statusSourcesShow()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
@@ -2747,7 +2831,7 @@ private Q_SLOTS:
         QCOMPARE(open(QStringLiteral("bluetooth")), QStringLiteral("Bluetooth|Headset|Mouse|Bluetooth settings…"));
         QCOMPARE(open(QStringLiteral("vpn")), QStringLiteral("Disconnect|Network settings…"));
         QSignalSpy pages(m_view, SIGNAL(settingsRequested(QString)));
-        QVERIFY(open(QStringLiteral("battery")).endsWith(QStringLiteral("Brightness|Power settings…")));
+        QVERIFY(open(QStringLiteral("battery")).endsWith(QStringLiteral("Brightness|Keep awake|Power settings…")));
         p = slicePoint(pie, QStringLiteral("Power settings…"));
         QTest::mouseMove(w, p);
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
@@ -3186,8 +3270,8 @@ private Q_SLOTS:
         }
         m_view->setProperty("bindings", QVariant::fromValue(bs));
         m_view->setProperty("power", m_root->property("power"));
-        QCOMPARE(QQmlListReference(m_view->property("controls").value<QObject *>(), "bindings").count(), 4);
-        QCOMPARE(bs.size(), 4);
+        QCOMPARE(QQmlListReference(m_view->property("controls").value<QObject *>(), "bindings").count(), 6);
+        QCOMPARE(bs.size(), 6);
         QObject *volume = bs.at(0), *dnd = bs.at(2), *nightlight = bs.at(3);
         QObject *pie = m_view->property("pie").value<QObject *>();
         QObject *controls = m_view->property("controls").value<QObject *>();
