@@ -19,6 +19,8 @@
 #include <QObject>
 #include <QStringList>
 
+class PowerStatus;
+
 /// A two-state binding (0 off, 1 on) with the interface ControlHost reads.
 class SwitchBinding : public QObject
 {
@@ -189,6 +191,64 @@ private:
     NetworkStatus *m_network;
 };
 
+/// `keep-awake`: this process holds sleep and screen locking (PowerStatus),
+/// the Battery pie's Keep awake flip. Released when it is turned off or
+/// the process ends.
+class KeepAwakeBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    explicit KeepAwakeBinding(PowerStatus *power, QObject *parent = nullptr);
+
+protected:
+    void switchSource(bool on) override;
+
+private:
+    PowerStatus *m_power;
+};
+
+/// `airplane-mode`: Plasma's airplane mode (missing tools 6, the maintainer
+/// approved 2026-12-22), the Network pie's flip. On, as plasma-nm does it:
+/// Wi-Fi, mobile broadband and Bluetooth off, what was on remembered, and
+/// plasma-nm's [General] AirplaneModeEnabled written, so Plasma's applet and
+/// the Timepiece agree; off: what was on comes back (Wi-Fi comes back when
+/// the Timepiece did not turn it off itself). Follows that setting live.
+class AirplaneBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    AirplaneBinding(NetworkStatus *network, BluetoothStatus *bluetooth, QObject *parent = nullptr);
+
+protected:
+    void switchSource(bool on) override;
+
+private:
+    void follow();
+    NetworkStatus *m_network;
+    BluetoothStatus *m_bluetooth;
+    KSharedConfigPtr m_config;
+    KConfigWatcher::Ptr m_watcher;
+    bool m_remembered = false; ///< This process turned it on and kept what was on.
+    bool m_wifiWas = true;
+    bool m_wwanWas = false;
+    bool m_bluetoothWas = false;
+};
+
+/// `hotspot`: Plasma's Wi-Fi hotspot (missing tools 7), the Network pie's
+/// flip. Unavailable without a Wi-Fi device.
+class HotspotBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    explicit HotspotBinding(NetworkStatus *network, QObject *parent = nullptr);
+
+protected:
+    void switchSource(bool on) override;
+
+private:
+    NetworkStatus *m_network;
+};
+
 /// `bluetooth`: an adapter powered (BlueZ), for the Bluetooth flip slice
 /// (maintainer decision 31). Unavailable without an adapter.
 class BluetoothBinding : public SwitchBinding
@@ -208,6 +268,12 @@ private:
 /// PowerDevil's power profiles (org.kde.Solid.PowerManagement.Actions.
 /// PowerProfile, which drives power-profiles-daemon), and the battery's
 /// charge from UPower's display device for the slice's live value.
+/// Also (the maintainer approved, 2026-12-22, missing tools 11 and 12):
+/// keep awake, as Plasma's battery applet's "Manually block sleep and
+/// screen locking" (org.freedesktop.PowerManagement.Inhibit and
+/// org.freedesktop.ScreenSaver, held by this process); the apps blocking
+/// sleep (PowerDevil's PolicyAgent); the battery's health and the other
+/// batteries (UPower: a mouse, a headset, a phone).
 class PowerStatus : public QObject
 {
     Q_OBJECT
@@ -221,9 +287,21 @@ class PowerStatus : public QObject
     /// The battery is low: UPower's own warning level (low, critical or
     /// action), so the threshold is the system's (rule 4.12).
     Q_PROPERTY(bool low READ low NOTIFY changed)
+    /// This process keeps the machine awake (sleep and screen locking held).
+    Q_PROPERTY(bool keepAwake READ keepAwake NOTIFY changed)
+    /// The other apps blocking sleep now, by name, each once.
+    Q_PROPERTY(QStringList inhibitors READ inhibitors NOTIFY changed)
+    /// The laptop battery's health (UPower's Capacity), 0..100, or -1.
+    Q_PROPERTY(int health READ health NOTIFY changed)
+    /// The other batteries: a list of { name, kind, percentage }; kind is
+    /// "mouse", "keyboard", "phone", "tablet", "controller", "pen",
+    /// "touchpad", "headset", "speakers", "headphones", "remote", "watch"
+    /// or "device".
+    Q_PROPERTY(QVariantList batteries READ batteries NOTIFY changed)
 
 public:
     explicit PowerStatus(QObject *parent = nullptr);
+    ~PowerStatus() override;
 
     QStringList profiles() const
     {
@@ -245,8 +323,33 @@ public:
     {
         return m_low;
     }
+    bool keepAwake() const
+    {
+        return m_sleepCookie != 0;
+    }
+    QStringList inhibitors() const
+    {
+        return m_inhibitors;
+    }
+    int health() const
+    {
+        return m_health;
+    }
+    QVariantList batteries() const
+    {
+        return m_batteries;
+    }
 
     Q_INVOKABLE void setProfile(const QString &profile);
+    Q_INVOKABLE void setKeepAwake(bool on);
+    /// Read the apps blocking sleep and every battery again (when the pie opens).
+    Q_INVOKABLE void refresh();
+
+    /// UPower's device Type as a kind (see batteries), or "" for a power
+    /// supply or line power, which are not "other batteries".
+    static QString batteryKind(uint type);
+    /// The application name this process inhibits as (left out of inhibitors).
+    static QString inhibitorName();
 
 Q_SIGNALS:
     void changed();
@@ -256,8 +359,19 @@ private Q_SLOTS:
     void onProfile(const QString &profile);
     void onProfileChoices(const QStringList &choices);
     void readBattery();
+    void readInhibitions();
+    void readBatteries();
 
 private:
+    void hold(const QString &service, const QString &path, const QString &interface, uint *cookie);
+    void release(const QString &service, const QString &path, const QString &interface, uint *cookie);
+
+    bool m_wantAwake = false; ///< Asked for; the holds follow their replies.
+    uint m_sleepCookie = 0;
+    uint m_lockCookie = 0;
+    QStringList m_inhibitors;
+    int m_health = -1;
+    QVariantList m_batteries;
     QStringList m_profiles;
     QString m_active;
     int m_percentage = -1;

@@ -41,6 +41,11 @@ Window {
         focus: true
         ownTimer: false
         now: plasmaClock.dateTime
+        onHotspotDetailsRequested: {
+            hotspotWindow.show()
+            hotspotWindow.raise()
+            hotspotWindow.requestActivate()
+        }
         onConfigureRequested: {
             traySettingsWindow.show()
             traySettingsWindow.raise()
@@ -100,6 +105,23 @@ Window {
     // An ordinary window (an xdg toplevel), not a layer surface: it can be
     // moved, raised and closed like any other. Title and size from plate
     // p. 98 (artbook 5.13).
+    // Hotspot details (missing tools 7): an ordinary window, as Tray settings;
+    // it closes when the hotspot goes off.
+    Window {
+        id: hotspotWindow
+        objectName: "hotspotDetails"
+        title: "Hotspot"
+        transientParent: null
+        width: 360
+        height: 440
+        visible: false
+        HotspotCard {
+            anchors.fill: parent
+            timepiece: view
+            onCloseRequested: hotspotWindow.close()
+        }
+    }
+
     Window {
         id: traySettingsWindow
         objectName: "traySettings"
