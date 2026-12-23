@@ -11,6 +11,7 @@
 #include <KScreen/SetConfigOperation>
 
 #include <QLoggingCategory>
+#include <QRect>
 
 #include <algorithm>
 
