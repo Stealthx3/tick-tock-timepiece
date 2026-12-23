@@ -24,6 +24,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtQuickTest/quicktest.h>
+#include <QDir>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -119,6 +120,19 @@ QStringList labels(QObject *pie)
 }
 } // namespace
 
+/// A picture of the window for the maintainer, when TICKTOCK_TEST_KEEP
+/// names a folder: <folder>/renderer/<name>.png. Nothing otherwise.
+void keepPicture(QQuickWindow *w, const QString &name)
+{
+    const QString dir = qEnvironmentVariable("TICKTOCK_TEST_KEEP");
+    if (dir.isEmpty() || !w) {
+        return;
+    }
+    QDir().mkpath(dir + QStringLiteral("/renderer"));
+    QTest::qWait(300); // the pie's opening has settled
+    w->grabWindow().save(dir + QStringLiteral("/renderer/") + name + QStringLiteral(".png"));
+}
+
 class RendererTest : public QObject
 {
     Q_OBJECT
@@ -143,6 +157,26 @@ private Q_SLOTS:
                 property alias network: fakeNetwork
                 property alias bluetooth: fakeBluetooth
                 property alias microphone: fakeMicrophone
+                property alias printJobs: fakePrintJobs
+                property alias vaults: fakeVaults
+                // Print jobs and Plasma Vaults as the host provides them (printjobs.h, vaults.h).
+                QtObject {
+                    id: fakePrintJobs
+                    property bool available: true
+                    property var jobs: []
+                    property var cancelled: []
+                    function cancel(id, printer) { cancelled = cancelled.concat([printer + "/" + id]) }
+                }
+                QtObject {
+                    id: fakeVaults
+                    property bool available: true
+                    property var vaults: []
+                    property var calls: []
+                    function open(d) { calls = calls.concat(["open " + d]) }
+                    function lock(d) { calls = calls.concat(["lock " + d]) }
+                    function lockAll() { calls = calls.concat(["lockAll"]) }
+                    function showInFileManager(d) { calls = calls.concat(["files " + d]) }
+                }
                 property alias devices: fakeDevices
                 // Removable devices as the host provides them (removabledevices.h).
                 QtObject {
@@ -2412,6 +2446,85 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(controls, "pull", Q_ARG(qreal, 1.0));
         QMetaObject::invokeMethod(controls, "pull", Q_ARG(qreal, 0.0));
         QTRY_COMPARE(devices->property("calls").toStringList(), QStringList{QStringLiteral("remove stick")});
+    }
+
+    // Missing tools 17 and 18 (the maintainer approved, 2026-12-22): the
+    // printer glyph while one's own jobs wait or print, Cancel pulled; the
+    // vault glyph while a vault is open, Lock pulled.
+    void printerAndVaultGlyphs()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *jobs = m_root->property("printJobs").value<QObject *>();
+        QObject *vaults = m_root->property("vaults").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_view->setProperty("printJobs", QVariant::fromValue(jobs));
+        m_view->setProperty("vaults", QVariant::fromValue(vaults));
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            jobs->setProperty("jobs", QVariantList());
+            vaults->setProperty("vaults", QVariantList());
+            m_view->setProperty("printJobs", QVariant::fromValue<QObject *>(nullptr));
+            m_view->setProperty("vaults", QVariant::fromValue<QObject *>(nullptr));
+        });
+        const auto glyphs = [&] {
+            QStringList out;
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                const QString id = v.toMap().value(QStringLiteral("id")).toString();
+                if (id == QStringLiteral("printer") || id == QStringLiteral("vault")) {
+                    out << id;
+                }
+            }
+            return out.join(u'|');
+        };
+        const auto open = [&](const QString &id) {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            QVariant opened;
+            QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, id), Q_ARG(QVariant, false),
+                                      Q_ARG(QVariant, QVariant()));
+            QTRY_VERIFY(pie->property("open").toBool());
+        };
+        const auto slices = [&] {
+            QStringList out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out << v.toMap().value(QStringLiteral("label")).toString();
+            }
+            return out.join(u'|');
+        };
+        QCOMPARE(glyphs(), QString());
+        const auto job = [](int id, const QString &title, const QString &state) {
+            return QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("title"), title}, {QStringLiteral("printer"), QStringLiteral("Office")},
+                               {QStringLiteral("state"), state}};
+        };
+        jobs->setProperty("jobs", QVariantList{job(7, QStringLiteral("Report.pdf"), QStringLiteral("Printing")), job(8, QStringLiteral("Ticket.pdf"), QStringLiteral("Waiting"))});
+        const auto vault = [](const QString &name, bool isOpen) {
+            return QVariantMap{{QStringLiteral("device"), QStringLiteral("/vaults/") + name}, {QStringLiteral("name"), name}, {QStringLiteral("open"), isOpen},
+                               {QStringLiteral("busy"), false}, {QStringLiteral("error"), QString()}};
+        };
+        vaults->setProperty("vaults", QVariantList{vault(QStringLiteral("Work"), true), vault(QStringLiteral("Private"), false)});
+        QCOMPARE(glyphs(), QStringLiteral("printer|vault"));
+        QTest::qWait(400);
+        open(QStringLiteral("printer"));
+        QCOMPARE(slices(), QStringLiteral("Report.pdf|Ticket.pdf|Printers settings…"));
+        keepPicture(w, QStringLiteral("printer-pie"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 0));
+        QTRY_COMPARE(slices(), QStringLiteral("Cancel"));
+        open(QStringLiteral("vault"));
+        QCOMPARE(slices(), QStringLiteral("Work|Private"));
+        keepPicture(w, QStringLiteral("vault-pie"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 1)); // a locked vault unlocks
+        QTRY_COMPARE(vaults->property("calls").toStringList(), QStringList{QStringLiteral("open /vaults/Private")});
+        open(QStringLiteral("vault"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 0));
+        QTRY_COMPARE(slices(), QStringLiteral("Show files|Lock"));
+        // Done printing, every vault locked: both glyphs go.
+        jobs->setProperty("jobs", QVariantList());
+        vaults->setProperty("vaults", QVariantList{vault(QStringLiteral("Work"), false)});
+        QCOMPARE(glyphs(), QString());
     }
 
     void statusSourcesShow()

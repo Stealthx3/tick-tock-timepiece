@@ -93,6 +93,10 @@ Item {
         { id: "network", label: "Network", glyph: "N" },
         { id: "bluetooth", label: "Bluetooth", glyph: "T" },
         { id: "vpn", label: "VPN", glyph: "P" },
+        // Only while one's own print jobs wait or print, and while a vault is
+        // open (missing tools 17 and 18, the maintainer approved 2026-12-22).
+        { id: "printer", label: "Printing", glyph: "R" },
+        { id: "vault", label: "Vaults", glyph: "L" },
         // Shows only while a removable device is connected (the maintainer,
         // 2026-12-22; rule 4.12, "in use").
         { id: "devices", label: "Removable devices", glyph: "D" },
@@ -250,6 +254,18 @@ Item {
     /// `available`, `inUse` (an app captures audio) and `apps` (their names).
     /// Null: its glyph never shows.
     property var microphone: null
+    /// One's own print jobs, from the host (printjobs.h, libcups):
+    /// `available`, `jobs` ({ id, title, printer, state }), `cancel(id,
+    /// printer)`. Null: its glyph never shows.
+    property var printJobs: null
+    readonly property var printJobList: printJobs && printJobs.available && printJobs.jobs ? printJobs.jobs : []
+    /// Plasma Vaults, from the host (vaults.h): `available`, `vaults`
+    /// ({ device, name, open, busy, error }), `openCount`, `open(device)`,
+    /// `lock(device)`, `lockAll()`, `showInFileManager(device)`. Null: its
+    /// glyph never shows.
+    property var vaults: null
+    readonly property var vaultList: vaults && vaults.available && vaults.vaults ? vaults.vaults : []
+    readonly property int vaultsOpen: vaultList.filter(v => v.open).length
     /// Removable devices, from the host (removabledevices.h, Solid, as
     /// Plasma's Disks & Devices): `devices` (a list of { id, label, kind,
     /// icon, ejectable, busy, error, usedPercent, fullness, volumes: [{ id,
@@ -505,7 +521,7 @@ Item {
         if (i.id === "bluetooth") return bluetoothIcon()
         // The newest device's kind (USB stick, SD card, disc, phone…).
         if (i.id === "devices") return deviceList.length ? deviceList[deviceList.length - 1].icon : ""
-        return ({ microphone: "tt-mic", vpn: "tt-vpn" })[i.id] || ""
+        return ({ microphone: "tt-mic", vpn: "tt-vpn", printer: "printer", vault: "plasmavault" })[i.id] || ""
     }
     function bluetoothIcon() {
         if (bluetooth && bluetooth.available && !bluetooth.powered) return "tt-bluetooth-off"
@@ -743,6 +759,8 @@ Item {
         }
         if (id === "microphone") return microphone && microphone.apps && microphone.apps.length ? microphone.apps.join(", ") : "In use"
         if (id === "vpn") return network && network.vpnName ? network.vpnName : "Off"
+        if (id === "printer") return printJobList.length === 1 ? printJobList[0].state : printJobList.length + " jobs"
+        if (id === "vault") return vaultsOpen === 1 ? "1 open" : vaultsOpen + " open"
         if (id === "devices") return deviceList.length === 1 ? deviceState(deviceList[0]) : deviceList.length + " devices"
         if (id === "battery") return power && power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : unknownValue
         return ""
@@ -784,6 +802,33 @@ Item {
         }
         if (id === "microphone")
             return [flipItem("mute", "Mute microphone", "tt-mic", "input-mute"), settingsItem("Sound settings…", "kcm_pulseaudio")]
+        if (id === "printer") {
+            // Each job by its title, its printer and state as the second
+            // line; Cancel is pulled past the rim (rule 2.14). One job: its
+            // actions at once. PLACEHOLDER wording.
+            const cancel = j => menuItem("cancel", "Cancel", "tt-delete", "timepiece.print-cancel", { id: String(j.id), printer: j.printer },
+                                         { control: { type: "pull" } })
+            const settings = settingsItem("Printers settings…", "kcm_printer_manager")
+            if (printJobList.length === 1)
+                return [settings, cancel(printJobList[0])]
+            return printJobList.slice(0, 7).map((j, i) => ({ id: "j" + i, label: j.title || "Untitled", icon: "printer",
+                                                             description: j.printer + " · " + j.state, items: [cancel(j)] }))
+                .concat([settings])
+        }
+        if (id === "vault") {
+            // Each vault: an open one shows its files or is locked (pulled,
+            // as Unmount is); a closed one unlocks (the vault asks for its
+            // password). Lock all while more than one is open.
+            const items = vaultList.slice(0, 7).map((v, i) => v.open
+                ? { id: "v" + i, label: v.name, icon: "plasmavault", description: "Open",
+                    items: [menuItem("files", "Show files", "tt-files", "timepiece.vault-files", { device: v.device }),
+                            menuItem("lock", "Lock", "tt-lock", "timepiece.vault-lock", { device: v.device }, { control: { type: "pull" } })] }
+                : menuItem("v" + i, v.name, "plasmavault", "timepiece.vault-open", { device: v.device },
+                           { description: v.error ? v.error : v.busy ? "Busy…" : "Locked", enabled: !v.busy }))
+            if (vaultsOpen > 1)
+                items.push(menuItem("lock-all", "Lock all", "tt-lock", "timepiece.vault-lock-all", {}, { control: { type: "pull" } }))
+            return items
+        }
         if (id === "vpn")
             return [menuItem("disconnect", "Disconnect", "tt-off", "timepiece.vpn-disconnect", {},
                              { enabled: !!network && network.vpn }),
@@ -1058,7 +1103,7 @@ Item {
         const t = name.replace("-", " ")
         return t.charAt(0).toUpperCase() + t.slice(1)
     }
-    readonly property var alwaysCandidates: statusItems.filter(s => s.id !== "bluetooth" && s.id !== "devices").map(s => ({ id: s.id, label: s.label }))
+    readonly property var alwaysCandidates: statusItems.filter(s => ["bluetooth", "devices", "printer", "vault"].indexOf(s.id) < 0).map(s => ({ id: s.id, label: s.label }))
         .concat(trayItems.map(t => ({ id: trayKey(t), label: t.title || t.id })))
     /// The Timepiece's size (maintainer decision 2026-12-04): "theme" (the
     /// theme's own), "small", "large" or "larger". It scales the clock, the
@@ -1505,6 +1550,8 @@ Item {
         if (id === "microphone") return !!microphone && microphone.available && microphone.inUse
         if (id === "network") return !!network && network.available && network.offline
         if (id === "vpn") return !!network && network.available && network.vpn
+        if (id === "printer") return printJobList.length > 0
+        if (id === "vault") return vaultsOpen > 0
         if (id === "devices") return deviceList.length > 0
         if (id === "battery") return !!power && power.percentage >= 0 && !!power.low
         return false
@@ -2534,6 +2581,16 @@ Item {
             devices.unmount(args.id)
         } else if (actionType === "devices.remove" && devices) {
             devices.safelyRemove(args.id)
+        } else if (actionType === "timepiece.print-cancel" && printJobs) {
+            printJobs.cancel(Number(args.id), args.printer) // menu arguments are strings
+        } else if (actionType === "timepiece.vault-open" && vaults) {
+            vaults.open(args.device)
+        } else if (actionType === "timepiece.vault-lock" && vaults) {
+            vaults.lock(args.device)
+        } else if (actionType === "timepiece.vault-lock-all" && vaults) {
+            vaults.lockAll()
+        } else if (actionType === "timepiece.vault-files" && vaults) {
+            vaults.showInFileManager(args.device)
         } else if (actionType === "timepiece.vpn-disconnect" && network) {
             network.disconnectVpn()
         } else if (actionType === "timepiece.configure") {
