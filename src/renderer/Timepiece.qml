@@ -1245,6 +1245,23 @@ Item {
               action: { type: "timepiece.notification-settings", args: {} } }
         ]
     }
+    /// The Timepiece pie's Accessibility ring (missing tools 19, the
+    /// maintainer approved 2026-12-22), like Notifications: Screen reader,
+    /// Zoom, Invert colors and Sticky keys as flips, and Accessibility
+    /// settings…. Without their bindings they are dimmed in their slots.
+    /// PLACEHOLDER wording.
+    function accessibilityItems() {
+        const flip = (id, label, binding) => {
+            const b = bindingFor(binding)
+            return b ? { id: id, label: label, control: { type: "flip", binding: binding }, checked: b.available && b.value >= b.maximum,
+                         enabled: b.available, action: { type: "status.flip", args: { status: id } } }
+                     : { id: id, label: label, enabled: false, action: { type: "status.none", args: {} } }
+        }
+        return [flip("screen-reader", "Screen reader", "screen-reader"), flip("zoom", "Zoom", "zoom"),
+                flip("invert", "Invert colors", "invert-colors"), flip("sticky", "Sticky keys", "sticky-keys"),
+                { id: "settings", label: "Accessibility settings…", icon: "tt-settings",
+                  action: { type: "timepiece.settings", args: { page: "kcm_access" } } }]
+    }
     function placementLabel(name) {
         const t = name.replace("-", " ")
         return t.charAt(0).toUpperCase() + t.slice(1)
@@ -1312,6 +1329,7 @@ Item {
                         action: { type: "timepiece.order", args: { icon: c.key, by: "1" } } } ] })) }
               : { id: "order", label: "Order", icon: "tt-queue", enabled: false, action: { type: "timepiece.order", args: {} } },
             { id: "notifications", label: "Notifications", icon: "tt-bell", items: notificationItems() },
+            { id: "accessibility", label: "Accessibility", icon: "preferences-desktop-accessibility", items: accessibilityItems() },
             { id: "configure", label: "Configure…", icon: "tt-settings", action: { type: "timepiece.configure", args: {} } }
         ]) }
     })

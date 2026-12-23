@@ -358,6 +358,119 @@ void HotspotBinding::switchSource(bool on)
     m_network->setHotspot(on);
 }
 
+// ---- Accessibility (missing tools 19) ----------------------------------------
+
+namespace
+{
+const QString kded = u"org.kde.kded6"_s;
+const QString screenReaderPath = u"/modules/screenreader"_s;
+const QString screenReaderInterface = u"org.kde.screenreader"_s;
+const QString kwin = u"org.kde.KWin"_s;
+const QString effectsPath = u"/Effects"_s;
+const QString effectsInterface = u"org.kde.kwin.Effects"_s;
+}
+
+ScreenReaderBinding::ScreenReaderBinding(QObject *parent, const QDBusConnection &bus)
+    : SwitchBinding(u"screen-reader"_s, u"Screen reader"_s, parent)
+    , m_bus(bus)
+{
+    // The module keeps its setting in kaccessrc [ScreenReader]: read it again
+    // when it changes elsewhere (Meta+Alt+S, System Settings).
+    m_watcher = KConfigWatcher::create(KSharedConfig::openConfig(u"kaccessrc"_s));
+    connect(m_watcher.data(), &KConfigWatcher::configChanged, this, &ScreenReaderBinding::read);
+    read();
+}
+
+void ScreenReaderBinding::read()
+{
+    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(QDBusMessage::createMethodCall(kded, screenReaderPath, screenReaderInterface, u"enabled"_s)), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        const QDBusPendingReply<bool> reply = *c;
+        setState(reply.isValid(), reply.isValid() && reply.value());
+    });
+}
+
+void ScreenReaderBinding::switchSource(bool on)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(kded, screenReaderPath, screenReaderInterface, u"setEnabled"_s);
+    call << on;
+    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(call), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        read();
+    });
+}
+
+EffectBinding::EffectBinding(const QString &id, const QString &label, const QString &effect, QObject *parent, const QDBusConnection &bus)
+    : SwitchBinding(id, label, parent)
+    , m_effect(effect)
+    , m_bus(bus)
+{
+    m_watcher = KConfigWatcher::create(KSharedConfig::openConfig(u"kwinrc"_s));
+    connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &group) {
+        if (group.name() == u"Plugins"_s) {
+            read();
+        }
+    });
+    read();
+}
+
+void EffectBinding::read()
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(kwin, effectsPath, effectsInterface, u"isEffectLoaded"_s);
+    call << m_effect;
+    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(call), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        const QDBusPendingReply<bool> reply = *c;
+        setState(reply.isValid(), reply.isValid() && reply.value());
+    });
+}
+
+void EffectBinding::switchSource(bool on)
+{
+    // Kept, as System Settings keeps it, so it holds after a restart.
+    KConfigGroup plugins(KSharedConfig::openConfig(u"kwinrc"_s), u"Plugins"_s);
+    plugins.writeEntry(m_effect + u"Enabled"_s, on, KConfigBase::Notify);
+    plugins.sync();
+    QDBusMessage call = QDBusMessage::createMethodCall(kwin, effectsPath, effectsInterface, on ? u"loadEffect"_s : u"unloadEffect"_s);
+    call << m_effect;
+    qCInfo(lcStatus) << m_effect << (on ? "on" : "off");
+    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(call), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        read();
+    });
+}
+
+StickyKeysBinding::StickyKeysBinding(QObject *parent)
+    : SwitchBinding(u"sticky-keys"_s, u"Sticky keys"_s, parent)
+    , m_config(KSharedConfig::openConfig(u"kaccessrc"_s))
+{
+    m_watcher = KConfigWatcher::create(m_config);
+    connect(m_watcher.data(), &KConfigWatcher::configChanged, this, [this](const KConfigGroup &group) {
+        if (group.name() == u"Keyboard"_s) {
+            read();
+        }
+    });
+    read();
+}
+
+void StickyKeysBinding::read()
+{
+    m_config->reparseConfiguration();
+    setState(true, KConfigGroup(m_config, u"Keyboard"_s).readEntry("StickyKeys", false));
+}
+
+void StickyKeysBinding::switchSource(bool on)
+{
+    KConfigGroup keyboard(m_config, u"Keyboard"_s);
+    keyboard.writeEntry("StickyKeys", on, KConfigBase::Notify);
+    keyboard.sync();
+    read();
+}
+
 BluetoothBinding::BluetoothBinding(BluetoothStatus *bluetooth, QObject *parent)
     : SwitchBinding(u"bluetooth"_s, u"Bluetooth"_s, parent)
     , m_bluetooth(bluetooth)
