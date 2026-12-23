@@ -93,6 +93,10 @@ Item {
         { id: "network", label: "Network", glyph: "N" },
         { id: "bluetooth", label: "Bluetooth", glyph: "T" },
         { id: "vpn", label: "VPN", glyph: "P" },
+        // While more than one layout is set, its code ("us"), as Plasma's
+        // keyboard layout applet shows it (missing tools 5, the maintainer
+        // approved 2026-12-22).
+        { id: "layout", label: "Keyboard layout", glyph: "" },
         // Shows only while a removable device is connected (the maintainer,
         // 2026-12-22; rule 4.12, "in use").
         { id: "devices", label: "Removable devices", glyph: "D" },
@@ -252,6 +256,13 @@ Item {
     /// `available`, `inUse` (an app captures audio) and `apps` (their names).
     /// Null: its glyph never shows.
     property var microphone: null
+    /// The keyboard layouts, from the host (keyboardlayouts.h, KWin's
+    /// org.kde.keyboard): `available`, `layouts` ({ code, name }), `current`,
+    /// `setLayout(index)`, `next()`. Null: its glyph never shows.
+    property var keyboardLayouts: null
+    readonly property var layoutList: keyboardLayouts && keyboardLayouts.available && keyboardLayouts.layouts ? keyboardLayouts.layouts : []
+    readonly property int layoutCurrent: keyboardLayouts ? keyboardLayouts.current : -1
+    readonly property string layoutCode: layoutCurrent >= 0 && layoutCurrent < layoutList.length ? layoutList[layoutCurrent].code : ""
     /// Removable devices, from the host (removabledevices.h, Solid, as
     /// Plasma's Disks & Devices): `devices` (a list of { id, label, kind,
     /// icon, ejectable, busy, error, usedPercent, fullness, volumes: [{ id,
@@ -746,6 +757,7 @@ Item {
         }
         if (id === "microphone") return microphone && microphone.apps && microphone.apps.length ? microphone.apps.join(", ") : "In use"
         if (id === "vpn") return network && network.vpnName ? network.vpnName : "Off"
+        if (id === "layout") return layoutCurrent >= 0 && layoutCurrent < layoutList.length ? layoutList[layoutCurrent].name : unknownValue
         if (id === "devices") return deviceList.length === 1 ? deviceState(deviceList[0]) : deviceList.length + " devices"
         if (id === "battery") {
             if (power && power.percentage >= 0) return power.percentage + "%" + (power.charging ? " charging" : "")
@@ -816,6 +828,12 @@ Item {
         }
         if (id === "microphone")
             return [flipItem("mute", "Mute microphone", "tt-mic", "input-mute"), settingsItem("Sound settings…", "kcm_pulseaudio")]
+        if (id === "layout")
+            // Each layout, the one in use checked (a radio group), then the
+            // settings; more than seven becomes a reel (rule 2.21).
+            return layoutList.map((l, i) => menuItem("l" + i, l.name, "tt-keyboard", "timepiece.layout", { index: String(i) },
+                                                     { checked: i === layoutCurrent, description: l.code }))
+                .concat([settingsItem("Keyboard settings…", "kcm_keyboard")])
         if (id === "vpn")
             return [menuItem("disconnect", "Disconnect", "tt-off", "timepiece.vpn-disconnect", {},
                              { enabled: !!network && network.vpn }),
@@ -1121,7 +1139,7 @@ Item {
         const t = name.replace("-", " ")
         return t.charAt(0).toUpperCase() + t.slice(1)
     }
-    readonly property var alwaysCandidates: statusItems.filter(s => s.id !== "bluetooth" && s.id !== "devices").map(s => ({ id: s.id, label: s.label }))
+    readonly property var alwaysCandidates: statusItems.filter(s => s.id !== "bluetooth" && s.id !== "devices" && s.id !== "layout").map(s => ({ id: s.id, label: s.label }))
         .concat(trayItems.map(t => ({ id: trayKey(t), label: t.title || t.id })))
     /// The Timepiece's size (maintainer decision 2026-12-04): "theme" (the
     /// theme's own), "small", "large" or "larger". It scales the clock, the
@@ -1449,7 +1467,7 @@ Item {
     // each side of the clock when centered (open point).
     // Status glyphs first, then tray apps; one list split across the bands.
     readonly property var visibleStatus: statusItems.filter(s => statusShows(s.id))
-        .map(s => ({ kind: "status", id: s.id, key: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false,
+        .map(s => ({ kind: "status", id: s.id, key: s.id, label: s.label, glyph: s.id === "layout" ? layoutCode : s.glyph, icon: "", attention: false,
                      // Rule 4.12 (artbook 5.13): the microphone is amber while any app records.
                      live: s.id === "microphone" && statusOff(s.id) }))
     readonly property var visibleTray: trayItems.filter(t => trayOnThisScreen(trayKey(t))
@@ -1568,6 +1586,7 @@ Item {
         if (id === "microphone") return !!microphone && microphone.available && microphone.inUse
         if (id === "network") return (!!network && network.available && network.offline) || airplaneOn
         if (id === "vpn") return !!network && network.available && network.vpn
+        if (id === "layout") return layoutList.length > 1
         if (id === "devices") return deviceList.length > 0
         // Low, or something keeps the machine awake: an app blocking sleep,
         // or Keep awake (missing tools 11, the maintainer approved 2026-12-22).
@@ -2600,6 +2619,8 @@ Item {
             devices.unmount(args.id)
         } else if (actionType === "devices.remove" && devices) {
             devices.safelyRemove(args.id)
+        } else if (actionType === "timepiece.layout" && keyboardLayouts) {
+            keyboardLayouts.setLayout(Number(args.index)) // menu arguments are strings
         } else if (actionType === "timepiece.hotspot-details") {
             hotspotDetailsRequested()
         } else if (actionType === "timepiece.vpn-connect" && network) {
