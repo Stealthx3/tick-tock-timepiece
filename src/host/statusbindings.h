@@ -189,6 +189,48 @@ private:
     NetworkStatus *m_network;
 };
 
+/// `airplane-mode`: Plasma's airplane mode (missing tools 6, the maintainer
+/// approved 2026-12-22), the Network pie's flip. On, as plasma-nm does it:
+/// Wi-Fi, mobile broadband and Bluetooth off, what was on remembered, and
+/// plasma-nm's [General] AirplaneModeEnabled written, so Plasma's applet and
+/// the Timepiece agree; off: what was on comes back (Wi-Fi comes back when
+/// the Timepiece did not turn it off itself). Follows that setting live.
+class AirplaneBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    AirplaneBinding(NetworkStatus *network, BluetoothStatus *bluetooth, QObject *parent = nullptr);
+
+protected:
+    void switchSource(bool on) override;
+
+private:
+    void follow();
+    NetworkStatus *m_network;
+    BluetoothStatus *m_bluetooth;
+    KSharedConfigPtr m_config;
+    KConfigWatcher::Ptr m_watcher;
+    bool m_remembered = false; ///< This process turned it on and kept what was on.
+    bool m_wifiWas = true;
+    bool m_wwanWas = false;
+    bool m_bluetoothWas = false;
+};
+
+/// `hotspot`: Plasma's Wi-Fi hotspot (missing tools 7), the Network pie's
+/// flip. Unavailable without a Wi-Fi device.
+class HotspotBinding : public SwitchBinding
+{
+    Q_OBJECT
+public:
+    explicit HotspotBinding(NetworkStatus *network, QObject *parent = nullptr);
+
+protected:
+    void switchSource(bool on) override;
+
+private:
+    NetworkStatus *m_network;
+};
+
 /// `bluetooth`: an adapter powered (BlueZ), for the Bluetooth flip slice
 /// (maintainer decision 31). Unavailable without an adapter.
 class BluetoothBinding : public SwitchBinding

@@ -495,6 +495,7 @@ Item {
     function bandIcon(i) {
         if (i.kind !== "status") return ""
         if (i.id === "volume") return volumeGlyph(bindingFor("output-volume"))
+        if (i.id === "network" && airplaneOn) return "network-flightmode-on" // missing tools 6
         if (i.id === "network") {
             if (!network || !network.available || network.offline) return "tt-offline"
             // On a wired connection with no Wi-Fi one: Ember's placeholder
@@ -735,7 +736,7 @@ Item {
     }
     /// What the indicator says: the hub's second line.
     function indicatorState(id) {
-        if (id === "network") return liveValue("wifi")
+        if (id === "network") return airplaneOn ? "Airplane mode" : liveValue("wifi")
         if (id === "bluetooth") return liveValue("bluetooth")
         if (id === "volume") {
             const b = bindingFor("output-volume")
@@ -763,13 +764,35 @@ Item {
     }
     function indicatorItems(id) {
         if (id === "network") {
+            // Missing tools 6 to 8 (the maintainer approved, 2026-12-22):
+            // Airplane mode, the hotspot and the saved VPNs, beside Wi-Fi and
+            // the networks. Eight slots at most (more becomes a reel, rule
+            // 2.21): up to three networks, else two and the rest in a
+            // submenu. PLACEHOLDER wording.
+            const tail = [flipItem("airplane", "Airplane mode", "network-flightmode-on", "airplane-mode")]
+            const spot = flipItem("hotspot", "Hotspot", "tt-hotspot", "hotspot")
+            if (network && network.hotspot && network.hotspotPassword)
+                spot.description = network.hotspotName + " · " + network.hotspotPassword
+            tail.push(spot)
+            const vpns = network && network.vpnConnections ? network.vpnConnections : []
+            if (vpns.length)
+                tail.push({ id: "vpns", label: "VPN", icon: "tt-vpn", description: network.vpn ? network.vpnName : "Off",
+                            items: vpns.map((v, i) => v.active
+                                ? menuItem("v" + i, v.name, "tt-vpn", "timepiece.vpn-disconnect", {}, { description: "Connected" })
+                                : menuItem("v" + i, v.name, "tt-vpn", "timepiece.vpn-connect", { path: v.path })) })
+            tail.push(settingsItem("Network settings…", "kcm_networkmanagement"))
+            const room = 8 - 1 - tail.length
             let found = []
             if (network && network.scanning)
                 found = [menuItem("searching", "Searching…", "tt-wifi", "status.none", {}, { busy: true, enabled: false })]
-            else if (network && network.wifiEnabled)
-                found = network.networks.slice(0, 6).map((n, i) => menuItem("n" + i, n.ssid, wifiGlyph(n.strength), "wifi.connect", { ssid: n.ssid },
+            else if (network && network.wifiEnabled) {
+                const all = network.networks.map((n, i) => menuItem("n" + i, n.ssid, wifiGlyph(n.strength), "wifi.connect", { ssid: n.ssid },
                     { description: n.active ? "Connected" : n.strength + "%" + (n.secured && !n.known ? " · password" : "") }))
-            return [flipItem("wifi", "Wi-Fi", "tt-wifi", "wifi")].concat(found, [settingsItem("Network settings…", "kcm_networkmanagement")])
+                found = all.length <= room ? all
+                      : all.slice(0, room - 1).concat([{ id: "more-networks", label: "More networks", icon: "tt-wifi",
+                                                         description: (all.length - room + 1) + " more", items: all.slice(room - 1) }])
+            }
+            return [flipItem("wifi", "Wi-Fi", "tt-wifi", "wifi")].concat(found, tail)
         }
         if (id === "bluetooth") {
             const devices = !bluetooth || !bluetooth.devices ? [] : bluetooth.devices.slice(0, 6).map((d, i) =>
@@ -888,6 +911,8 @@ Item {
         }
     }
 
+    /// Airplane mode is on (missing tools 6): the Network glyph shows, as an airplane.
+    readonly property bool airplaneOn: { const b = bindingFor("airplane-mode"); return !!b && b.available && b.value >= b.maximum }
     function indicatorMenuJson(id) {
         const s = statusItems.find(x => x.id === id)
         const items = indicatorItems(id)
@@ -941,6 +966,7 @@ Item {
     function openIndicator(id, held, from) {
         // The networks fill in when the scan is done.
         if (id === "network" && network && network.wifiEnabled) network.scan()
+        if (id === "network" && network && typeof network.readVpns === "function") network.readVpns()
         if (id === "devices") {
             if (devices && typeof devices.refresh === "function") devices.refresh()
             devicesShapeOpen = devicesShape
@@ -1503,7 +1529,7 @@ Item {
             return !!b && b.available && b.hasToggle && b.toggled
         }
         if (id === "microphone") return !!microphone && microphone.available && microphone.inUse
-        if (id === "network") return !!network && network.available && network.offline
+        if (id === "network") return (!!network && network.available && network.offline) || airplaneOn
         if (id === "vpn") return !!network && network.available && network.vpn
         if (id === "devices") return deviceList.length > 0
         if (id === "battery") return !!power && power.percentage >= 0 && !!power.low
@@ -2534,6 +2560,8 @@ Item {
             devices.unmount(args.id)
         } else if (actionType === "devices.remove" && devices) {
             devices.safelyRemove(args.id)
+        } else if (actionType === "timepiece.vpn-connect" && network) {
+            network.activate(args.path)
         } else if (actionType === "timepiece.vpn-disconnect" && network) {
             network.disconnectVpn()
         } else if (actionType === "timepiece.configure") {

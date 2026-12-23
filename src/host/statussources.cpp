@@ -10,7 +10,11 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusServiceWatcher>
 #include <QDBusVariant>
+#include <KConfigGroup>
+#include <KSharedConfig>
 #include <QCoreApplication>
+#include <QRandomGenerator>
+#include <QUuid>
 #include <QLoggingCategory>
 #include <QPointer>
 #include <QThread>
@@ -97,6 +101,8 @@ struct NetworkSnapshot {
     bool offline = false;
     QString wifiName;
     QString vpnName;
+    bool wwanEnabled = false;
+    QString hotspotPath;
     QString wifiDevice;
     QString accessPoint; ///< What the Wi-Fi device is connected to.
     int wifiStrength = -1;
@@ -107,7 +113,7 @@ struct NetworkSnapshot {
 
 /// Reads NetworkManager with blocking calls (500 ms each): run off the GUI
 /// thread, so a slow or hung NetworkManager never freezes The Timepiece.
-NetworkSnapshot readNetwork(const QDBusConnection &bus)
+NetworkSnapshot readNetwork(const QDBusConnection &bus, const QString &hotspotName)
 {
     NetworkSnapshot s;
     const QVariantMap nm = getAll(bus, nmService, nmPath, nmService, &s.ok);
@@ -117,6 +123,7 @@ NetworkSnapshot readNetwork(const QDBusConnection &bus)
     s.watch << nmPath;
     s.wifiEnabled = nm.value(u"WirelessEnabled"_s).toBool() && nm.value(u"WirelessHardwareEnabled"_s, true).toBool();
     s.offline = nm.value(u"State"_s).toUInt() < nmConnectedLocal;
+    s.wwanEnabled = nm.value(u"WwanEnabled"_s).toBool();
     // The first Wi-Fi device, for the network list and connecting, and
     // whether there is wired hardware (the network glyph shows while any
     // network device exists; the maintainer, 2026-12-13).
@@ -142,7 +149,9 @@ NetworkSnapshot readNetwork(const QDBusConnection &bus)
         const QVariantMap c = getAll(bus, nmService, p.path(), nmActiveInterface);
         const QString type = c.value(u"Type"_s).toString();
         const QString id = c.value(u"Id"_s).toString();
-        if (type == u"802-11-wireless"_s && s.wifiName.isEmpty()) {
+        if (type == u"802-11-wireless"_s && !hotspotName.isEmpty() && id == hotspotName) {
+            s.hotspotPath = p.path(); // the hotspot is not the network joined
+        } else if (type == u"802-11-wireless"_s && s.wifiName.isEmpty()) {
             s.wifiName = id;
         }
         if (type == u"802-3-ethernet"_s) {
@@ -233,8 +242,9 @@ void NetworkStatus::read()
     m_reading = true;
     const QPointer<NetworkStatus> self(this);
     const QDBusConnection bus = m_bus;
-    QThreadPool::globalInstance()->start([self, bus] {
-        const NetworkSnapshot s = readNetwork(bus);
+    const QString hotspotName = this->hotspotName();
+    QThreadPool::globalInstance()->start([self, bus, hotspotName] {
+        const NetworkSnapshot s = readNetwork(bus, hotspotName);
         // Back on the GUI thread; `self` is only looked at there.
         QMetaObject::invokeMethod(
             QCoreApplication::instance(),
@@ -257,7 +267,9 @@ void NetworkStatus::read()
                     changed = true;
                 }
                 if (s.ok != n->m_available || s.wifiEnabled != n->m_wifiEnabled || (s.ok && s.offline) != n->m_offline || s.wifiName != n->m_wifiName
-                    || s.vpnName != n->m_vpnName) {
+                    || s.vpnName != n->m_vpnName || s.wwanEnabled != n->m_wwanEnabled || s.hotspotPath != n->m_hotspotPath) {
+                    n->m_wwanEnabled = s.wwanEnabled;
+                    n->m_hotspotPath = s.hotspotPath;
                     n->m_available = s.ok;
                     n->m_wifiEnabled = s.wifiEnabled;
                     n->m_offline = s.ok && s.offline;
@@ -484,6 +496,137 @@ void NetworkStatus::disconnectVpn()
                 QDBusConnection(bus).asyncCall(call);
             }
         }
+    });
+}
+
+QString NetworkStatus::hotspotName() const
+{
+    // plasma-nm's default: the login name and "-hotspot".
+    const QString fallback = qEnvironmentVariable("USER", u"tick-tock"_s) + u"-hotspot"_s;
+    return KConfigGroup(KSharedConfig::openConfig(u"plasma-nm"_s), u"General"_s).readEntry("HotspotName", fallback);
+}
+
+QString NetworkStatus::hotspotPassword() const
+{
+    return KConfigGroup(KSharedConfig::openConfig(u"plasma-nm"_s), u"General"_s).readEntry("HotspotPassword", QString());
+}
+
+void NetworkStatus::setWwanEnabled(bool on)
+{
+    QDBusMessage set = QDBusMessage::createMethodCall(nmService, nmPath, propertiesInterface, u"Set"_s);
+    set << nmService << u"WwanEnabled"_s << QVariant::fromValue(QDBusVariant(on));
+    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(set), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        scheduleRead();
+    });
+}
+
+void NetworkStatus::setHotspot(bool on)
+{
+    if (!on) {
+        if (m_hotspotPath.isEmpty()) {
+            return;
+        }
+        QDBusMessage call = QDBusMessage::createMethodCall(nmService, nmPath, nmService, u"DeactivateConnection"_s);
+        call << QVariant::fromValue(QDBusObjectPath(m_hotspotPath));
+        qCInfo(lcSources) << "network: hotspot off";
+        auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(call), this);
+        connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
+            c->deleteLater();
+            scheduleRead();
+        });
+        return;
+    }
+    if (m_wifiDevice.isEmpty() || !m_hotspotPath.isEmpty()) {
+        return;
+    }
+    // Plasma's name and password; a password made as Plasma makes it (26
+    // hex digits) when none is kept, and kept for both.
+    KConfigGroup group(KSharedConfig::openConfig(u"plasma-nm"_s), u"General"_s);
+    QString password = group.readEntry("HotspotPassword", QString());
+    if (password.isEmpty()) {
+        for (int i = 0; i < 26; ++i) {
+            password += QString::number(QRandomGenerator::global()->bounded(16), 16).toUpper();
+        }
+        group.writeEntry("HotspotPassword", password, KConfigBase::Notify);
+        group.sync();
+    }
+    const QString name = hotspotName();
+    InterfaceMap settings;
+    settings[u"connection"_s] = QVariantMap{{u"id"_s, name}, {u"type"_s, u"802-11-wireless"_s},
+                                            {u"uuid"_s, QUuid::createUuid().toString(QUuid::WithoutBraces)}, {u"autoconnect"_s, false}};
+    settings[u"802-11-wireless"_s] = QVariantMap{{u"ssid"_s, name.toUtf8()}, {u"mode"_s, u"ap"_s}};
+    settings[u"802-11-wireless-security"_s] = QVariantMap{{u"key-mgmt"_s, u"wpa-psk"_s}, {u"psk"_s, password}};
+    settings[u"ipv4"_s] = QVariantMap{{u"method"_s, u"shared"_s}};
+    settings[u"ipv6"_s] = QVariantMap{{u"method"_s, u"ignore"_s}};
+    QDBusMessage call = QDBusMessage::createMethodCall(nmService, nmPath, nmService, u"AddAndActivateConnection2"_s);
+    call << QVariant::fromValue(settings) << QVariant::fromValue(QDBusObjectPath(m_wifiDevice)) << QVariant::fromValue(QDBusObjectPath(u"/"_s))
+         << QVariantMap{{u"persist"_s, u"volatile"_s}};
+    qCInfo(lcSources) << "network: hotspot on";
+    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(call), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        if (c->isError()) {
+            qCWarning(lcSources) << "network: cannot start the hotspot:" << c->error().message();
+        }
+        scheduleRead();
+    });
+}
+
+void NetworkStatus::readVpns()
+{
+    const QPointer<NetworkStatus> self(this);
+    const QDBusConnection bus = m_bus;
+    QThreadPool::globalInstance()->start([self, bus] {
+        QVariantList vpns;
+        const QDBusMessage list = callBlocking(bus, nmService, nmSettingsPath, nmSettingsInterface, u"ListConnections"_s);
+        if (list.type() == QDBusMessage::ReplyMessage && !list.arguments().isEmpty()) {
+            for (const QDBusObjectPath &c : paths(list.arguments().first())) {
+                const QDBusMessage settings = callBlocking(bus, nmService, c.path(), nmConnectionInterface, u"GetSettings"_s);
+                if (settings.type() != QDBusMessage::ReplyMessage || settings.arguments().isEmpty()) {
+                    continue;
+                }
+                const QVariantMap connection = qdbus_cast<InterfaceMap>(settings.arguments().first()).value(u"connection"_s);
+                const QString type = connection.value(u"type"_s).toString();
+                if (type == u"vpn"_s || type == u"wireguard"_s) {
+                    vpns << QVariantMap{{u"path"_s, c.path()}, {u"name"_s, connection.value(u"id"_s).toString()}};
+                }
+            }
+        }
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [self, vpns] {
+                if (!self) {
+                    return;
+                }
+                QVariantList marked;
+                for (const QVariant &v : vpns) {
+                    QVariantMap m = v.toMap();
+                    m.insert(u"active"_s, m.value(u"name"_s).toString() == self->m_vpnName);
+                    marked << m;
+                }
+                if (marked != self->m_vpns) {
+                    self->m_vpns = marked;
+                    Q_EMIT self->changed();
+                }
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void NetworkStatus::activate(const QString &path)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(nmService, nmPath, nmService, u"ActivateConnection"_s);
+    call << QVariant::fromValue(QDBusObjectPath(path)) << QVariant::fromValue(QDBusObjectPath(u"/"_s)) << QVariant::fromValue(QDBusObjectPath(u"/"_s));
+    qCInfo(lcSources) << "network: activating" << path;
+    auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(call), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, path](QDBusPendingCallWatcher *c) {
+        c->deleteLater();
+        if (c->isError()) {
+            qCWarning(lcSources) << "network: cannot activate" << path << c->error().message();
+        }
+        scheduleRead();
     });
 }
 

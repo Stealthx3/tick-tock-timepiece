@@ -187,6 +187,15 @@ private Q_SLOTS:
                                     { ssid: "Cafe", strength: 40, secured: false, active: false, known: false }]
                     }
                     function connectTo(ssid) { lastConnect = ssid }
+                    // Missing tools 7 and 8: the hotspot and the saved VPNs.
+                    property bool hotspot: false
+                    property string hotspotName: "Desk-hotspot"
+                    property string hotspotPassword: "0123ABCD"
+                    property var vpnConnections: []
+                    property int vpnReads: 0
+                    property string lastActivated
+                    function readVpns() { vpnReads++ }
+                    function activate(path) { lastActivated = path }
                 }
                 QtObject {
                     id: fakeBluetooth
@@ -203,7 +212,9 @@ private Q_SLOTS:
                     MemoryBinding { objectName: "volume"; bindingId: "output-volume"; toggleBindingId: "output-mute"; current: 0.5; step: 0.02; page: 0.1; unit: "%"; hasToggle: true },
                     MemoryBinding { objectName: "brightness"; bindingId: "screen-brightness"; current: 0.6; step: 0.05; unit: "%" },
                     MemoryBinding { objectName: "dnd"; bindingId: "do-not-disturb"; current: 0; step: 1 },
-                    MemoryBinding { objectName: "nightlight"; bindingId: "night-light-on"; current: 1; step: 1 }
+                    MemoryBinding { objectName: "nightlight"; bindingId: "night-light-on"; current: 1; step: 1 },
+                    MemoryBinding { objectName: "airplane"; bindingId: "airplane-mode"; current: 0; step: 1 },
+                    MemoryBinding { objectName: "hotspot"; bindingId: "hotspot"; current: 0; step: 1 }
                 ]
                 // Power profiles as the host provides them (statusbindings.h).
                 QtObject {
@@ -2414,6 +2425,76 @@ private Q_SLOTS:
         QTRY_COMPARE(devices->property("calls").toStringList(), QStringList{QStringLiteral("remove stick")});
     }
 
+    // Missing tools 6 to 8 (the maintainer approved, 2026-12-22): the Network
+    // pie's Airplane mode, hotspot and VPNs; eight slots at most, the rest of
+    // the networks in a submenu; airplane mode shows the Network glyph.
+    void networkPieMore()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *network = m_root->property("network").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QObject *airplane = m_root->findChild<QObject *>(QStringLiteral("airplane"));
+        QVERIFY(airplane);
+        m_view->setProperty("network", QVariant::fromValue(network));
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            airplane->setProperty("current", 0);
+            network->setProperty("vpnConnections", QVariantList());
+            network->setProperty("hotspot", false);
+            m_view->setProperty("network", QVariant::fromValue<QObject *>(nullptr));
+        });
+        const auto labels = [&] {
+            QStringList out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out << v.toMap().value(QStringLiteral("label")).toString();
+            }
+            return out.join(u'|');
+        };
+        const auto glyphs = [&] {
+            QStringList out;
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                out << v.toMap().value(QStringLiteral("id")).toString();
+            }
+            return out;
+        };
+        QVERIFY(!glyphs().contains(QStringLiteral("network")));
+        airplane->setProperty("current", 1);
+        QTRY_VERIFY(glyphs().contains(QStringLiteral("network")));
+        QVariant state;
+        QMetaObject::invokeMethod(m_view, "indicatorState", Q_RETURN_ARG(QVariant, state), Q_ARG(QVariant, QStringLiteral("network")));
+        QCOMPARE(state.toString(), QStringLiteral("Airplane mode"));
+        airplane->setProperty("current", 0);
+
+        // Six networks, the hotspot up and two VPNs: two networks, then the rest.
+        QVariantList six;
+        for (int i = 0; i < 6; ++i) {
+            six << QVariantMap{{QStringLiteral("ssid"), QStringLiteral("Net %1").arg(i)}, {QStringLiteral("strength"), 70 - i * 10},
+                               {QStringLiteral("secured"), false}, {QStringLiteral("active"), i == 0}, {QStringLiteral("known"), i == 0}};
+        }
+        network->setProperty("hotspot", true);
+        network->setProperty("vpnConnections",
+                             QVariantList{QVariantMap{{QStringLiteral("path"), QStringLiteral("/s/1")}, {QStringLiteral("name"), QStringLiteral("Work")}, {QStringLiteral("active"), false}},
+                                          QVariantMap{{QStringLiteral("path"), QStringLiteral("/s/2")}, {QStringLiteral("name"), QStringLiteral("Tunnel")}, {QStringLiteral("active"), false}}});
+        const int reads = network->property("vpnReads").toInt();
+        QVariant opened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("network")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QCOMPARE(network->property("vpnReads").toInt(), reads + 1); // read again as it opens
+        QVERIFY(QMetaObject::invokeMethod(network, "answerScan"));
+        network->setProperty("networks", six);
+        QMetaObject::invokeMethod(network, "networksChanged");
+        QTRY_COMPARE(labels(), QStringLiteral("Wi-Fi|Net 0|Net 1|More networks|Airplane mode|Hotspot|VPN|Network settings…"));
+        // The VPNs: choosing one connects it.
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 6));
+        QTRY_COMPARE(labels(), QStringLiteral("Work|Tunnel"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 1));
+        QTRY_COMPARE(network->property("lastActivated").toString(), QStringLiteral("/s/2"));
+    }
+
     void statusSourcesShow()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
@@ -2740,10 +2821,10 @@ private Q_SLOTS:
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
         QTRY_COMPARE(holder->property("audio").value<QObject *>()->property("chosen").toString(), QStringLiteral("b"));
         QCOMPARE(open(QStringLiteral("microphone")), QStringLiteral("Mute microphone|Sound settings…"));
-        QCOMPARE(open(QStringLiteral("network")), QStringLiteral("Wi-Fi|Searching…|Network settings…"));
+        QCOMPARE(open(QStringLiteral("network")), QStringLiteral("Wi-Fi|Searching…|Airplane mode|Hotspot|Network settings…"));
         QVERIFY(QMetaObject::invokeMethod(network, "answerScan"));
         QMetaObject::invokeMethod(network, "networksChanged");
-        QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Wi-Fi|Home|Cafe|Network settings…"));
+        QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Wi-Fi|Home|Cafe|Airplane mode|Hotspot|Network settings…"));
         QCOMPARE(open(QStringLiteral("bluetooth")), QStringLiteral("Bluetooth|Headset|Mouse|Bluetooth settings…"));
         QCOMPARE(open(QStringLiteral("vpn")), QStringLiteral("Disconnect|Network settings…"));
         QSignalSpy pages(m_view, SIGNAL(settingsRequested(QString)));
