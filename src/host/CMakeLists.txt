@@ -29,6 +29,7 @@ add_executable(tick-tock-timepiece
     dbusmenu.cpp dbusmenu.h
     statusbindings.cpp statusbindings.h
     statussources.cpp statussources.h keyboardlayouts.cpp keyboardlayouts.h
+    onscreenkeyboard.cpp onscreenkeyboard.h
     homelink.cpp homelink.h
     homemusic.cpp homemusic.h
     windowslink.cpp windowslink.h dbusintrospection.h

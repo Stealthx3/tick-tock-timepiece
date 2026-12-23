@@ -102,6 +102,9 @@ Item {
         // keyboard layout applet shows it (missing tools 5, the maintainer
         // approved 2026-12-22).
         { id: "layout", label: "Keyboard layout", glyph: "" },
+        // In tablet mode, or while it is up: the way to type on a touch-only
+        // machine (missing tools 13, the maintainer approved 2026-12-22).
+        { id: "keyboard", label: "On-screen keyboard", glyph: "K" },
         // Shows only while a removable device is connected (the maintainer,
         // 2026-12-22; rule 4.12, "in use").
         { id: "devices", label: "Removable devices", glyph: "D" },
@@ -276,6 +279,11 @@ Item {
     readonly property var layoutList: keyboardLayouts && keyboardLayouts.available && keyboardLayouts.layouts ? keyboardLayouts.layouts : []
     readonly property int layoutCurrent: keyboardLayouts ? keyboardLayouts.current : -1
     readonly property string layoutCode: layoutCurrent >= 0 && layoutCurrent < layoutList.length ? layoutList[layoutCurrent].code : ""
+    /// The on-screen keyboard, from the host (onscreenkeyboard.h, KWin's
+    /// /VirtualKeyboard): `available`, `visible`, `mode` (0 never, 1 touch,
+    /// 2 any input), `tabletMode`, `show()`, `hide()`, `setMode(mode)`.
+    /// Null: its glyph never shows.
+    property var onScreenKeyboard: null
     /// Removable devices, from the host (removabledevices.h, Solid, as
     /// Plasma's Disks & Devices): `devices` (a list of { id, label, kind,
     /// icon, ejectable, busy, error, usedPercent, fullness, volumes: [{ id,
@@ -532,7 +540,7 @@ Item {
         if (i.id === "bluetooth") return bluetoothIcon()
         // The newest device's kind (USB stick, SD card, disc, phone…).
         if (i.id === "devices") return deviceList.length ? deviceList[deviceList.length - 1].icon : ""
-        return ({ microphone: "tt-mic", vpn: "tt-vpn", camera: "tt-camera", screen: "tt-cast" })[i.id] || ""
+        return ({ microphone: "tt-mic", vpn: "tt-vpn", camera: "tt-camera", screen: "tt-cast", keyboard: "tt-keyboard" })[i.id] || ""
     }
     function bluetoothIcon() {
         if (bluetooth && bluetooth.available && !bluetooth.powered) return "tt-bluetooth-off"
@@ -772,6 +780,7 @@ Item {
         if (id === "camera" || id === "screen") return captureApps(id).length ? captureApps(id).join(", ") : "In use"
         if (id === "vpn") return network && network.vpnName ? network.vpnName : "Off"
         if (id === "layout") return layoutCurrent >= 0 && layoutCurrent < layoutList.length ? layoutList[layoutCurrent].name : unknownValue
+        if (id === "keyboard") return !onScreenKeyboard || !onScreenKeyboard.available ? "Not set up" : onScreenKeyboard.visible ? "Showing" : "Hidden"
         if (id === "devices") return deviceList.length === 1 ? deviceState(deviceList[0]) : deviceList.length + " devices"
         if (id === "battery") {
             if (power && power.percentage >= 0) return power.percentage + "%" + (power.charging ? " charging" : "")
@@ -853,6 +862,18 @@ Item {
             return layoutList.map((l, i) => menuItem("l" + i, l.name, "tt-keyboard", "timepiece.layout", { index: String(i) },
                                                      { checked: i === layoutCurrent, description: l.code }))
                 .concat([settingsItem("Keyboard settings…", "kcm_keyboard")])
+        if (id === "keyboard") {
+            // Show or hide it at once (Plasma's applet's click), when it
+            // comes by itself (a radio group), and its settings. PLACEHOLDER
+            // wording.
+            const k = onScreenKeyboard
+            const ok = !!k && k.available
+            const modes = [["0", "Never by itself"], ["1", "With touch"], ["2", "Always"]].map(([m, label]) =>
+                menuItem("mode-" + m, label, "tt-keyboard", "timepiece.keyboard-mode", { mode: m }, { checked: ok && k.mode === Number(m), enabled: ok }))
+            return [ok && k.visible ? menuItem("hide", "Hide keyboard", "tt-hide", "timepiece.keyboard-hide", {})
+                                    : menuItem("show", "Show keyboard", "tt-keyboard", "timepiece.keyboard-show", {}, { enabled: ok })]
+                .concat(modes, [settingsItem("On-screen keyboard settings…", "kcm_virtualkeyboard")])
+        }
         if (id === "vpn")
             return [menuItem("disconnect", "Disconnect", "tt-off", "timepiece.vpn-disconnect", {},
                              { enabled: !!network && network.vpn }),
@@ -1607,6 +1628,7 @@ Item {
         if (id === "network") return (!!network && network.available && network.offline) || airplaneOn
         if (id === "vpn") return !!network && network.available && network.vpn
         if (id === "layout") return layoutList.length > 1
+        if (id === "keyboard") return !!onScreenKeyboard && onScreenKeyboard.available && (onScreenKeyboard.tabletMode || onScreenKeyboard.visible)
         if (id === "devices") return deviceList.length > 0
         // Low, or something keeps the machine awake: an app blocking sleep,
         // or Keep awake (missing tools 11, the maintainer approved 2026-12-22).
@@ -2645,6 +2667,12 @@ Item {
             hotspotDetailsRequested()
         } else if (actionType === "timepiece.vpn-connect" && network) {
             network.activate(args.path)
+        } else if (actionType === "timepiece.keyboard-show" && onScreenKeyboard) {
+            onScreenKeyboard.show()
+        } else if (actionType === "timepiece.keyboard-hide" && onScreenKeyboard) {
+            onScreenKeyboard.hide()
+        } else if (actionType === "timepiece.keyboard-mode" && onScreenKeyboard) {
+            onScreenKeyboard.setMode(Number(args.mode)) // menu arguments are strings
         } else if (actionType === "timepiece.vpn-disconnect" && network) {
             network.disconnectVpn()
         } else if (actionType === "timepiece.configure") {
