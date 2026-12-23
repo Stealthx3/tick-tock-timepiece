@@ -90,9 +90,18 @@ Item {
     property var statusItems: [
         { id: "volume", label: "Volume", glyph: "V" },
         { id: "microphone", label: "Microphone", glyph: "M" },
+        // In amber while an app records from a camera or captures the screen,
+        // as the microphone (missing tools 9 and 10, the maintainer approved
+        // 2026-12-22).
+        { id: "camera", label: "Camera", glyph: "C" },
+        { id: "screen", label: "Screen sharing", glyph: "S" },
         { id: "network", label: "Network", glyph: "N" },
         { id: "bluetooth", label: "Bluetooth", glyph: "T" },
         { id: "vpn", label: "VPN", glyph: "P" },
+        // While more than one layout is set, its code ("us"), as Plasma's
+        // keyboard layout applet shows it (missing tools 5, the maintainer
+        // approved 2026-12-22).
+        { id: "layout", label: "Keyboard layout", glyph: "" },
         // In tablet mode, or while it is up: the way to type on a touch-only
         // machine (missing tools 13, the maintainer approved 2026-12-22).
         { id: "keyboard", label: "On-screen keyboard", glyph: "K" },
@@ -217,6 +226,8 @@ Item {
     /// Configure… was chosen in the Timepiece pie: the host opens the tray
     /// settings window (rule 4.15).
     signal configureRequested()
+    /// Hotspot details (missing tools 7): the host shows them in a window.
+    signal hotspotDetailsRequested()
     /// "Notification settings…": the host opens System Settings there.
     signal notificationSettingsRequested()
     /// An indicator pie asks for a System Settings page (a KCM's name).
@@ -253,6 +264,21 @@ Item {
     /// `available`, `inUse` (an app captures audio) and `apps` (their names).
     /// Null: its glyph never shows.
     property var microphone: null
+    /// The camera in use and the screen shared, from the host
+    /// (capturestatus.h, PipeWire): `available`, `cameraApps`, `screenApps`.
+    /// Null: their glyphs never show.
+    property var capture: null
+    function captureApps(id) {
+        if (!capture || !capture.available) return []
+        return (id === "camera" ? capture.cameraApps : capture.screenApps) || []
+    }
+    /// The keyboard layouts, from the host (keyboardlayouts.h, KWin's
+    /// org.kde.keyboard): `available`, `layouts` ({ code, name }), `current`,
+    /// `setLayout(index)`, `next()`. Null: its glyph never shows.
+    property var keyboardLayouts: null
+    readonly property var layoutList: keyboardLayouts && keyboardLayouts.available && keyboardLayouts.layouts ? keyboardLayouts.layouts : []
+    readonly property int layoutCurrent: keyboardLayouts ? keyboardLayouts.current : -1
+    readonly property string layoutCode: layoutCurrent >= 0 && layoutCurrent < layoutList.length ? layoutList[layoutCurrent].code : ""
     /// The on-screen keyboard, from the host (onscreenkeyboard.h, KWin's
     /// /VirtualKeyboard): `available`, `visible`, `mode` (0 never, 1 touch,
     /// 2 any input), `tabletMode`, `show()`, `hide()`, `setMode(mode)`.
@@ -503,6 +529,7 @@ Item {
     function bandIcon(i) {
         if (i.kind !== "status") return ""
         if (i.id === "volume") return volumeGlyph(bindingFor("output-volume"))
+        if (i.id === "network" && airplaneOn) return "network-flightmode-on" // missing tools 6
         if (i.id === "network") {
             if (!network || !network.available || network.offline) return "tt-offline"
             // On a wired connection with no Wi-Fi one: Ember's placeholder
@@ -513,7 +540,7 @@ Item {
         if (i.id === "bluetooth") return bluetoothIcon()
         // The newest device's kind (USB stick, SD card, disc, phone…).
         if (i.id === "devices") return deviceList.length ? deviceList[deviceList.length - 1].icon : ""
-        return ({ microphone: "tt-mic", vpn: "tt-vpn", keyboard: "tt-keyboard" })[i.id] || ""
+        return ({ microphone: "tt-mic", vpn: "tt-vpn", camera: "tt-camera", screen: "tt-cast", keyboard: "tt-keyboard" })[i.id] || ""
     }
     function bluetoothIcon() {
         if (bluetooth && bluetooth.available && !bluetooth.powered) return "tt-bluetooth-off"
@@ -743,17 +770,24 @@ Item {
     }
     /// What the indicator says: the hub's second line.
     function indicatorState(id) {
-        if (id === "network") return liveValue("wifi")
+        if (id === "network") return airplaneOn ? "Airplane mode" : liveValue("wifi")
         if (id === "bluetooth") return liveValue("bluetooth")
         if (id === "volume") {
             const b = bindingFor("output-volume")
             return !b || !b.available ? unknownValue : b.hasToggle && b.toggled ? (b.toggleLabel || "Off") : percentOf(b)
         }
         if (id === "microphone") return microphone && microphone.apps && microphone.apps.length ? microphone.apps.join(", ") : "In use"
+        if (id === "camera" || id === "screen") return captureApps(id).length ? captureApps(id).join(", ") : "In use"
         if (id === "vpn") return network && network.vpnName ? network.vpnName : "Off"
+        if (id === "layout") return layoutCurrent >= 0 && layoutCurrent < layoutList.length ? layoutList[layoutCurrent].name : unknownValue
         if (id === "keyboard") return !onScreenKeyboard || !onScreenKeyboard.available ? "Not set up" : onScreenKeyboard.visible ? "Showing" : "Hidden"
         if (id === "devices") return deviceList.length === 1 ? deviceState(deviceList[0]) : deviceList.length + " devices"
-        if (id === "battery") return power && power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : unknownValue
+        if (id === "battery") {
+            if (power && power.percentage >= 0) return power.percentage + "%" + (power.charging ? " charging" : "")
+            // No battery, but something keeps the machine awake (missing tools 11).
+            if (power && (power.keepAwake || (power.inhibitors && power.inhibitors.length))) return "Kept awake"
+            return unknownValue
+        }
         return ""
     }
     /// A status icon's hint (the maintainer, 2026-12-18): its name, its state
@@ -772,13 +806,37 @@ Item {
     }
     function indicatorItems(id) {
         if (id === "network") {
+            // Missing tools 6 to 8 (the maintainer approved, 2026-12-22):
+            // Airplane mode, the hotspot and the saved VPNs, beside Wi-Fi and
+            // the networks. Eight slots at most (more becomes a reel, rule
+            // 2.21): up to three networks, else two and the rest in a
+            // submenu. PLACEHOLDER wording.
+            const tail = [flipItem("airplane", "Airplane mode", "network-flightmode-on", "airplane-mode")]
+            tail.push(flipItem("hotspot", "Hotspot", "tt-hotspot", "hotspot"))
+            // While it is up: its details, the whole password and a QR code
+            // to join, in a window of their own (the maintainer, 2026-12-22).
+            if (network && network.hotspot)
+                tail.push(menuItem("hotspot-details", "Hotspot details", "tt-hotspot", "timepiece.hotspot-details", {},
+                                   { description: network.hotspotName }))
+            const vpns = network && network.vpnConnections ? network.vpnConnections : []
+            if (vpns.length)
+                tail.push({ id: "vpns", label: "VPN", icon: "tt-vpn", description: network.vpn ? network.vpnName : "Off",
+                            items: vpns.map((v, i) => v.active
+                                ? menuItem("v" + i, v.name, "tt-vpn", "timepiece.vpn-disconnect", {}, { description: "Connected" })
+                                : menuItem("v" + i, v.name, "tt-vpn", "timepiece.vpn-connect", { path: v.path })) })
+            tail.push(settingsItem("Network settings…", "kcm_networkmanagement"))
+            const room = 8 - 1 - tail.length
             let found = []
             if (network && network.scanning)
                 found = [menuItem("searching", "Searching…", "tt-wifi", "status.none", {}, { busy: true, enabled: false })]
-            else if (network && network.wifiEnabled)
-                found = network.networks.slice(0, 6).map((n, i) => menuItem("n" + i, n.ssid, wifiGlyph(n.strength), "wifi.connect", { ssid: n.ssid },
+            else if (network && network.wifiEnabled) {
+                const all = network.networks.map((n, i) => menuItem("n" + i, n.ssid, wifiGlyph(n.strength), "wifi.connect", { ssid: n.ssid },
                     { description: n.active ? "Connected" : n.strength + "%" + (n.secured && !n.known ? " · password" : "") }))
-            return [flipItem("wifi", "Wi-Fi", "tt-wifi", "wifi")].concat(found, [settingsItem("Network settings…", "kcm_networkmanagement")])
+                found = all.length <= room ? all
+                      : all.slice(0, room - 1).concat([{ id: "more-networks", label: "More networks", icon: "tt-wifi",
+                                                         description: (all.length - room + 1) + " more", items: all.slice(room - 1) }])
+            }
+            return [flipItem("wifi", "Wi-Fi", "tt-wifi", "wifi")].concat(found, tail)
         }
         if (id === "bluetooth") {
             const devices = !bluetooth || !bluetooth.devices ? [] : bluetooth.devices.slice(0, 6).map((d, i) =>
@@ -793,6 +851,17 @@ Item {
         }
         if (id === "microphone")
             return [flipItem("mute", "Mute microphone", "tt-mic", "input-mute"), settingsItem("Sound settings…", "kcm_pulseaudio")]
+        if (id === "camera" || id === "screen")
+            // Who records or captures, by name; nothing to stop from here
+            // (the portal offers no way). PLACEHOLDER wording.
+            return captureApps(id).slice(0, 8).map((a, i) => menuItem("a" + i, a, id === "camera" ? "tt-camera" : "tt-cast", "status.none", {},
+                { description: id === "camera" ? "Using the camera" : "Sharing the screen" }))
+        if (id === "layout")
+            // Each layout, the one in use checked (a radio group), then the
+            // settings; more than seven becomes a reel (rule 2.21).
+            return layoutList.map((l, i) => menuItem("l" + i, l.name, "tt-keyboard", "timepiece.layout", { index: String(i) },
+                                                     { checked: i === layoutCurrent, description: l.code }))
+                .concat([settingsItem("Keyboard settings…", "kcm_keyboard")])
         if (id === "keyboard") {
             // Show or hide it at once (Plasma's applet's click), when it
             // comes by itself (a radio group), and its settings. PLACEHOLDER
@@ -813,8 +882,28 @@ Item {
             // The current profile is checked, a radio choice (pie-engine#93; LW-38).
             const profiles = !power ? [] : power.profiles.map(p => menuItem(p, profileLabel(p), profileIcon(p),
                 "timepiece.power-profile", { profile: p }, { checked: p === power.activeProfile }))
-            return profiles.concat([dialItem("brightness", "Brightness", "tt-sun", "screen-brightness"),
-                                    settingsItem("Power settings…", "kcm_powerdevilprofilesconfig")])
+            // Missing tools 1, 11, 12 (the maintainer approved, 2026-12-22):
+            // the keyboard's backlight, Keep awake naming the apps that block
+            // sleep, the other batteries, and the battery's health. PLACEHOLDER
+            // wording.
+            const more = []
+            if (bindingFor("keyboard-brightness") && bindingFor("keyboard-brightness").available)
+                more.push(dialItem("keyboard", "Keyboard light", "tt-keyboard", "keyboard-brightness"))
+            const awake = flipItem("keep-awake", "Keep awake", "tt-sun", "keep-awake")
+            const apps = power && power.inhibitors ? power.inhibitors : []
+            // The apps by name: short enough for a fan's hub ("Keep awake /
+            // Video Player").
+            if (apps.length) awake.description = apps.join(", ")
+            more.push(awake)
+            const others = power && power.batteries ? power.batteries : []
+            if (others.length)
+                more.push({ id: "batteries", label: "Other batteries", icon: batteryKindIcon(others[0].kind),
+                            description: others.length === 1 ? others[0].name + " " + others[0].percentage + "%" : others.length + " devices",
+                            items: others.slice(0, 8).map((b, i) => menuItem("b" + i, b.name, batteryKindIcon(b.kind), "status.none", {},
+                                                                              { description: b.percentage + "%" })) })
+            const settings = settingsItem("Power settings…", "kcm_powerdevilprofilesconfig")
+            if (power && power.health >= 0) settings.description = "Battery health " + power.health + "%"
+            return profiles.concat([dialItem("brightness", "Brightness", "tt-sun", "screen-brightness")], more, [settings])
         }
         if (id === "devices") return devicesItems()
         return []
@@ -909,6 +998,15 @@ Item {
         }
     }
 
+    /// Airplane mode is on (missing tools 6): the Network glyph shows, as an airplane.
+    readonly property bool airplaneOn: { const b = bindingFor("airplane-mode"); return !!b && b.available && b.value >= b.maximum }
+    /// Another battery's icon by its kind (PowerStatus.batteries). Ember
+    /// draws some; Breeze stands in for the rest (the icon thread's list).
+    function batteryKindIcon(kind) {
+        return ({ phone: "tt-phone", tablet: "tt-tablet", controller: "tt-gamepad", headset: "tt-headphones",
+                  headphones: "tt-headphones", keyboard: "tt-keyboard", watch: "tt-watch", speakers: "tt-audio",
+                  mouse: "input-mouse", pen: "input-tablet", touchpad: "input-touchpad", remote: "input-remote" })[kind] || "battery"
+    }
     function indicatorMenuJson(id) {
         const s = statusItems.find(x => x.id === id)
         const items = indicatorItems(id)
@@ -962,6 +1060,8 @@ Item {
     function openIndicator(id, held, from) {
         // The networks fill in when the scan is done.
         if (id === "network" && network && network.wifiEnabled) network.scan()
+        if (id === "network" && network && typeof network.readVpns === "function") network.readVpns()
+        if (id === "battery" && power && typeof power.refresh === "function") power.refresh()
         if (id === "devices") {
             if (devices && typeof devices.refresh === "function") devices.refresh()
             devicesShapeOpen = devicesShape
@@ -1079,7 +1179,7 @@ Item {
         const t = name.replace("-", " ")
         return t.charAt(0).toUpperCase() + t.slice(1)
     }
-    readonly property var alwaysCandidates: statusItems.filter(s => s.id !== "bluetooth" && s.id !== "devices").map(s => ({ id: s.id, label: s.label }))
+    readonly property var alwaysCandidates: statusItems.filter(s => ["bluetooth", "devices", "camera", "screen", "layout"].indexOf(s.id) < 0).map(s => ({ id: s.id, label: s.label }))
         .concat(trayItems.map(t => ({ id: trayKey(t), label: t.title || t.id })))
     /// The Timepiece's size (maintainer decision 2026-12-04): "theme" (the
     /// theme's own), "small", "large" or "larger". It scales the clock, the
@@ -1407,9 +1507,9 @@ Item {
     // each side of the clock when centered (open point).
     // Status glyphs first, then tray apps; one list split across the bands.
     readonly property var visibleStatus: statusItems.filter(s => statusShows(s.id))
-        .map(s => ({ kind: "status", id: s.id, key: s.id, label: s.label, glyph: s.glyph, icon: "", attention: false,
+        .map(s => ({ kind: "status", id: s.id, key: s.id, label: s.label, glyph: s.id === "layout" ? layoutCode : s.glyph, icon: "", attention: false,
                      // Rule 4.12 (artbook 5.13): the microphone is amber while any app records.
-                     live: s.id === "microphone" && statusOff(s.id) }))
+                     live: (s.id === "microphone" || s.id === "camera" || s.id === "screen") && statusOff(s.id) }))
     readonly property var visibleTray: trayItems.filter(t => trayOnThisScreen(trayKey(t))
             && controller.trayItemShows(t.status, trayVisibilityNow(trayKey(t)), alwaysShown.indexOf(trayKey(t)) >= 0))
         .map(t => ({ kind: "tray", id: t.id, key: trayKey(t), label: t.title || t.id, glyph: (t.title || t.id || "?").charAt(0),
@@ -1524,11 +1624,16 @@ Item {
             return !!b && b.available && b.hasToggle && b.toggled
         }
         if (id === "microphone") return !!microphone && microphone.available && microphone.inUse
-        if (id === "network") return !!network && network.available && network.offline
+        if (id === "camera" || id === "screen") return captureApps(id).length > 0
+        if (id === "network") return (!!network && network.available && network.offline) || airplaneOn
         if (id === "vpn") return !!network && network.available && network.vpn
+        if (id === "layout") return layoutList.length > 1
         if (id === "keyboard") return !!onScreenKeyboard && onScreenKeyboard.available && (onScreenKeyboard.tabletMode || onScreenKeyboard.visible)
         if (id === "devices") return deviceList.length > 0
-        if (id === "battery") return !!power && power.percentage >= 0 && !!power.low
+        // Low, or something keeps the machine awake: an app blocking sleep,
+        // or Keep awake (missing tools 11, the maintainer approved 2026-12-22).
+        if (id === "battery") return !!power && ((power.percentage >= 0 && !!power.low) || !!power.keepAwake
+                                                 || (!!power.inhibitors && power.inhibitors.length > 0))
         return false
     }
     function hasStatus(list) { return list.some(i => i.kind === "status") }
@@ -2556,6 +2661,12 @@ Item {
             devices.unmount(args.id)
         } else if (actionType === "devices.remove" && devices) {
             devices.safelyRemove(args.id)
+        } else if (actionType === "timepiece.layout" && keyboardLayouts) {
+            keyboardLayouts.setLayout(Number(args.index)) // menu arguments are strings
+        } else if (actionType === "timepiece.hotspot-details") {
+            hotspotDetailsRequested()
+        } else if (actionType === "timepiece.vpn-connect" && network) {
+            network.activate(args.path)
         } else if (actionType === "timepiece.keyboard-show" && onScreenKeyboard) {
             onScreenKeyboard.show()
         } else if (actionType === "timepiece.keyboard-hide" && onScreenKeyboard) {

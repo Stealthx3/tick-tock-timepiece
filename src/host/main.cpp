@@ -33,10 +33,12 @@
 #include "mediawatcher.h"
 #include "statusbindings.h"
 #include "statussources.h"
+#include "keyboardlayouts.h"
 #include "onscreenkeyboard.h"
 #ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
 #include "audiodevices.h"
 #include "microphonestatus.h"
+#include "capturestatus.h"
 #endif
 #ifdef TICKTOCK_TIMEPIECE_HAVE_DEVICES
 #include "removabledevices.h"
@@ -2402,7 +2404,9 @@ int main(int argc, char **argv)
     // NightLight: the pair binding for Night light's pad (rule 4.13).
     // InputVolume (controls#81): the microphone glyph's scroll and mute; an
     // older tick-tock-controls has none, and the glyph does not scroll.
-    for (const char *type : {"OutputVolume", "InputVolume", "ScreenBrightness", "NightLight"}) {
+    // KeyboardBrightness (missing tools 1, the maintainer approved 2026-12-22):
+    // the Battery pie's second dial; an older tick-tock-controls has none.
+    for (const char *type : {"OutputVolume", "InputVolume", "ScreenBrightness", "KeyboardBrightness", "NightLight"}) {
         QQmlComponent component(&engine);
         component.setData("import org.ticktock.controls.desktop\n" + QByteArray(type) + " {}\n", QUrl());
         if (QObject *b = component.create()) {
@@ -2445,6 +2449,8 @@ int main(int argc, char **argv)
     timepiece->setProperty("network", QVariant::fromValue<QObject *>(&network));
     BluetoothStatus bluetooth;
     timepiece->setProperty("bluetooth", QVariant::fromValue<QObject *>(&bluetooth));
+    KeyboardLayouts layouts; // the layout glyph (missing tools 5)
+    timepiece->setProperty("keyboardLayouts", QVariant::fromValue<QObject *>(&layouts));
     OnScreenKeyboard onScreenKeyboard; // the on-screen keyboard glyph (missing tools 13)
     timepiece->setProperty("onScreenKeyboard", QVariant::fromValue<QObject *>(&onScreenKeyboard));
 #ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
@@ -2453,13 +2459,20 @@ int main(int argc, char **argv)
     timepiece->setProperty("audio", QVariant::fromValue<QObject *>(&audio));
     bindings << new MuteBinding(u"output-mute"_s, &audio, false, &audio) << new MuteBinding(u"input-mute"_s, &audio, true, &audio);
     timepiece->setProperty("microphone", QVariant::fromValue<QObject *>(&microphone));
+    CaptureStatus capture; // the camera and screen glyphs (missing tools 9, 10)
+    timepiece->setProperty("capture", QVariant::fromValue<QObject *>(&capture));
 #endif
 #ifdef TICKTOCK_TIMEPIECE_HAVE_DEVICES
     RemovableDevices devices; // the devices glyph and pie (the maintainer, 2026-12-22)
     timepiece->setProperty("devices", QVariant::fromValue<QObject *>(&devices));
 #endif
+    // Keep awake, the Battery pie's flip (missing tools 11).
+    bindings << new KeepAwakeBinding(&power, &power);
     // Wi-Fi and Bluetooth are flip slices (maintainer decision 31).
     bindings << new WifiBinding(&network, &network) << new BluetoothBinding(&bluetooth, &bluetooth);
+    // Airplane mode and the hotspot, the Network pie's flips (missing tools
+    // 6 and 7, the maintainer approved 2026-12-22).
+    bindings << new AirplaneBinding(&network, &bluetooth, &network) << new HotspotBinding(&network, &network);
     timepiece->setProperty("bindings", QVariant::fromValue(bindings));
     // Scrolling over the volume glyph steps as Plasma's volume applet does
     // (the maintainer, 2026-12-13): the step and the raised maximum from
