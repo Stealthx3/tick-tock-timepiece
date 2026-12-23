@@ -2488,6 +2488,39 @@ devices)
     sleep 0.8
     case "$(prop StatusGlyphs)" in *devices*) say "check glyph-gone FAIL still shown" ;; *) say "check glyph-gone ok" ;; esac
     ;;
+batterypie)
+    # Missing tools 1, 11 and 12 (the maintainer approved, 2026-12-22): the
+    # Battery pie on stand-ins for UPower and PowerDevil (fakepower.py). The
+    # app's system bus is this session bus, so the machine's own stay out.
+    python3 "$TT_E2E/fakepower.py" "$h/fakepower.log" &
+    fakepower=$!
+    i=0
+    while [ "$i" -lt 50 ] && [ "$(grep -c '^owned' "$h/fakepower.log" 2>/dev/null)" != 5 ]; do sleep 0.1; i=$((i + 1)); done
+    check fakes-up 5 "$(grep -c '^owned' "$h/fakepower.log" 2>/dev/null)"
+    export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
+    start_app
+    checkmatch battery-glyph "*battery*" "$(prop StatusGlyphs)"
+    g=$(ask IconRect "string:battery")
+    "$TT_FAKE" move "$(cx "$g")" "$(cy "$g")" sleep 150 click left sleep 800
+    check battery-pie ind:battery "$(prop OpenPie)"
+    check battery-slices "Power save|Balanced|Performance|Brightness|Keyboard light|Keep awake|Other batteries|Power settings…" "$(prop Slices)"
+    checkmatch battery-states "*|Kept awake by Video Player|2 devices|Battery health 87%" "$(prop SliceDescriptions)"
+    call Snapshot "string:$h/battery-pie.png"
+    p=$(ask SlicePoint "string:Keep awake")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 300
+    check keep-awake-hub "Kept awake by Video Player" "$(prop HubDescription)"
+    call Snapshot "string:$h/battery-keep-awake.png"
+    # Keep awake holds sleep and screen locking (a click flips it, rule 2.26).
+    "$TT_FAKE" click left sleep 800
+    check keep-awake-holds 2 "$(grep -c ' Inhibit (' "$h/fakepower.log")"
+    p=$(ask SlicePoint "string:Other batteries")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 700
+    check other-batteries "Mouse|Headset" "$(prop Slices)"
+    check other-states "40%|75%" "$(prop SliceDescriptions)"
+    call Snapshot "string:$h/battery-others.png"
+    "$TT_FAKE" key 1 sleep 400 key 1 sleep 400
+    kill "$fakepower" 2>/dev/null
+    ;;
 statuskey)
     # TP-15: Meta+Alt+T, through the KWin script this project installs,
     # opens the status pie; with a pie open it opens nothing over it.
