@@ -2502,7 +2502,7 @@ private Q_SLOTS:
         };
         jobs->setProperty("jobs", QVariantList{job(7, QStringLiteral("Report.pdf"), QStringLiteral("Printing")), job(8, QStringLiteral("Ticket.pdf"), QStringLiteral("Waiting"))});
         const auto vault = [](const QString &name, bool isOpen) {
-            return QVariantMap{{QStringLiteral("device"), QStringLiteral("/vaults/") + name}, {QStringLiteral("name"), name}, {QStringLiteral("open"), isOpen},
+            return QVariantMap{{QStringLiteral("device"), QString(QStringLiteral("/vaults/") + name)}, {QStringLiteral("name"), name}, {QStringLiteral("open"), isOpen},
                                {QStringLiteral("busy"), false}, {QStringLiteral("error"), QString()}};
         };
         vaults->setProperty("vaults", QVariantList{vault(QStringLiteral("Work"), true), vault(QStringLiteral("Private"), false)});
