@@ -218,6 +218,8 @@ Item {
     /// Configure… was chosen in the Timepiece pie: the host opens the tray
     /// settings window (rule 4.15).
     signal configureRequested()
+    /// Hotspot details (missing tools 7): the host shows them in a window.
+    signal hotspotDetailsRequested()
     /// "Notification settings…": the host opens System Settings there.
     signal notificationSettingsRequested()
     /// An indicator pie asks for a System Settings page (a KCM's name).
@@ -506,6 +508,7 @@ Item {
     function bandIcon(i) {
         if (i.kind !== "status") return ""
         if (i.id === "volume") return volumeGlyph(bindingFor("output-volume"))
+        if (i.id === "network" && airplaneOn) return "network-flightmode-on" // missing tools 6
         if (i.id === "network") {
             if (!network || !network.available || network.offline) return "tt-offline"
             // On a wired connection with no Wi-Fi one: Ember's placeholder
@@ -746,7 +749,7 @@ Item {
     }
     /// What the indicator says: the hub's second line.
     function indicatorState(id) {
-        if (id === "network") return liveValue("wifi")
+        if (id === "network") return airplaneOn ? "Airplane mode" : liveValue("wifi")
         if (id === "bluetooth") return liveValue("bluetooth")
         if (id === "volume") {
             const b = bindingFor("output-volume")
@@ -756,7 +759,12 @@ Item {
         if (id === "vpn") return network && network.vpnName ? network.vpnName : "Off"
         if (id === "layout") return layoutCurrent >= 0 && layoutCurrent < layoutList.length ? layoutList[layoutCurrent].name : unknownValue
         if (id === "devices") return deviceList.length === 1 ? deviceState(deviceList[0]) : deviceList.length + " devices"
-        if (id === "battery") return power && power.percentage >= 0 ? power.percentage + "%" + (power.charging ? " charging" : "") : unknownValue
+        if (id === "battery") {
+            if (power && power.percentage >= 0) return power.percentage + "%" + (power.charging ? " charging" : "")
+            // No battery, but something keeps the machine awake (missing tools 11).
+            if (power && (power.keepAwake || (power.inhibitors && power.inhibitors.length))) return "Kept awake"
+            return unknownValue
+        }
         return ""
     }
     /// A status icon's hint (the maintainer, 2026-12-18): its name, its state
@@ -775,13 +783,37 @@ Item {
     }
     function indicatorItems(id) {
         if (id === "network") {
+            // Missing tools 6 to 8 (the maintainer approved, 2026-12-22):
+            // Airplane mode, the hotspot and the saved VPNs, beside Wi-Fi and
+            // the networks. Eight slots at most (more becomes a reel, rule
+            // 2.21): up to three networks, else two and the rest in a
+            // submenu. PLACEHOLDER wording.
+            const tail = [flipItem("airplane", "Airplane mode", "network-flightmode-on", "airplane-mode")]
+            tail.push(flipItem("hotspot", "Hotspot", "tt-hotspot", "hotspot"))
+            // While it is up: its details, the whole password and a QR code
+            // to join, in a window of their own (the maintainer, 2026-12-22).
+            if (network && network.hotspot)
+                tail.push(menuItem("hotspot-details", "Hotspot details", "tt-hotspot", "timepiece.hotspot-details", {},
+                                   { description: network.hotspotName }))
+            const vpns = network && network.vpnConnections ? network.vpnConnections : []
+            if (vpns.length)
+                tail.push({ id: "vpns", label: "VPN", icon: "tt-vpn", description: network.vpn ? network.vpnName : "Off",
+                            items: vpns.map((v, i) => v.active
+                                ? menuItem("v" + i, v.name, "tt-vpn", "timepiece.vpn-disconnect", {}, { description: "Connected" })
+                                : menuItem("v" + i, v.name, "tt-vpn", "timepiece.vpn-connect", { path: v.path })) })
+            tail.push(settingsItem("Network settings…", "kcm_networkmanagement"))
+            const room = 8 - 1 - tail.length
             let found = []
             if (network && network.scanning)
                 found = [menuItem("searching", "Searching…", "tt-wifi", "status.none", {}, { busy: true, enabled: false })]
-            else if (network && network.wifiEnabled)
-                found = network.networks.slice(0, 6).map((n, i) => menuItem("n" + i, n.ssid, wifiGlyph(n.strength), "wifi.connect", { ssid: n.ssid },
+            else if (network && network.wifiEnabled) {
+                const all = network.networks.map((n, i) => menuItem("n" + i, n.ssid, wifiGlyph(n.strength), "wifi.connect", { ssid: n.ssid },
                     { description: n.active ? "Connected" : n.strength + "%" + (n.secured && !n.known ? " · password" : "") }))
-            return [flipItem("wifi", "Wi-Fi", "tt-wifi", "wifi")].concat(found, [settingsItem("Network settings…", "kcm_networkmanagement")])
+                found = all.length <= room ? all
+                      : all.slice(0, room - 1).concat([{ id: "more-networks", label: "More networks", icon: "tt-wifi",
+                                                         description: (all.length - room + 1) + " more", items: all.slice(room - 1) }])
+            }
+            return [flipItem("wifi", "Wi-Fi", "tt-wifi", "wifi")].concat(found, tail)
         }
         if (id === "bluetooth") {
             const devices = !bluetooth || !bluetooth.devices ? [] : bluetooth.devices.slice(0, 6).map((d, i) =>
@@ -810,8 +842,28 @@ Item {
             // The current profile is checked, a radio choice (pie-engine#93; LW-38).
             const profiles = !power ? [] : power.profiles.map(p => menuItem(p, profileLabel(p), profileIcon(p),
                 "timepiece.power-profile", { profile: p }, { checked: p === power.activeProfile }))
-            return profiles.concat([dialItem("brightness", "Brightness", "tt-sun", "screen-brightness"),
-                                    settingsItem("Power settings…", "kcm_powerdevilprofilesconfig")])
+            // Missing tools 1, 11, 12 (the maintainer approved, 2026-12-22):
+            // the keyboard's backlight, Keep awake naming the apps that block
+            // sleep, the other batteries, and the battery's health. PLACEHOLDER
+            // wording.
+            const more = []
+            if (bindingFor("keyboard-brightness") && bindingFor("keyboard-brightness").available)
+                more.push(dialItem("keyboard", "Keyboard light", "tt-keyboard", "keyboard-brightness"))
+            const awake = flipItem("keep-awake", "Keep awake", "tt-sun", "keep-awake")
+            const apps = power && power.inhibitors ? power.inhibitors : []
+            // The apps by name: short enough for a fan's hub ("Keep awake /
+            // Video Player").
+            if (apps.length) awake.description = apps.join(", ")
+            more.push(awake)
+            const others = power && power.batteries ? power.batteries : []
+            if (others.length)
+                more.push({ id: "batteries", label: "Other batteries", icon: batteryKindIcon(others[0].kind),
+                            description: others.length === 1 ? others[0].name + " " + others[0].percentage + "%" : others.length + " devices",
+                            items: others.slice(0, 8).map((b, i) => menuItem("b" + i, b.name, batteryKindIcon(b.kind), "status.none", {},
+                                                                              { description: b.percentage + "%" })) })
+            const settings = settingsItem("Power settings…", "kcm_powerdevilprofilesconfig")
+            if (power && power.health >= 0) settings.description = "Battery health " + power.health + "%"
+            return profiles.concat([dialItem("brightness", "Brightness", "tt-sun", "screen-brightness")], more, [settings])
         }
         if (id === "devices") return devicesItems()
         return []
@@ -906,6 +958,15 @@ Item {
         }
     }
 
+    /// Airplane mode is on (missing tools 6): the Network glyph shows, as an airplane.
+    readonly property bool airplaneOn: { const b = bindingFor("airplane-mode"); return !!b && b.available && b.value >= b.maximum }
+    /// Another battery's icon by its kind (PowerStatus.batteries). Ember
+    /// draws some; Breeze stands in for the rest (the icon thread's list).
+    function batteryKindIcon(kind) {
+        return ({ phone: "tt-phone", tablet: "tt-tablet", controller: "tt-gamepad", headset: "tt-headphones",
+                  headphones: "tt-headphones", keyboard: "tt-keyboard", watch: "tt-watch", speakers: "tt-audio",
+                  mouse: "input-mouse", pen: "input-tablet", touchpad: "input-touchpad", remote: "input-remote" })[kind] || "battery"
+    }
     function indicatorMenuJson(id) {
         const s = statusItems.find(x => x.id === id)
         const items = indicatorItems(id)
@@ -959,6 +1020,8 @@ Item {
     function openIndicator(id, held, from) {
         // The networks fill in when the scan is done.
         if (id === "network" && network && network.wifiEnabled) network.scan()
+        if (id === "network" && network && typeof network.readVpns === "function") network.readVpns()
+        if (id === "battery" && power && typeof power.refresh === "function") power.refresh()
         if (id === "devices") {
             if (devices && typeof devices.refresh === "function") devices.refresh()
             devicesShapeOpen = devicesShape
@@ -1521,11 +1584,14 @@ Item {
             return !!b && b.available && b.hasToggle && b.toggled
         }
         if (id === "microphone") return !!microphone && microphone.available && microphone.inUse
-        if (id === "network") return !!network && network.available && network.offline
+        if (id === "network") return (!!network && network.available && network.offline) || airplaneOn
         if (id === "vpn") return !!network && network.available && network.vpn
         if (id === "layout") return layoutList.length > 1
         if (id === "devices") return deviceList.length > 0
-        if (id === "battery") return !!power && power.percentage >= 0 && !!power.low
+        // Low, or something keeps the machine awake: an app blocking sleep,
+        // or Keep awake (missing tools 11, the maintainer approved 2026-12-22).
+        if (id === "battery") return !!power && ((power.percentage >= 0 && !!power.low) || !!power.keepAwake
+                                                 || (!!power.inhibitors && power.inhibitors.length > 0))
         return false
     }
     function hasStatus(list) { return list.some(i => i.kind === "status") }
@@ -2555,6 +2621,10 @@ Item {
             devices.safelyRemove(args.id)
         } else if (actionType === "timepiece.layout" && keyboardLayouts) {
             keyboardLayouts.setLayout(Number(args.index)) // menu arguments are strings
+        } else if (actionType === "timepiece.hotspot-details") {
+            hotspotDetailsRequested()
+        } else if (actionType === "timepiece.vpn-connect" && network) {
+            network.activate(args.path)
         } else if (actionType === "timepiece.vpn-disconnect" && network) {
             network.disconnectVpn()
         } else if (actionType === "timepiece.configure") {
