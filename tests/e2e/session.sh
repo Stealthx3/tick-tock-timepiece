@@ -1336,6 +1336,19 @@ trayrules)
     # govern the band. The test tray app asks for attention throughout.
     mkdir -p "$XDG_CONFIG_HOME"
     key=timepiece-test-trayapp_ticktock-test-tray
+    # As in a Plasma session, kded6 holds the tray's watcher before The
+    # Timepiece starts, which then only shows its items. Else kded6, started
+    # on demand during the run, takes the watcher's name over when the first
+    # Timepiece quits, and the test app's item is lost to the next one.
+    if command -v kded6 >/dev/null; then
+        kded6 >"$h/kded.log" 2>&1 &
+        i=0
+        while [ "$i" -lt 50 ] && ! dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
+            string:org.kde.StatusNotifierWatcher 2>/dev/null | grep -q 'boolean true'; do
+            sleep 0.1; i=$((i + 1))
+        done
+        info "kded6's watcher after $i tenths"
+    fi
     "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
     # 1. Never, on a schedule that covers every day all day: hidden.
     printf '[Timepiece][TrayApps][%s]\nVisibility=never\nSchedule=Mon-Sun 00:00-00:00\n' "$key" >"$XDG_CONFIG_HOME/ticktockrc"
@@ -1357,7 +1370,9 @@ trayrules)
     # 3. With neither: it shows, as it needs attention.
     printf '[Timepiece][TrayApps][%s]\nFullScreen=true\n' "$key" >"$XDG_CONFIG_HOME/ticktockrc"
     start_app
-    sleep 1
+    # The tray app's item may come a moment after the band, as in 1.
+    i=0
+    while [ "$i" -lt 50 ] && [ "$(ask IconRect "string:$trayid" | cut -d, -f3)" = 0 ]; do sleep 0.1; i=$((i + 1)); done
     icon=$(ask IconRect "string:$trayid"); info "icon=$icon"
     check shows-without-them yes "$(echo "$icon" | awk -F, '{ print ($3 > 0) ? "yes" : "no" }')"
     ;;
