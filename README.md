@@ -21,7 +21,7 @@ Screenshots of The Timepiece from the release 1 candidate's code, taken in a nes
 
 <table>
 <tr>
-<td width="50%"><img src="docs/readme/timepiece-pie.png" alt="The Timepiece pie fanned out above the clock at the bottom edge: Move, Size, Clock face, Always show, Order, Notifications and Configure, with the hub plate reading Timepiece, Settings."></td>
+<td width="50%"><img src="docs/readme/timepiece-pie.png" alt="The Timepiece pie fanned out above the clock at the bottom edge: Move (with Position and Size), Clock face, Calendar, Always show, Order, Notifications, Accessibility and Configure, with the hub plate reading Timepiece, Settings."></td>
 <td width="50%"><img src="docs/readme/status-pie.png" alt="The status pie opened from the status band: Wi-Fi, Bluetooth, Brightness, Volume, Do not disturb, Night light, Battery and Tray apps around a hub reading Status."></td>
 </tr>
 <tr>
