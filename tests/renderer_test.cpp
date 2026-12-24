@@ -157,6 +157,50 @@ private Q_SLOTS:
                 property alias network: fakeNetwork
                 property alias bluetooth: fakeBluetooth
                 property alias microphone: fakeMicrophone
+                property alias printJobs: fakePrintJobs
+                property alias vaults: fakeVaults
+                // Print jobs and Plasma Vaults as the host provides them (printjobs.h, vaults.h).
+                QtObject {
+                    id: fakePrintJobs
+                    property bool available: true
+                    property var jobs: []
+                    property var cancelled: []
+                    function cancel(id, printer) { cancelled = cancelled.concat([printer + "/" + id]) }
+                }
+                QtObject {
+                    id: fakeVaults
+                    property bool available: true
+                    property var vaults: []
+                    property var calls: []
+                    function open(d) { calls = calls.concat(["open " + d]) }
+                    function lock(d) { calls = calls.concat(["lock " + d]) }
+                    function lockAll() { calls = calls.concat(["lockAll"]) }
+                    function showInFileManager(d) { calls = calls.concat(["files " + d]) }
+                }
+                property alias display: fakeDisplay
+                // The screens' layout as the host provides it (displaylayout.h).
+                QtObject {
+                    id: fakeDisplay
+                    property bool available: true
+                    property int screens: 2
+                    property string mode: "extend"
+                    property bool canRotate: true
+                    property bool rotationLocked: false
+                    function setMode(m) { mode = m }
+                    function setRotationLocked(on) { rotationLocked = on }
+                }
+                property alias onScreenKeyboard: fakeKeyboard
+                // KWin's on-screen keyboard as the host provides it (onscreenkeyboard.h).
+                QtObject {
+                    id: fakeKeyboard
+                    property bool available: true
+                    property bool visible: false
+                    property int mode: 1
+                    property bool tabletMode: false
+                    function show() { visible = true }
+                    function hide() { visible = false }
+                    function setMode(m) { mode = m }
+                }
                 property alias capture: fakeCapture
                 // The camera and the screen as the host provides them (capturestatus.h).
                 QtObject {
@@ -2804,6 +2848,195 @@ private Q_SLOTS:
         QCOMPARE(live(), QString());
     }
 
+    // Missing tools 13 (the maintainer approved, 2026-12-22): the on-screen
+    // keyboard's glyph in tablet mode or while it is up; its pie shows or
+    // hides it and sets when it comes by itself.
+    void onScreenKeyboardGlyph()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *keyboard = m_root->property("onScreenKeyboard").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_view->setProperty("onScreenKeyboard", QVariant::fromValue(keyboard));
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            keyboard->setProperty("tabletMode", false);
+            keyboard->setProperty("visible", false);
+            keyboard->setProperty("mode", 1);
+            m_view->setProperty("onScreenKeyboard", QVariant::fromValue<QObject *>(nullptr));
+        });
+        const auto shows = [&] {
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                if (v.toMap().value(QStringLiteral("id")).toString() == QStringLiteral("keyboard")) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const auto labels = [&] {
+            QStringList out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out << v.toMap().value(QStringLiteral("label")).toString() + (v.toMap().value(QStringLiteral("checked")).toBool() ? QStringLiteral("*") : QString());
+            }
+            return out.join(u'|');
+        };
+        QVERIFY(!shows());
+        keyboard->setProperty("tabletMode", true);
+        QVERIFY(shows());
+        QTest::qWait(400);
+        QVariant opened;
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("keyboard")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QCOMPARE(labels(), QStringLiteral("Show keyboard|Never by itself|With touch*|Always|On-screen keyboard settings…"));
+        keepPicture(w, QStringLiteral("keyboard-pie"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 0));
+        QTRY_VERIFY(keyboard->property("visible").toBool());
+        // Up, out of tablet mode: still shown, and it hides.
+        keyboard->setProperty("tabletMode", false);
+        QVERIFY(shows());
+        QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("keyboard")),
+                                  Q_ARG(QVariant, false), Q_ARG(QVariant, QVariant()));
+        QTRY_VERIFY(pie->property("open").toBool());
+        QVERIFY(labels().startsWith(QStringLiteral("Hide keyboard|")));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 3)); // Always
+        QTRY_COMPARE(keyboard->property("mode").toInt(), 2);
+        keyboard->setProperty("visible", false);
+        QVERIFY(!shows());
+    }
+
+    // Missing tools 14 (the maintainer approved, 2026-12-22): holding
+    // Brightness in the status pie opens the Display list: Extend, Mirror,
+    // one screen, rotation lock and Display settings….
+    void displayListOnBrightness()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *display = m_root->property("display").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_view->setProperty("display", QVariant::fromValue(display));
+        m_view->setProperty("holdMs", 150);
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            display->setProperty("mode", QStringLiteral("extend"));
+            display->setProperty("rotationLocked", false);
+            m_view->setProperty("display", QVariant::fromValue<QObject *>(nullptr));
+            m_view->setProperty("holdMs", 600);
+        });
+        const auto labels = [&] {
+            QStringList out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out << v.toMap().value(QStringLiteral("label")).toString() + (v.toMap().value(QStringLiteral("checked")).toBool() ? QStringLiteral("*") : QString());
+            }
+            return out.join(u'|');
+        };
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
+        QTest::mouseClick(w, Qt::LeftButton, {}, band);
+        QTRY_VERIFY(pie->property("open").toBool());
+        const QPoint p = slicePoint(pie, QStringLiteral("Brightness"));
+        QTest::mouseMove(w, p);
+        QTest::mousePress(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("list:display"));
+        QTest::mouseRelease(w, Qt::LeftButton, {}, p);
+        QCOMPARE(labels(), QStringLiteral("Extend*|Mirror|This screen only|Other screen only|Rotation lock|Display settings…"));
+        keepPicture(w, QStringLiteral("display-list"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 1)); // Mirror
+        QTRY_COMPARE(display->property("mode").toString(), QStringLiteral("mirror"));
+        // One screen and no sensor: nothing to choose, so a hold on
+        // Brightness opens nothing (its dial is a click away).
+        if (pie->property("open").toBool()) {
+            QMetaObject::invokeMethod(pie, "dismiss");
+        }
+        display->setProperty("screens", 1);
+        display->setProperty("canRotate", false);
+        QVERIFY(!m_view->property("displayList").toBool());
+        display->setProperty("screens", 2);
+        display->setProperty("canRotate", true);
+    }
+
+    // Missing tools 17 and 18 (the maintainer approved, 2026-12-22): the
+    // printer glyph while one's own jobs wait or print, Cancel pulled; the
+    // vault glyph while a vault is open, Lock pulled.
+    void printerAndVaultGlyphs()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *jobs = m_root->property("printJobs").value<QObject *>();
+        QObject *vaults = m_root->property("vaults").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        m_view->setProperty("printJobs", QVariant::fromValue(jobs));
+        m_view->setProperty("vaults", QVariant::fromValue(vaults));
+        auto reset = qScopeGuard([&] {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            jobs->setProperty("jobs", QVariantList());
+            vaults->setProperty("vaults", QVariantList());
+            m_view->setProperty("printJobs", QVariant::fromValue<QObject *>(nullptr));
+            m_view->setProperty("vaults", QVariant::fromValue<QObject *>(nullptr));
+        });
+        const auto glyphs = [&] {
+            QStringList out;
+            for (const QVariant &v : m_view->property("visibleStatus").toList()) {
+                const QString id = v.toMap().value(QStringLiteral("id")).toString();
+                if (id == QStringLiteral("printer") || id == QStringLiteral("vault")) {
+                    out << id;
+                }
+            }
+            return out.join(u'|');
+        };
+        const auto open = [&](const QString &id) {
+            if (pie->property("open").toBool()) {
+                QMetaObject::invokeMethod(pie, "dismiss");
+            }
+            QVariant opened;
+            QMetaObject::invokeMethod(m_view, "openIndicator", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, id), Q_ARG(QVariant, false),
+                                      Q_ARG(QVariant, QVariant()));
+            QTRY_VERIFY(pie->property("open").toBool());
+        };
+        const auto slices = [&] {
+            QStringList out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                out << v.toMap().value(QStringLiteral("label")).toString();
+            }
+            return out.join(u'|');
+        };
+        QCOMPARE(glyphs(), QString());
+        const auto job = [](int id, const QString &title, const QString &state) {
+            return QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("title"), title}, {QStringLiteral("printer"), QStringLiteral("Office")},
+                               {QStringLiteral("state"), state}};
+        };
+        jobs->setProperty("jobs", QVariantList{job(7, QStringLiteral("Report.pdf"), QStringLiteral("Printing")), job(8, QStringLiteral("Ticket.pdf"), QStringLiteral("Waiting"))});
+        const auto vault = [](const QString &name, bool isOpen) {
+            return QVariantMap{{QStringLiteral("device"), QString(QStringLiteral("/vaults/") + name)}, {QStringLiteral("name"), name}, {QStringLiteral("open"), isOpen},
+                               {QStringLiteral("busy"), false}, {QStringLiteral("error"), QString()}};
+        };
+        vaults->setProperty("vaults", QVariantList{vault(QStringLiteral("Work"), true), vault(QStringLiteral("Private"), false)});
+        QCOMPARE(glyphs(), QStringLiteral("printer|vault"));
+        QTest::qWait(400);
+        open(QStringLiteral("printer"));
+        QCOMPARE(slices(), QStringLiteral("Report.pdf|Ticket.pdf|Printers settings…"));
+        keepPicture(w, QStringLiteral("printer-pie"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 0));
+        QTRY_COMPARE(slices(), QStringLiteral("Cancel"));
+        open(QStringLiteral("vault"));
+        QCOMPARE(slices(), QStringLiteral("Work|Private"));
+        keepPicture(w, QStringLiteral("vault-pie"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 1)); // a locked vault unlocks
+        QTRY_COMPARE(vaults->property("calls").toStringList(), QStringList{QStringLiteral("open /vaults/Private")});
+        open(QStringLiteral("vault"));
+        QMetaObject::invokeMethod(pie, "chooseItem", Q_ARG(int, 0));
+        QTRY_COMPARE(slices(), QStringLiteral("Show files|Lock"));
+        // Done printing, every vault locked: both glyphs go.
+        jobs->setProperty("jobs", QVariantList());
+        vaults->setProperty("vaults", QVariantList{vault(QStringLiteral("Work"), false)});
+        QCOMPARE(glyphs(), QString());
+    }
+
     void statusSourcesShow()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
@@ -2898,7 +3131,9 @@ private Q_SLOTS:
             always << v.toMap().value(QStringLiteral("id")).toString();
         }
         QVERIFY(!always.contains(QStringLiteral("bluetooth")));
-        QCOMPARE(always.mid(0, 5).join(u'|'), QStringLiteral("volume|microphone|network|vpn|battery"));
+        // The on-screen keyboard is offered too: a Steam Deck's trackpads are
+        // mice, so KWin is not in tablet mode there (missing tools 13).
+        QCOMPARE(always.mid(0, 6).join(u'|'), QStringLiteral("volume|microphone|network|vpn|keyboard|battery"));
     }
 
     // The maintainer, 2026-12-13: "System tray apps like bluetooth, wifi,
@@ -4906,9 +5141,10 @@ private Q_SLOTS:
         QVERIFY(shows());
     }
 
-    // Rule 4.15: right-clicking the clock opens the Timepiece pie, seven slices
-    // left to right and Calendar (trayPieCalendar()); Clock face changes the face (rule 4.3); Always show
-    // flips an icon; Move moves The Timepiece.
+    // Rule 4.15: right-clicking the clock opens the Timepiece pie, eight
+    // slices left to right, Size inside Move and Calendar after Clock face
+    // (trayPieCalendar()); Clock face changes the face (rule 4.3); Always
+    // show flips an icon; Move, Position moves The Timepiece.
     void trayPie()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
@@ -4917,8 +5153,24 @@ private Q_SLOTS:
         QTest::mouseClick(w, Qt::RightButton, {}, clock);
         QVERIFY(pie->property("open").toBool());
         QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("tray"));
-        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Move|Size|Clock face|Calendar|Always show|Order|Notifications|Configure…"));
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Move|Clock face|Calendar|Always show|Order|Notifications|Accessibility|Configure…"));
         QVERIFY(pie->property("levels").toList().first().toMap().value(QStringLiteral("hubless")).toBool());
+        // Accessibility (missing tools 19, the maintainer approved
+        // 2026-12-22): a ring like Notifications.
+        {
+            QPoint a = slicePoint(pie, QStringLiteral("Accessibility"));
+            QTest::mouseMove(w, a);
+            QTest::mouseClick(w, Qt::LeftButton, {}, a);
+            QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Screen reader|Zoom|Invert colors|Sticky keys|Accessibility settings…"));
+            if (const QString keep = qEnvironmentVariable("TICKTOCK_TEST_KEEP"); !keep.isEmpty()) {
+                QDir().mkpath(keep + QStringLiteral("/renderer"));
+                QTest::qWait(300);
+                w->grabWindow().save(keep + QStringLiteral("/renderer/accessibility-ring.png"));
+            }
+            QMetaObject::invokeMethod(pie, "dismiss");
+            QTest::mouseClick(w, Qt::RightButton, {}, clock);
+            QTRY_VERIFY(pie->property("open").toBool());
+        }
 
         if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
             QTest::mouseMove(w, slicePoint(pie, QStringLiteral("Clock face")));
@@ -4956,9 +5208,31 @@ private Q_SLOTS:
         QVERIFY(pie->property("open").toBool()); // a clicked flip leaves the pie open (rule 2.26)
         pie->metaObject()->invokeMethod(pie, "dismiss");
 
-        // Move, Top left.
+        // Move holds Position and Size (the maintainer, 2026-12-24).
         QTest::mouseClick(w, Qt::RightButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
         p = slicePoint(pie, QStringLiteral("Move"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Position|Size"));
+        keepPicture(w, QStringLiteral("traypie-move"));
+        // Size, Large.
+        p = slicePoint(pie, QStringLiteral("Size"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        // The third level: A to Z, as the engine lists it (rule 2.23).
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Large|Larger|Small|Theme size"));
+        p = slicePoint(pie, QStringLiteral("Large"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(m_view->property("size").toString(), QStringLiteral("large"));
+        m_view->setProperty("size", QStringLiteral("theme"));
+        QMetaObject::invokeMethod(pie, "dismiss");
+        // Move, Position, Top left.
+        QTest::mouseClick(w, Qt::RightButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
+        p = slicePoint(pie, QStringLiteral("Move"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        p = slicePoint(pie, QStringLiteral("Position"));
         QTest::mouseMove(w, p);
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
         // Ten placements: more than eight, so the A to Z reel opens in the
@@ -5036,6 +5310,9 @@ private Q_SLOTS:
         const QPoint move = slicePoint(pie, QStringLiteral("Move"));
         QTest::mouseMove(w, move);
         QTest::mouseClick(w, Qt::LeftButton, {}, move);
+        const QPoint position = slicePoint(pie, QStringLiteral("Position")); // Move holds Position and Size
+        QTest::mouseMove(w, position);
+        QTest::mouseClick(w, Qt::LeftButton, {}, position);
         QTRY_COMPARE(controls->property("activeType").toString(), QStringLiteral("reel"));
         QPointer<QObject> reel = controls->property("reel").value<QObject *>();
         const auto letter = [&](const char *name) {
@@ -5074,7 +5351,17 @@ private Q_SLOTS:
         QTest::touchEvent(w, screen.get()).release(0, letter("T"));
         QVERIFY(pie->property("open").toBool());
         QVERIFY(reel && !controls->property("ownsPointer").toBool());
-        // Then the clock answers again: a click there goes to its own pie.
+        // Then the pointer is free again: the reel's Back answers a click
+        // (the reel is the third level now, Move, Position, so the node
+        // chain covers the clock while it is up).
+        const QPoint back = reel->property("backCenter").toPointF().toPoint();
+        QTest::mouseMove(w, back);
+        QTest::mouseClick(w, Qt::LeftButton, {}, back);
+        QTRY_VERIFY(!controls->property("controlActive").toBool());
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Position|Size"));
+        // With the pie closed, a click on the clock goes to its own pie.
+        QMetaObject::invokeMethod(pie, "dismiss");
         QTest::mouseClick(w, Qt::LeftButton, {}, clock);
         QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
     }

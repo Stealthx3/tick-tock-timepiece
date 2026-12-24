@@ -34,6 +34,11 @@
 #include "statusbindings.h"
 #include "statussources.h"
 #include "keyboardlayouts.h"
+#include "onscreenkeyboard.h"
+#include "vaults.h"
+#ifdef TICKTOCK_TIMEPIECE_HAVE_PRINTING
+#include "printjobs.h"
+#endif
 #ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
 #include "audiodevices.h"
 #include "microphonestatus.h"
@@ -41,6 +46,9 @@
 #endif
 #ifdef TICKTOCK_TIMEPIECE_HAVE_DEVICES
 #include "removabledevices.h"
+#endif
+#ifdef TICKTOCK_TIMEPIECE_HAVE_DISPLAY
+#include "displaylayout.h"
 #endif
 #include "outputorder.h"
 #include "plasmatime.h"
@@ -2431,6 +2439,9 @@ int main(int argc, char **argv)
     }
     auto *hideDelay = new HideDelayBinding(&app);
     bindings << new DoNotDisturbBinding(&app) << new NightLightSwitch(&app) << hideDelay;
+    // The Timepiece pie's Accessibility ring (missing tools 19).
+    bindings << new ScreenReaderBinding(&app) << new EffectBinding(u"zoom"_s, u"Zoom"_s, u"zoom"_s, &app)
+             << new EffectBinding(u"invert-colors"_s, u"Invert colors"_s, u"invert"_s, &app) << new StickyKeysBinding(&app);
     // KConfig sends its notification asynchronously, and a writer that exits
     // at once (kwriteconfig6 --notify, a script) can lose it
     // (tick-tock-table#117). So each fan reads the file again just before it
@@ -2450,6 +2461,14 @@ int main(int argc, char **argv)
     timepiece->setProperty("bluetooth", QVariant::fromValue<QObject *>(&bluetooth));
     KeyboardLayouts layouts; // the layout glyph (missing tools 5)
     timepiece->setProperty("keyboardLayouts", QVariant::fromValue<QObject *>(&layouts));
+    OnScreenKeyboard onScreenKeyboard; // the on-screen keyboard glyph (missing tools 13)
+    timepiece->setProperty("onScreenKeyboard", QVariant::fromValue<QObject *>(&onScreenKeyboard));
+    Vaults vaults; // the vault glyph (missing tools 18)
+    timepiece->setProperty("vaults", QVariant::fromValue<QObject *>(&vaults));
+#ifdef TICKTOCK_TIMEPIECE_HAVE_PRINTING
+    PrintJobs printJobs; // the printer glyph (missing tools 17)
+    timepiece->setProperty("printJobs", QVariant::fromValue<QObject *>(&printJobs));
+#endif
 #ifdef TICKTOCK_TIMEPIECE_HAVE_MICROPHONE
     MicrophoneStatus microphone;
     AudioDevices audio;
@@ -2458,6 +2477,10 @@ int main(int argc, char **argv)
     timepiece->setProperty("microphone", QVariant::fromValue<QObject *>(&microphone));
     CaptureStatus capture; // the camera and screen glyphs (missing tools 9, 10)
     timepiece->setProperty("capture", QVariant::fromValue<QObject *>(&capture));
+#endif
+#ifdef TICKTOCK_TIMEPIECE_HAVE_DISPLAY
+    DisplayLayout display; // the Display list on a held Brightness (missing tools 14)
+    timepiece->setProperty("display", QVariant::fromValue<QObject *>(&display));
 #endif
 #ifdef TICKTOCK_TIMEPIECE_HAVE_DEVICES
     RemovableDevices devices; // the devices glyph and pie (the maintainer, 2026-12-22)

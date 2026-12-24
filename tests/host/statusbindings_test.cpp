@@ -15,6 +15,9 @@
 #include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusVirtualObject>
+#include <KConfigGroup>
+#include <KSharedConfig>
+#include <QStandardPaths>
 #include <QSet>
 #include <QTest>
 
@@ -137,6 +140,39 @@ public:
 private:
     uint m_next = 7;
 };
+/// Stands in for kded's screen reader module and KWin's /Effects.
+class A11yStandIn : public QDBusVirtualObject
+{
+    Q_OBJECT
+public:
+    bool screenReader = false;
+    QSet<QString> loaded;
+    QString introspect(const QString &) const override
+    {
+        return {};
+    }
+    bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override
+    {
+        const QString m = message.member();
+        if (m == u"enabled"_s) {
+            connection.send(message.createReply(screenReader));
+        } else if (m == u"setEnabled"_s) {
+            screenReader = message.arguments().value(0).toBool();
+            connection.send(message.createReply());
+        } else if (m == u"isEffectLoaded"_s) {
+            connection.send(message.createReply(loaded.contains(message.arguments().value(0).toString())));
+        } else if (m == u"loadEffect"_s) {
+            loaded.insert(message.arguments().value(0).toString());
+            connection.send(message.createReply(true));
+        } else if (m == u"unloadEffect"_s) {
+            loaded.remove(message.arguments().value(0).toString());
+            connection.send(message.createReply());
+        } else {
+            return false;
+        }
+        return true;
+    }
+};
 } // namespace
 
 Q_DECLARE_METATYPE(Inhibition)
@@ -145,6 +181,8 @@ class StatusBindingsTest : public QObject
 {
     Q_OBJECT
 private:
+    A11yStandIn m_a11y;
+    QDBusConnection m_a11yBus{u"unused-a11y"_s};
     PowerStandIn m_sleep;
     PowerStandIn m_lock;
     PowerStandIn m_agent;
@@ -162,6 +200,14 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
+        // The accessibility switches write kwinrc and kaccessrc: Qt's test
+        // folder, never the person's.
+        QStandardPaths::setTestModeEnabled(true);
+        m_a11yBus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, u"a11y-standin"_s);
+        QVERIFY(m_a11yBus.registerVirtualObject(u"/modules/screenreader"_s, &m_a11y, QDBusConnection::SingleNode));
+        QVERIFY(m_a11yBus.registerVirtualObject(u"/Effects"_s, &m_a11y, QDBusConnection::SingleNode));
+        QVERIFY(m_a11yBus.registerService(u"org.kde.kded6"_s));
+        QVERIFY(m_a11yBus.registerService(u"org.kde.KWin"_s));
         // No system bus: the machine's own UPower stays out.
         qputenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent");
         qDBusRegisterMetaType<Inhibition>();
@@ -281,6 +327,37 @@ private Q_SLOTS:
         m_powerBus.send(changed);
         QTRY_COMPARE(power.inhibitors(), (QStringList{u"Video Player"_s, u"Backup"_s}));
         m_agent.listed.clear();
+    }
+
+    // Missing tools 19 (the maintainer approved, 2026-12-22): the
+    // Accessibility ring's switches, as System Settings switches them.
+    void accessibilitySwitches()
+    {
+        ScreenReaderBinding reader;
+        QTRY_VERIFY(reader.available());
+        QVERIFY(!reader.isOn());
+        reader.requestSwitch(true);
+        QTRY_VERIFY(m_a11y.screenReader);
+        QTRY_VERIFY(reader.isOn());
+
+        EffectBinding zoom(u"zoom"_s, u"Zoom"_s, u"zoom"_s);
+        QTRY_VERIFY(zoom.available());
+        zoom.requestSwitch(true);
+        QTRY_VERIFY(m_a11y.loaded.contains(u"zoom"_s));
+        QTRY_VERIFY(zoom.isOn());
+        KSharedConfig::openConfig(u"kwinrc"_s)->reparseConfiguration();
+        QVERIFY(KConfigGroup(KSharedConfig::openConfig(u"kwinrc"_s), u"Plugins"_s).readEntry("zoomEnabled", false)); // kept
+        zoom.requestSwitch(false);
+        QTRY_VERIFY(!m_a11y.loaded.contains(u"zoom"_s));
+        QTRY_VERIFY(!zoom.isOn());
+
+        StickyKeysBinding sticky;
+        QVERIFY(sticky.available());
+        QVERIFY(!sticky.isOn());
+        sticky.requestSwitch(true);
+        QVERIFY(sticky.isOn());
+        KSharedConfig::openConfig(u"kaccessrc"_s)->reparseConfiguration();
+        QVERIFY(KConfigGroup(KSharedConfig::openConfig(u"kaccessrc"_s), u"Keyboard"_s).readEntry("StickyKeys", false));
     }
 };
 

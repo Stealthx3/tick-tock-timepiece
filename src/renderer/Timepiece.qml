@@ -102,6 +102,13 @@ Item {
         // keyboard layout applet shows it (missing tools 5, the maintainer
         // approved 2026-12-22).
         { id: "layout", label: "Keyboard layout", glyph: "" },
+        // In tablet mode, or while it is up: the way to type on a touch-only
+        // machine (missing tools 13, the maintainer approved 2026-12-22).
+        { id: "keyboard", label: "On-screen keyboard", glyph: "K" },
+        // Only while one's own print jobs wait or print, and while a vault is
+        // open (missing tools 17 and 18, the maintainer approved 2026-12-22).
+        { id: "printer", label: "Printing", glyph: "R" },
+        { id: "vault", label: "Vaults", glyph: "L" },
         // Shows only while a removable device is connected (the maintainer,
         // 2026-12-22; rule 4.12, "in use").
         { id: "devices", label: "Removable devices", glyph: "D" },
@@ -276,6 +283,32 @@ Item {
     readonly property var layoutList: keyboardLayouts && keyboardLayouts.available && keyboardLayouts.layouts ? keyboardLayouts.layouts : []
     readonly property int layoutCurrent: keyboardLayouts ? keyboardLayouts.current : -1
     readonly property string layoutCode: layoutCurrent >= 0 && layoutCurrent < layoutList.length ? layoutList[layoutCurrent].code : ""
+    /// The on-screen keyboard, from the host (onscreenkeyboard.h, KWin's
+    /// /VirtualKeyboard): `available`, `visible`, `mode` (0 never, 1 touch,
+    /// 2 any input), `tabletMode`, `show()`, `hide()`, `setMode(mode)`.
+    /// Null: its glyph never shows.
+    property var onScreenKeyboard: null
+    /// The screens' layout, from the host (displaylayout.h, libkscreen):
+    /// `available`, `screens`, `mode` ("extend", "mirror", "only-this",
+    /// "only-other"), `canRotate`, `rotationLocked`, `setMode(mode)`,
+    /// `setRotationLocked(on)`. Null: holding Brightness opens nothing.
+    property var display: null
+    /// Holding Brightness opens the Display list (missing tools 14, the
+    /// maintainer approved 2026-12-22) while there is something to choose:
+    /// two screens or more, or a built-in screen that turns by itself.
+    readonly property bool displayList: !!display && display.available && (display.screens > 1 || display.canRotate)
+    /// One's own print jobs, from the host (printjobs.h, libcups):
+    /// `available`, `jobs` ({ id, title, printer, state }), `cancel(id,
+    /// printer)`. Null: its glyph never shows.
+    property var printJobs: null
+    readonly property var printJobList: printJobs && printJobs.available && printJobs.jobs ? printJobs.jobs : []
+    /// Plasma Vaults, from the host (vaults.h): `available`, `vaults`
+    /// ({ device, name, open, busy, error }), `openCount`, `open(device)`,
+    /// `lock(device)`, `lockAll()`, `showInFileManager(device)`. Null: its
+    /// glyph never shows.
+    property var vaults: null
+    readonly property var vaultList: vaults && vaults.available && vaults.vaults ? vaults.vaults : []
+    readonly property int vaultsOpen: vaultList.filter(v => v.open).length
     /// Removable devices, from the host (removabledevices.h, Solid, as
     /// Plasma's Disks & Devices): `devices` (a list of { id, label, kind,
     /// icon, ejectable, busy, error, usedPercent, fullness, volumes: [{ id,
@@ -532,7 +565,7 @@ Item {
         if (i.id === "bluetooth") return bluetoothIcon()
         // The newest device's kind (USB stick, SD card, disc, phone…).
         if (i.id === "devices") return deviceList.length ? deviceList[deviceList.length - 1].icon : ""
-        return ({ microphone: "tt-mic", vpn: "tt-vpn", camera: "tt-camera", screen: "tt-cast" })[i.id] || ""
+        return ({ microphone: "tt-mic", vpn: "tt-vpn", camera: "tt-camera", screen: "tt-cast", keyboard: "tt-keyboard", printer: "printer", vault: "plasmavault" })[i.id] || ""
     }
     function bluetoothIcon() {
         if (bluetooth && bluetooth.available && !bluetooth.powered) return "tt-bluetooth-off"
@@ -648,6 +681,21 @@ Item {
             items = network.networks.map((n, i) => ({ id: "n" + i, label: n.ssid,
                 description: n.active ? "Connected" : n.strength + "%" + (n.secured && !n.known ? " · password" : ""),
                 action: { type: "wifi.connect", args: { ssid: n.ssid } } }))
+        } else if (which === "display" && display) {
+            // Extend, Mirror and one screen as Plasma's Meta+P, the one in
+            // use checked (a radio group); rotation lock on a convertible.
+            // PLACEHOLDER wording.
+            label = "Display"
+            if (display.screens > 1)
+                items = [["extend", "Extend", "tt-extend"], ["mirror", "Mirror", "tt-mirror"], ["only-this", "This screen only", "tt-onlythis"],
+                         ["only-other", "Other screen only", "tt-otherscreen"]].map(([m, l, icon]) => ({ id: m, label: l, icon: icon,
+                    checked: display.mode === m, action: { type: "timepiece.display-mode", args: { mode: m } } }))
+            if (display.canRotate)
+                items.push({ id: "rotation", label: "Rotation lock", icon: "tt-rotatelock", description: display.rotationLocked ? "On" : "Off",
+                             action: { type: "timepiece.rotation-lock", args: {} } })
+            items.push({ id: "settings", label: "Display settings…", icon: "tt-settings",
+                         action: { type: "timepiece.settings", args: { page: "kcm_kscreen" } } })
+            return JSON.stringify({ format: "org.ticktock.menu", version: 2, menu: { id: which, label: label, items: items } })
         } else if (which === "bluetooth" && bluetooth) {
             label = "Bluetooth"
             items = bluetooth.devices.map((d, i) => ({ id: "d" + i, label: d.name,
@@ -699,7 +747,8 @@ Item {
             root.listHoldFired = true
             const which = root.listHoldSlice
             pie.dismiss()
-            const opened = which === "nightlight" ? root.openPad("nightlight") : root.openFan("list:" + which, false, root.statusBandRect)
+            const opened = which === "nightlight" ? root.openPad("nightlight")
+                : root.openFan("list:" + (which === "brightness" ? "display" : which), false, root.statusBandRect)
             // Back from it returns to the status fan, its slice aimed (LW-15).
             root.backToStatus = opened ? which : ""
         }
@@ -772,6 +821,9 @@ Item {
         if (id === "camera" || id === "screen") return captureApps(id).length ? captureApps(id).join(", ") : "In use"
         if (id === "vpn") return network && network.vpnName ? network.vpnName : "Off"
         if (id === "layout") return layoutCurrent >= 0 && layoutCurrent < layoutList.length ? layoutList[layoutCurrent].name : unknownValue
+        if (id === "keyboard") return !onScreenKeyboard || !onScreenKeyboard.available ? "Not set up" : onScreenKeyboard.visible ? "Showing" : "Hidden"
+        if (id === "printer") return printJobList.length === 1 ? printJobList[0].state : printJobList.length + " jobs"
+        if (id === "vault") return vaultsOpen === 1 ? "1 open" : vaultsOpen + " open"
         if (id === "devices") return deviceList.length === 1 ? deviceState(deviceList[0]) : deviceList.length + " devices"
         if (id === "battery") {
             if (power && power.percentage >= 0) return power.percentage + "%" + (power.charging ? " charging" : "")
@@ -853,6 +905,45 @@ Item {
             return layoutList.map((l, i) => menuItem("l" + i, l.name, "tt-keyboard", "timepiece.layout", { index: String(i) },
                                                      { checked: i === layoutCurrent, description: l.code }))
                 .concat([settingsItem("Keyboard settings…", "kcm_keyboard")])
+        if (id === "keyboard") {
+            // Show or hide it at once (Plasma's applet's click), when it
+            // comes by itself (a radio group), and its settings. PLACEHOLDER
+            // wording.
+            const k = onScreenKeyboard
+            const ok = !!k && k.available
+            const modes = [["0", "Never by itself"], ["1", "With touch"], ["2", "Always"]].map(([m, label]) =>
+                menuItem("mode-" + m, label, "tt-keyboard", "timepiece.keyboard-mode", { mode: m }, { checked: ok && k.mode === Number(m), enabled: ok }))
+            return [ok && k.visible ? menuItem("hide", "Hide keyboard", "tt-hide", "timepiece.keyboard-hide", {})
+                                    : menuItem("show", "Show keyboard", "tt-keyboard", "timepiece.keyboard-show", {}, { enabled: ok })]
+                .concat(modes, [settingsItem("On-screen keyboard settings…", "kcm_virtualkeyboard")])
+        }
+        if (id === "printer") {
+            // Each job by its title, its printer and state as the second
+            // line; Cancel is pulled past the rim (rule 2.14). One job: its
+            // actions at once. PLACEHOLDER wording.
+            const cancel = j => menuItem("cancel", "Cancel", "tt-delete", "timepiece.print-cancel", { id: String(j.id), printer: j.printer },
+                                         { control: { type: "pull" } })
+            const settings = settingsItem("Printers settings…", "kcm_printer_manager")
+            if (printJobList.length === 1)
+                return [settings, cancel(printJobList[0])]
+            return printJobList.slice(0, 7).map((j, i) => ({ id: "j" + i, label: j.title || "Untitled", icon: "printer",
+                                                             description: j.printer + " · " + j.state, items: [cancel(j)] }))
+                .concat([settings])
+        }
+        if (id === "vault") {
+            // Each vault: an open one shows its files or is locked (pulled,
+            // as Unmount is); a closed one unlocks (the vault asks for its
+            // password). Lock all while more than one is open.
+            const items = vaultList.slice(0, 7).map((v, i) => v.open
+                ? { id: "v" + i, label: v.name, icon: "plasmavault", description: "Open",
+                    items: [menuItem("files", "Show files", "tt-files", "timepiece.vault-files", { device: v.device }),
+                            menuItem("lock", "Lock", "tt-lock", "timepiece.vault-lock", { device: v.device }, { control: { type: "pull" } })] }
+                : menuItem("v" + i, v.name, "plasmavault", "timepiece.vault-open", { device: v.device },
+                           { description: v.error ? v.error : v.busy ? "Busy…" : "Locked", enabled: !v.busy }))
+            if (vaultsOpen > 1)
+                items.push(menuItem("lock-all", "Lock all", "tt-lock", "timepiece.vault-lock-all", {}, { control: { type: "pull" } }))
+            return items
+        }
         if (id === "vpn")
             return [menuItem("disconnect", "Disconnect", "tt-off", "timepiece.vpn-disconnect", {},
                              { enabled: !!network && network.vpn }),
@@ -1126,9 +1217,10 @@ Item {
         })
     }
 
-    /// The Timepiece pie (rule 4.15, plate p. 93): seven slices, left to right,
-    /// and Calendar after Clock face (missing tools 24, 2026-12-22).
-    /// Move and Clock face are radio groups: one slice showing the current
+    /// The Timepiece pie (rule 4.15, plate p. 93): eight slices, left to right.
+    /// Size is inside Move, and Calendar is after Clock face (missing tools
+    /// 24; the maintainer, 2026-12-22 and 2026-12-24).
+    /// Move's Position and Size, and Clock face, are radio groups: one slice showing the current
     /// choice, its options opening from it (rule 2.27). Always show holds one
     /// flip slice per icon. Configure… opens the tray settings window
     /// (configureRequested). PLACEHOLDERS, dimmed in their slots (rule 2.30):
@@ -1155,11 +1247,28 @@ Item {
               action: { type: "timepiece.notification-settings", args: {} } }
         ]
     }
+    /// The Timepiece pie's Accessibility ring (missing tools 19, the
+    /// maintainer approved 2026-12-22), like Notifications: Screen reader,
+    /// Zoom, Invert colors and Sticky keys as flips, and Accessibility
+    /// settings…. Without their bindings they are dimmed in their slots.
+    /// PLACEHOLDER wording.
+    function accessibilityItems() {
+        const flip = (id, label, binding) => {
+            const b = bindingFor(binding)
+            return b ? { id: id, label: label, control: { type: "flip", binding: binding }, checked: b.available && b.value >= b.maximum,
+                         enabled: b.available, action: { type: "status.flip", args: { status: id } } }
+                     : { id: id, label: label, enabled: false, action: { type: "status.none", args: {} } }
+        }
+        return [flip("screen-reader", "Screen reader", "screen-reader"), flip("zoom", "Zoom", "zoom"),
+                flip("invert", "Invert colors", "invert-colors"), flip("sticky", "Sticky keys", "sticky-keys"),
+                { id: "settings", label: "Accessibility settings…", icon: "tt-settings",
+                  action: { type: "timepiece.settings", args: { page: "kcm_access" } } }]
+    }
     function placementLabel(name) {
         const t = name.replace("-", " ")
         return t.charAt(0).toUpperCase() + t.slice(1)
     }
-    readonly property var alwaysCandidates: statusItems.filter(s => ["bluetooth", "devices", "camera", "screen", "layout"].indexOf(s.id) < 0).map(s => ({ id: s.id, label: s.label }))
+    readonly property var alwaysCandidates: statusItems.filter(s => ["bluetooth", "devices", "camera", "screen", "layout", "printer", "vault"].indexOf(s.id) < 0).map(s => ({ id: s.id, label: s.label }))
         .concat(trayItems.map(t => ({ id: trayKey(t), label: t.title || t.id })))
     /// The Timepiece's size (maintainer decision 2026-12-04): "theme" (the
     /// theme's own), "small", "large" or "larger". It scales the clock, the
@@ -1197,14 +1306,18 @@ Item {
     readonly property string trayPieMenu: JSON.stringify({
         format: "org.ticktock.menu", version: 2,
         menu: { id: "tray", label: "Timepiece", description: "Settings", items: arranged("timepiece", [
+            // Move holds Size too, both being layout (the maintainer,
+            // 2026-12-24), so that Calendar has a slot of its own.
             { id: "move", label: "Move", icon: "tt-resize", description: placementLabel(controller.defaultPlacement),
-              items: controller.placements().map(p => ({ id: p, label: placementLabel(p),
-                  description: p === controller.defaultPlacement ? "Current" : "",
-                  action: { type: "timepiece.move", args: { placement: p } } })) },
-            { id: "size", label: "Size", icon: "tt-fullscreen", description: sizeLabels[sizeName],
-              items: Object.keys(sizeFactors).map(k => ({ id: k, label: sizeLabels[k],
-                  description: k === sizeName ? "Current" : "",
-                  action: { type: "timepiece.size", args: { size: k } } })) },
+              items: [
+                { id: "position", label: "Position", icon: "tt-resize", description: placementLabel(controller.defaultPlacement),
+                  items: controller.placements().map(p => ({ id: p, label: placementLabel(p),
+                      description: p === controller.defaultPlacement ? "Current" : "",
+                      action: { type: "timepiece.move", args: { placement: p } } })) },
+                { id: "size", label: "Size", icon: "tt-fullscreen", description: sizeLabels[sizeName],
+                  items: Object.keys(sizeFactors).map(k => ({ id: k, label: sizeLabels[k],
+                      description: k === sizeName ? "Current" : "",
+                      action: { type: "timepiece.size", args: { size: k } } })) } ] },
             { id: "face", label: "Clock face", icon: "tt-recent", description: controller.faceLabel(face),
               items: controller.faces().map(f => ({ id: f, label: controller.faceLabel(f),
                   description: f === face ? "Current" : "",
@@ -1227,6 +1340,7 @@ Item {
                         action: { type: "timepiece.order", args: { icon: c.key, by: "1" } } } ] })) }
               : { id: "order", label: "Order", icon: "tt-queue", enabled: false, action: { type: "timepiece.order", args: {} } },
             { id: "notifications", label: "Notifications", icon: "tt-bell", items: notificationItems() },
+            { id: "accessibility", label: "Accessibility", icon: "preferences-desktop-accessibility", items: accessibilityItems() },
             { id: "configure", label: "Configure…", icon: "tt-settings", action: { type: "timepiece.configure", args: {} } }
         ]) }
     })
@@ -1613,6 +1727,9 @@ Item {
         if (id === "network") return (!!network && network.available && network.offline) || airplaneOn
         if (id === "vpn") return !!network && network.available && network.vpn
         if (id === "layout") return layoutList.length > 1
+        if (id === "keyboard") return !!onScreenKeyboard && onScreenKeyboard.available && (onScreenKeyboard.tabletMode || onScreenKeyboard.visible)
+        if (id === "printer") return printJobList.length > 0
+        if (id === "vault") return vaultsOpen > 0
         if (id === "devices") return deviceList.length > 0
         // Low, or something keeps the machine awake: an app blocking sleep,
         // or Keep awake (missing tools 11, the maintainer approved 2026-12-22).
@@ -2651,6 +2768,26 @@ Item {
             hotspotDetailsRequested()
         } else if (actionType === "timepiece.vpn-connect" && network) {
             network.activate(args.path)
+        } else if (actionType === "timepiece.keyboard-show" && onScreenKeyboard) {
+            onScreenKeyboard.show()
+        } else if (actionType === "timepiece.keyboard-hide" && onScreenKeyboard) {
+            onScreenKeyboard.hide()
+        } else if (actionType === "timepiece.keyboard-mode" && onScreenKeyboard) {
+            onScreenKeyboard.setMode(Number(args.mode)) // menu arguments are strings
+        } else if (actionType === "timepiece.display-mode" && display) {
+            display.setMode(args.mode)
+        } else if (actionType === "timepiece.rotation-lock" && display) {
+            display.setRotationLocked(!display.rotationLocked)
+        } else if (actionType === "timepiece.print-cancel" && printJobs) {
+            printJobs.cancel(Number(args.id), args.printer) // menu arguments are strings
+        } else if (actionType === "timepiece.vault-open" && vaults) {
+            vaults.open(args.device)
+        } else if (actionType === "timepiece.vault-lock" && vaults) {
+            vaults.lock(args.device)
+        } else if (actionType === "timepiece.vault-lock-all" && vaults) {
+            vaults.lockAll()
+        } else if (actionType === "timepiece.vault-files" && vaults) {
+            vaults.showInFileManager(args.device)
         } else if (actionType === "timepiece.vpn-disconnect" && network) {
             network.disconnectVpn()
         } else if (actionType === "timepiece.configure") {
@@ -3913,7 +4050,7 @@ Item {
             // the pie (listHold).
             root.listHoldFired = false
             const aimed = root.openPie === "status" && pie.levels.length === 1 && !controls.controlActive ? root.aimedSliceId() : ""
-            if (aimed === "wifi" || aimed === "bluetooth" || aimed === "nightlight") {
+            if (aimed === "wifi" || aimed === "bluetooth" || aimed === "nightlight" || (aimed === "brightness" && root.displayList)) {
                 // The networks are read from the press on, so the list is
                 // often in by the time the hold opens it (open point 46).
                 if (aimed === "wifi" && root.network) root.network.scan()

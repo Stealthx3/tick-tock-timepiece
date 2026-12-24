@@ -129,6 +129,33 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
     target_link_libraries(timepiece_keyboardlayouts_test PRIVATE Qt6::DBus Qt6::Test)
     add_test(NAME tick-tock-timepiece.host.keyboard-layouts
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_keyboardlayouts_test>)
+    add_executable(timepiece_onscreenkeyboard_test host/onscreenkeyboard_test.cpp ${PROJECT_SOURCE_DIR}/src/host/onscreenkeyboard.cpp)
+    target_include_directories(timepiece_onscreenkeyboard_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_onscreenkeyboard_test PRIVATE Qt6::DBus Qt6::Test)
+    add_test(NAME tick-tock-timepiece.host.onscreen-keyboard
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_onscreenkeyboard_test>)
+    if(TICKTOCK_TIMEPIECE_HAVE_DISPLAY)
+        # The Display list's layouts (missing tools 14).
+        add_executable(timepiece_displaylayout_test host/displaylayout_test.cpp ${PROJECT_SOURCE_DIR}/src/host/displaylayout.cpp)
+        target_include_directories(timepiece_displaylayout_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+        target_link_libraries(timepiece_displaylayout_test PRIVATE Qt6::Test KF6::Screen)
+        add_test(NAME tick-tock-timepiece.host.display-layout COMMAND timepiece_displaylayout_test)
+    endif()
+    # Plasma Vaults and the print jobs (missing tools 17, 18).
+    set(_vault_sources host/vaults_test.cpp ${PROJECT_SOURCE_DIR}/src/host/vaults.cpp)
+    if(TICKTOCK_TIMEPIECE_HAVE_PRINTING)
+        list(APPEND _vault_sources ${PROJECT_SOURCE_DIR}/src/host/printjobs.cpp)
+    endif()
+    add_executable(timepiece_vaults_test ${_vault_sources})
+    target_include_directories(timepiece_vaults_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+    target_link_libraries(timepiece_vaults_test PRIVATE Qt6::DBus Qt6::Test)
+    if(TICKTOCK_TIMEPIECE_HAVE_PRINTING)
+        find_package(Cups REQUIRED) # its imported target is the host directory's
+        target_link_libraries(timepiece_vaults_test PRIVATE Cups::Cups)
+        target_compile_definitions(timepiece_vaults_test PRIVATE TT_HAVE_PRINTING=1)
+    endif()
+    add_test(NAME tick-tock-timepiece.host.vaults-and-printing
+        COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_vaults_test>)
     add_executable(timepiece_plasmatray_test host/plasmatray_test.cpp ${PROJECT_SOURCE_DIR}/src/host/plasmatray.cpp)
     target_include_directories(timepiece_plasmatray_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
     target_link_libraries(timepiece_plasmatray_test PRIVATE Qt6::Test KF6::ConfigCore)

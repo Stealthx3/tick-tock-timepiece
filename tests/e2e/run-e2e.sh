@@ -87,7 +87,7 @@
 #              music control once a player opens under the open fan, whole on
 #              screen at all ten placements; and the fan again when it goes
 #   traypie    a right-click on the clock opens the Timepiece pie (eight slices);
-#              Clock face, Digital changes the face; Move, Top center moves it
+#              Clock face, Digital changes the face; Move, Position, Top center moves it
 #   bandedges  at 1366x768 (TICKTOCK_TEST_SIZE), five placements and three
 #              zooms: the band's outer end is round (a semicircle) and
 #              anti-aliased, its straight edges whole pixels, its ticks evenly spaced
