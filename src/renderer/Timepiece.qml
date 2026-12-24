@@ -1276,6 +1276,9 @@ Item {
     property string size: "theme"
     readonly property var sizeFactors: ({ theme: 1, small: 0.85, large: 1.25, larger: 1.5 })
     readonly property var sizeLabels: ({ theme: "Theme size", small: "Small", large: "Large", larger: "Larger" })
+    /// Size's options smallest first (the maintainer, 2026-12-24), not by
+    /// name: a `var` property holds sizeFactors as a map, whose keys come A to Z.
+    readonly property var sizeOrder: ["small", "theme", "large", "larger"]
     readonly property string sizeName: sizeFactors[size] !== undefined ? size : "theme"
     /// The size the screen asks for, over the 44 px clock the sizes below are
     /// written for (the core's clockForScreen).
@@ -1315,7 +1318,7 @@ Item {
                       description: p === controller.defaultPlacement ? "Current" : "",
                       action: { type: "timepiece.move", args: { placement: p } } })) },
                 { id: "size", label: "Size", icon: "tt-fullscreen", description: sizeLabels[sizeName],
-                  items: Object.keys(sizeFactors).map(k => ({ id: k, label: sizeLabels[k],
+                  items: sizeOrder.map(k => ({ id: k, label: sizeLabels[k],
                       description: k === sizeName ? "Current" : "",
                       action: { type: "timepiece.size", args: { size: k } } })) } ] },
             { id: "face", label: "Clock face", icon: "tt-recent", description: controller.faceLabel(face),

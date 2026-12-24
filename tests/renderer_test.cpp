@@ -5219,8 +5219,8 @@ private Q_SLOTS:
         p = slicePoint(pie, QStringLiteral("Size"));
         QTest::mouseMove(w, p);
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
-        // The third level: A to Z, as the engine lists it (rule 2.23).
-        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Large|Larger|Small|Theme size"));
+        // Smallest first (the maintainer, 2026-12-24).
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Small|Theme size|Large|Larger"));
         p = slicePoint(pie, QStringLiteral("Large"));
         QTest::mouseMove(w, p);
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
