@@ -1217,8 +1217,10 @@ Item {
         })
     }
 
-    /// The Timepiece pie (rule 4.15, plate p. 93): seven slices, left to right.
-    /// Move and Clock face are radio groups: one slice showing the current
+    /// The Timepiece pie (rule 4.15, plate p. 93): eight slices, left to right.
+    /// Size is inside Move, and Calendar is after Clock face (missing tools
+    /// 24; the maintainer, 2026-12-22 and 2026-12-24).
+    /// Move's Position and Size, and Clock face, are radio groups: one slice showing the current
     /// choice, its options opening from it (rule 2.27). Always show holds one
     /// flip slice per icon. Configure… opens the tray settings window
     /// (configureRequested). PLACEHOLDERS, dimmed in their slots (rule 2.30):
@@ -1304,18 +1306,27 @@ Item {
     readonly property string trayPieMenu: JSON.stringify({
         format: "org.ticktock.menu", version: 2,
         menu: { id: "tray", label: "Timepiece", description: "Settings", items: arranged("timepiece", [
+            // Move holds Size too, both being layout (the maintainer,
+            // 2026-12-24), so that Calendar has a slot of its own.
             { id: "move", label: "Move", icon: "tt-resize", description: placementLabel(controller.defaultPlacement),
-              items: controller.placements().map(p => ({ id: p, label: placementLabel(p),
-                  description: p === controller.defaultPlacement ? "Current" : "",
-                  action: { type: "timepiece.move", args: { placement: p } } })) },
-            { id: "size", label: "Size", icon: "tt-fullscreen", description: sizeLabels[sizeName],
-              items: Object.keys(sizeFactors).map(k => ({ id: k, label: sizeLabels[k],
-                  description: k === sizeName ? "Current" : "",
-                  action: { type: "timepiece.size", args: { size: k } } })) },
+              items: [
+                { id: "position", label: "Position", icon: "tt-resize", description: placementLabel(controller.defaultPlacement),
+                  items: controller.placements().map(p => ({ id: p, label: placementLabel(p),
+                      description: p === controller.defaultPlacement ? "Current" : "",
+                      action: { type: "timepiece.move", args: { placement: p } } })) },
+                { id: "size", label: "Size", icon: "tt-fullscreen", description: sizeLabels[sizeName],
+                  items: Object.keys(sizeFactors).map(k => ({ id: k, label: sizeLabels[k],
+                      description: k === sizeName ? "Current" : "",
+                      action: { type: "timepiece.size", args: { size: k } } })) } ] },
             { id: "face", label: "Clock face", icon: "tt-recent", description: controller.faceLabel(face),
               items: controller.faces().map(f => ({ id: f, label: controller.faceLabel(f),
                   description: f === face ? "Current" : "",
                   action: { type: "timepiece.face", args: { face: f } } })) },
+            // The month, in the pie's place (missing tools 24; the maintainer,
+            // 2026-12-22): tick-tock-controls' calendar, with the desktop's
+            // holidays and events (controls.calendarSource, from the host).
+            { id: "calendar", label: "Calendar", icon: "tt-calendar", description: Qt.formatDate(now, "dddd d MMMM"),
+              control: { type: "calendar" } },
             { id: "always", label: "Always show", icon: "tt-favorite",
               items: alwaysCandidates.map(c => ({ id: c.id, label: c.label, control: { type: "flip" },
                   checked: alwaysShown.indexOf(c.id) >= 0,

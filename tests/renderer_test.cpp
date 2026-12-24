@@ -5141,9 +5141,10 @@ private Q_SLOTS:
         QVERIFY(shows());
     }
 
-    // Rule 4.15: right-clicking the clock opens the Timepiece pie, seven slices
-    // left to right; Clock face changes the face (rule 4.3); Always show
-    // flips an icon; Move moves The Timepiece.
+    // Rule 4.15: right-clicking the clock opens the Timepiece pie, eight
+    // slices left to right, Size inside Move and Calendar after Clock face
+    // (trayPieCalendar()); Clock face changes the face (rule 4.3); Always
+    // show flips an icon; Move, Position moves The Timepiece.
     void trayPie()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
@@ -5152,7 +5153,7 @@ private Q_SLOTS:
         QTest::mouseClick(w, Qt::RightButton, {}, clock);
         QVERIFY(pie->property("open").toBool());
         QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("tray"));
-        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Move|Size|Clock face|Always show|Order|Notifications|Accessibility|Configure…"));
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Move|Clock face|Calendar|Always show|Order|Notifications|Accessibility|Configure…"));
         QVERIFY(pie->property("levels").toList().first().toMap().value(QStringLiteral("hubless")).toBool());
         // Accessibility (missing tools 19, the maintainer approved
         // 2026-12-22): a ring like Notifications.
@@ -5207,9 +5208,31 @@ private Q_SLOTS:
         QVERIFY(pie->property("open").toBool()); // a clicked flip leaves the pie open (rule 2.26)
         pie->metaObject()->invokeMethod(pie, "dismiss");
 
-        // Move, Top left.
+        // Move holds Position and Size (the maintainer, 2026-12-24).
         QTest::mouseClick(w, Qt::RightButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
         p = slicePoint(pie, QStringLiteral("Move"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Position|Size"));
+        keepPicture(w, QStringLiteral("traypie-move"));
+        // Size, Large.
+        p = slicePoint(pie, QStringLiteral("Size"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        // The third level: A to Z, as the engine lists it (rule 2.23).
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Large|Larger|Small|Theme size"));
+        p = slicePoint(pie, QStringLiteral("Large"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QCOMPARE(m_view->property("size").toString(), QStringLiteral("large"));
+        m_view->setProperty("size", QStringLiteral("theme"));
+        QMetaObject::invokeMethod(pie, "dismiss");
+        // Move, Position, Top left.
+        QTest::mouseClick(w, Qt::RightButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
+        p = slicePoint(pie, QStringLiteral("Move"));
+        QTest::mouseMove(w, p);
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        p = slicePoint(pie, QStringLiteral("Position"));
         QTest::mouseMove(w, p);
         QTest::mouseClick(w, Qt::LeftButton, {}, p);
         // Ten placements: more than eight, so the A to Z reel opens in the
@@ -5227,6 +5250,47 @@ private Q_SLOTS:
         QCOMPARE(m_controller->property("defaultPlacement").toString(), QStringLiteral("top-left"));
         QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("top-left"));
     }
+
+    // Missing tools 24 (the maintainer, 2026-12-22): Calendar in the
+    // Timepiece pie opens tick-tock-controls' month in the pie's place, with
+    // the host's calendar source; Back returns to the pie.
+    void trayPieCalendar()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QObject *controls = m_view->property("controls").value<QObject *>();
+        if (controls->metaObject()->indexOfProperty("calendar") < 0) {
+            QSKIP("tick-tock-controls has no calendar control");
+        }
+        // A stand-in for PlasmaCalendarEvents, with a holiday today.
+        QQmlComponent c(qmlEngine(m_root.data()));
+        c.setData("import QtQml\nQtObject { signal updated\n"
+                  "function show(y, m) {}\n"
+                  "function eventsOn(y, m, d) { const t = new Date(); return y === t.getFullYear() && m === t.getMonth() + 1 && d === t.getDate() ? [{ title: \"A holiday\", holiday: true, allDay: true }] : [] } }\n",
+                  QUrl());
+        std::unique_ptr<QObject> source(c.create());
+        QVERIFY2(source, qPrintable(c.errorString()));
+        controls->setProperty("calendarSource", QVariant::fromValue(source.get()));
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mouseClick(w, Qt::RightButton, {}, clock);
+        QVERIFY(pie->property("open").toBool());
+        const QPoint p = slicePoint(pie, QStringLiteral("Calendar"));
+        QTest::mouseMove(w, p);
+        keepPicture(w, QStringLiteral("calendar-slice"));
+        QTest::mouseClick(w, Qt::LeftButton, {}, p);
+        QTRY_COMPARE(controls->property("activeType").toString(), QStringLiteral("calendar"));
+        QObject *calendar = controls->property("calendar").value<QObject *>();
+        QVERIFY(calendar);
+        QCOMPARE(calendar->property("summary").toString(), QStringLiteral("A holiday"));
+        QVERIFY(calendar->property("summaryHoliday").toBool());
+        keepPicture(w, QStringLiteral("calendar-open"));
+        QMetaObject::invokeMethod(controls, "back");
+        QTRY_VERIFY(!controls->property("controlActive").toBool());
+        QVERIFY(pie->property("open").toBool());
+        QMetaObject::invokeMethod(pie, "dismiss");
+        controls->setProperty("calendarSource", QVariant::fromValue<QObject *>(nullptr));
+    }
+
 
     // A slide round the A to Z reel's letters keeps its pointer until it is
     // let go (the maintainer, 2026-12-18): the right button and a second
@@ -5246,6 +5310,9 @@ private Q_SLOTS:
         const QPoint move = slicePoint(pie, QStringLiteral("Move"));
         QTest::mouseMove(w, move);
         QTest::mouseClick(w, Qt::LeftButton, {}, move);
+        const QPoint position = slicePoint(pie, QStringLiteral("Position")); // Move holds Position and Size
+        QTest::mouseMove(w, position);
+        QTest::mouseClick(w, Qt::LeftButton, {}, position);
         QTRY_COMPARE(controls->property("activeType").toString(), QStringLiteral("reel"));
         QPointer<QObject> reel = controls->property("reel").value<QObject *>();
         const auto letter = [&](const char *name) {
@@ -5284,7 +5351,17 @@ private Q_SLOTS:
         QTest::touchEvent(w, screen.get()).release(0, letter("T"));
         QVERIFY(pie->property("open").toBool());
         QVERIFY(reel && !controls->property("ownsPointer").toBool());
-        // Then the clock answers again: a click there goes to its own pie.
+        // Then the pointer is free again: the reel's Back answers a click
+        // (the reel is the third level now, Move, Position, so the node
+        // chain covers the clock while it is up).
+        const QPoint back = reel->property("backCenter").toPointF().toPoint();
+        QTest::mouseMove(w, back);
+        QTest::mouseClick(w, Qt::LeftButton, {}, back);
+        QTRY_VERIFY(!controls->property("controlActive").toBool());
+        QVERIFY(pie->property("open").toBool());
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Position|Size"));
+        // With the pie closed, a click on the clock goes to its own pie.
+        QMetaObject::invokeMethod(pie, "dismiss");
         QTest::mouseClick(w, Qt::LeftButton, {}, clock);
         QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
     }

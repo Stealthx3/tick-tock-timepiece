@@ -1060,7 +1060,7 @@ traypie)
     "$TT_FAKE" move "$x" "$y" sleep 150 click right sleep 600
     check tray-pie-open "boolean true" "$(prop PieOpen)"
     check which-pie tray "$(prop OpenPie)"
-    check eight-slices "Move|Size|Clock face|Always show|Order|Notifications|Accessibility|Configure…" "$(prop Slices)"
+    check eight-slices "Move|Clock face|Calendar|Always show|Order|Notifications|Accessibility|Configure…" "$(prop Slices)"
     checkmatch from-the-clock "edge-fan 270 $x,* hubless" "$(prop PieShape)"
     call Snapshot "string:$h/traypie.png"
     # Clock face opens its options; Digital changes the face (rule 4.3).
@@ -1072,9 +1072,13 @@ traypie)
     "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
     check face-is-digital digital "$(prop Face)"
     check closed "boolean false" "$(prop PieOpen)"
-    # Move: Top center (rule 4.15).
+    # Move, Position: Top center (rule 4.15). Move holds Position and Size
+    # (the maintainer, 2026-12-24).
     "$TT_FAKE" move "$x" "$y" sleep 150 click right sleep 600
     p=$(ask SlicePoint "string:Move")
+    "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
+    check move-holds-size "Position|Size" "$(prop Slices)"
+    p=$(ask SlicePoint "string:Position")
     "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 600
     # Ten placements open as the A to Z reel (rule 2.15): Down turns it a
     # name toward Z, Enter picks the name at the marker.
