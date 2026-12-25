@@ -143,6 +143,15 @@ clear_spot() { # moves a window to the top of the screen, out of the way
     win "$1" "w.setMaximize(false, false); w.fullScreen = false; w.frameGeometry = {x: $2, y: 40, width: 400, height: 300};"
 }
 
+# One fake input device for the whole session, as a computer keeps its
+# mouse: the nested KWin has none of its own, and each $TT_FAKE call adds one
+# and takes it away again, so the seat would gain and lose its pointer with
+# every call (tick-tock-table#141, tick-tock-home-search#130). Every case
+# starts its programs after it.
+"$TT_FAKE" sleep 600000 &
+input_holder=$!
+trap 'kill $input_holder 2>/dev/null' EXIT
+
 case "$TT_CASE" in
 show)
     # The controls' speed: [Animation] AllEffects in ticktockrc, through
