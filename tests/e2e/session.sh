@@ -107,6 +107,13 @@ window() { # title [--player]
     "$TT_TESTWIN" "$@" >"$h/window-$1.log" 2>&1 &
     sleep 1.2
 }
+# Stand-ins for the settings programs the Timepiece starts (Configure…, the
+# Notifications slice): they only record how they were called.
+mkdir -p "$h/stubs"
+for stub in systemsettings kcmshell6; do
+    printf '#!/bin/sh\necho "%s $*" >>"%s/launch.log"\n' "$stub" "$h" >"$h/stubs/$stub"
+    chmod +x "$h/stubs/$stub"
+done
 start_app() {
     set -- "$TT_APP" ${TT_MOTION_ARGS---motion 0} "$@"
     if [ -n "${no_core:-}" ]; then
@@ -119,7 +126,7 @@ start_app() {
         ulimit -c 0
         set -- env LD_PRELOAD="$TT_NOCORE${LD_PRELOAD:+:$LD_PRELOAD}" TICKTOCK_NO_CORE_LOG=1 KDE_DEBUG=1 "$@"
     fi
-    QML_IMPORT_PATH="$TT_QMLPATH" QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="org.ticktock.timepiece.host.debug=true" \
+    PATH="$h/stubs:$PATH" QML_IMPORT_PATH="$TT_QMLPATH" QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES="org.ticktock.timepiece.host.debug=true" \
         WAYLAND_DEBUG="${TT_WAYLAND_DEBUG:-0}" \
         TICKTOCK_TIMEPIECE_COMMIT_STATE=1 "$@" >>"$h/app.log" 2>&1 &
     app_pid=$!
@@ -1104,14 +1111,16 @@ traypie)
     call Snapshot "string:$h/top-center.png"
     checkmatch saved "*Placement=top-center*" "$(cat "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | tr '\n' ' ')"
     checkmatch saved-face "*Face=digital*" "$(cat "$XDG_CONFIG_HOME/ticktockrc" 2>/dev/null | tr '\n' ' ')"
-    # Configure… opens the tray settings in an ordinary window (rule 4.15).
+    # Configure… opens System Settings at the Tray apps page (rule 4.15): the
+    # Timepiece page, with "tray-apps" as the module's argument.
     clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
     "$TT_FAKE" move "$x" "$y" sleep 150 click right sleep 600
     p=$(ask SlicePoint "string:Configure…")
     "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 150 click left sleep 1000
-    check settings-open "boolean true" "$(prop TraySettingsOpen)"
+    i=0
+    while [ "$i" -lt 30 ] && ! grep -q "tray-apps" "$h/launch.log" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+    check settings-opened "systemsettings --args tray-apps kcm_ticktock_timepiece" "$(tail -n 1 "$h/launch.log" 2>/dev/null)"
     check pie-closed "boolean false" "$(prop PieOpen)"
-    checkmatch settings-is-a-window "*Tray settings*" "$(prop Windows)"
     ;;
 home)
     # Integration decision 42, with the real tick-tock-home: the clock's fan
@@ -1393,6 +1402,20 @@ trayrules)
     while [ "$i" -lt 50 ] && [ "$(ask IconRect "string:$trayid" | cut -d, -f3)" = 0 ]; do sleep 0.1; i=$((i + 1)); done
     icon=$(ask IconRect "string:$trayid"); info "icon=$icon"
     check shows-without-them yes "$(echo "$icon" | awk -F, '{ print ($3 > 0) ? "yes" : "no" }')"
+    # 4. Changed by another process while it runs (the Tray apps page of
+    # System Settings writes the group with Notify): applied at once.
+    tray_setting() { # key entry value
+        kwriteconfig6 --file ticktockrc --group Timepiece --group TrayApps --group "$1" --key "$2" "$3"
+        g=$(printf 'Timepiece\035TrayApps\035%s' "$1")
+        gdbus emit --session --object-path /ticktockrc --signal org.kde.kconfig.notify.ConfigChanged "{'$g': [b'$2']}"
+    }
+    tray_setting "$key" Screens nowhere
+    i=0
+    while [ "$i" -lt 50 ] && ! echo "$(prop TraySettings)" | grep -q 'screens\[nowhere\]'; do sleep 0.1; i=$((i + 1)); done
+    check live-screens-applied "$key=attention full-screen screens[nowhere]" "$(prop TraySettings)"
+    check live-hidden-here 0 "$(ask IconRect "string:$trayid" | cut -d, -f3)"
+    # The D-Bus lists for the page: the app is in TrayApps, and Screens has this output.
+    checkmatch tray-apps-lists-it "*\"key\":\"$key\"*\"running\":true*" "$(ask TrayApps | tr -d '\n')"
     ;;
 modifierdrag)
     # Decision 35, way 2: the modifier with a press-drag moves The Timepiece

@@ -86,6 +86,8 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJSValue>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QQuickImageProvider>
 #include <QLoggingCategory>
@@ -401,6 +403,39 @@ QVariantMap mapProperty(const QObject *o, const char *name)
     const QVariant v = o->property(name);
     return v.canConvert<QJSValue>() && !v.canConvert<QVariantMap>() ? v.value<QJSValue>().toVariant().toMap() : v.toMap();
 }
+
+/// Puts [Timepiece][TrayApps] (ticktockrc) on the Timepiece: read at start
+/// and again when another process (the Tray apps page of System Settings)
+/// changes it. Only a changed value is set. The Timepiece never writes it.
+void applyTraySettings(QObject *timepiece)
+{
+    QVariantMap visibility, fullScreen, screens, schedule;
+    const KConfigGroup tray = traySettings();
+    for (const QString &key : tray.groupList()) {
+        const KConfigGroup app = tray.group(key);
+        if (app.hasKey("Visibility")) {
+            visibility[key] = app.readEntry("Visibility");
+        }
+        if (app.readEntry("FullScreen", false)) {
+            fullScreen[key] = true;
+        }
+        if (app.hasKey("Screens")) {
+            screens[key] = app.readEntry("Screens", QStringList());
+        }
+        if (app.hasKey("Schedule")) {
+            schedule[key] = app.readEntry("Schedule");
+        }
+    }
+    const auto set = [timepiece](const char *name, const QVariantMap &value) {
+        if (mapProperty(timepiece, name) != value) {
+            timepiece->setProperty(name, value);
+        }
+    };
+    set("trayVisibility", visibility);
+    set("trayFullScreen", fullScreen);
+    set("trayScreens", screens);
+    set("traySchedule", schedule);
+}
 } // namespace
 
 /// Runs a function on a QML signal: a connection by signature takes no
@@ -694,9 +729,8 @@ class TimepieceHost : public QObject, protected QDBusContext
     Q_PROPERTY(QString ClockTime READ clockTime)
     /// The same as the clock writes it, 12 or 24 hours ("9:05 AM"; tests).
     Q_PROPERTY(QString ClockText READ clockText)
-    /// The tray settings window is showing (Configure…, rule 4.15).
-    Q_PROPERTY(bool TraySettingsOpen READ traySettingsOpen)
-    /// "key=visibility[ full-screen]" per tray app with settings, "; "-separated.
+    /// "key=visibility[ full-screen]" per tray app with settings, "; "-separated
+    /// (read-only; what the Timepiece has applied from [Timepiece][TrayApps]).
     Q_PROPERTY(QString TraySettings READ traySettingsText)
     /// The status glyphs showing, by id, "|"-separated (rule 4.12).
     Q_PROPERTY(QString StatusGlyphs READ statusGlyphs)
@@ -752,10 +786,7 @@ public:
         connect(m_root, SIGNAL(alwaysShownChanged()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(sizeChanged()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(iconOrderChanged()), this, SLOT(saveSettings()));
-        connect(m_root, SIGNAL(trayVisibilityChanged()), this, SLOT(saveTraySettings()));
-        connect(m_root, SIGNAL(trayFullScreenChanged()), this, SLOT(saveTraySettings()));
-        connect(m_root, SIGNAL(trayScreensChanged()), this, SLOT(saveTraySettings()));
-        connect(m_root, SIGNAL(trayScheduleChanged()), this, SLOT(saveTraySettings()));
+        connect(m_root, SIGNAL(configureRequested()), this, SLOT(openTraySettings()));
         connect(m_controller, SIGNAL(changed()), this, SLOT(saveSettings()));
         connect(m_root, SIGNAL(inputRegionChanged()), this, SLOT(applyInputRegion()));
         connect(m_controller, SIGNAL(changed()), this, SLOT(applyPresence()));
@@ -1149,11 +1180,6 @@ public:
     {
         return m_root->property("now").toDateTime().toString(u"HH:mm"_s);
     }
-    bool traySettingsOpen() const
-    {
-        const auto *w = m_window->property("traySettings").value<QWindow *>();
-        return w && w->isVisible();
-    }
     QString traySettingsText() const
     {
         const QVariantMap visibility = mapProperty(m_root, "trayVisibility");
@@ -1332,6 +1358,38 @@ public:
     }
 
 public Q_SLOTS:
+    /// The tray apps the Tray apps page of System Settings lists (read-only),
+    /// as a JSON array in the order the old Tray settings window had: the
+    /// hardware status glyphs ("status:<id>") first, then the tray apps
+    /// running now, then those with settings kept. Each element is
+    /// {"key": s, "label": s, "icon": s (an icon name, or ""), "running": b,
+    /// "status": b, "defaultVisibility": s, "defaultSource": s}. See docs/dbus.md.
+    QString TrayApps() const
+    {
+        const QVariant list = m_root->property("trayAppList");
+        const QVariantList apps = list.canConvert<QJSValue>() ? list.value<QJSValue>().toVariant().toList() : list.toList();
+        QJsonArray out;
+        for (const QVariant &v : apps) {
+            const QVariantMap a = v.toMap();
+            out.append(QJsonObject{{u"key"_s, a.value(u"key"_s).toString()},
+                                   {u"label"_s, a.value(u"label"_s).toString()},
+                                   {u"icon"_s, a.value(u"icon"_s).toString()},
+                                   {u"running"_s, a.value(u"running"_s).toBool()},
+                                   {u"status"_s, a.value(u"status"_s).toBool()},
+                                   {u"defaultVisibility"_s, a.value(u"defaultVisibility"_s).toString()},
+                                   {u"defaultSource"_s, a.value(u"defaultSource"_s).toString()}});
+        }
+        return QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
+    }
+    /// The names of the outputs the Screens choice offers (connected now).
+    QStringList Screens() const
+    {
+        QStringList names;
+        for (const QScreen *screen : QGuiApplication::screens()) {
+            names << screen->name();
+        }
+        return names;
+    }
     /// The lock screen, as it is about to end: where it has the person's
     /// picture and the halves of the band (unlockarrival.h; tick-tock-shell's
     /// docs/lock-screen.md, "The handover"). The Timepiece arrives from there
@@ -1860,11 +1918,24 @@ private Q_SLOTS:
         m_lastTrayActivated = id;
     }
 
-    /// System Settings at Tick-Tock's Notifications page, else the page
-    /// alone in kcmshell6.
+    /// Configure… in the Timepiece pie (rule 4.15): the Timepiece page of
+    /// System Settings, at its Tray apps sub-page (tick-tock-themes'
+    /// kcm_ticktock_timepiece, which pushes it when its arguments hold
+    /// "tray-apps"); else the page alone in kcmshell6. Both take the module
+    /// arguments as one space-separated `--args` value before the module.
+    void openTraySettings()
+    {
+        const QStringList args{u"--args"_s, u"tray-apps"_s, u"kcm_ticktock_timepiece"_s};
+        if (!QProcess::startDetached(u"systemsettings"_s, args) && !QProcess::startDetached(u"kcmshell6"_s, args)) {
+            qCWarning(lcTimepiece) << "cannot open the tray settings: no systemsettings or kcmshell6";
+        }
+    }
+
+    /// System Settings at Plasma's Notifications page (Tick-Tock
+    /// Notifications has its own beside it), else the page alone in kcmshell6.
     void openNotificationSettings()
     {
-        const QString page = u"kcm_ticktock_notifications"_s;
+        const QString page = u"kcm_notifications"_s;
         if (!QProcess::startDetached(u"systemsettings"_s, {page}) && !QProcess::startDetached(u"kcmshell6"_s, {page})) {
             qCWarning(lcTimepiece) << "cannot open the notification settings: no systemsettings or kcmshell6";
         }
@@ -1921,33 +1992,6 @@ private Q_SLOTS:
                 {u"alwaysShow"_s, m_root->property("alwaysShown").toStringList()},
                 {u"size"_s, m_root->property("size").toString()},
                 {u"iconOrder"_s, m_root->property("iconOrder").toStringList()}};
-    }
-
-    void saveTraySettings()
-    {
-        const QVariantMap visibility = mapProperty(m_root, "trayVisibility");
-        const QVariantMap fullScreen = mapProperty(m_root, "trayFullScreen");
-        KConfigGroup tray = traySettings();
-        for (const QString &key : tray.groupList()) {
-            tray.deleteGroup(key);
-        }
-        for (auto it = visibility.cbegin(); it != visibility.cend(); ++it) {
-            tray.group(it.key()).writeEntry("Visibility", it.value().toString());
-        }
-        for (auto it = fullScreen.cbegin(); it != fullScreen.cend(); ++it) {
-            if (it.value().toBool()) {
-                tray.group(it.key()).writeEntry("FullScreen", true);
-            }
-        }
-        const QVariantMap screens = mapProperty(m_root, "trayScreens");
-        for (auto it = screens.cbegin(); it != screens.cend(); ++it) {
-            tray.group(it.key()).writeEntry("Screens", it.value().toStringList());
-        }
-        const QVariantMap schedule = mapProperty(m_root, "traySchedule");
-        for (auto it = schedule.cbegin(); it != schedule.cend(); ++it) {
-            tray.group(it.key()).writeEntry("Schedule", it.value().toString());
-        }
-        tray.sync();
     }
 
 Q_SIGNALS:
@@ -2213,27 +2257,7 @@ int main(int argc, char **argv)
 #ifdef TICKTOCK_TIMEPIECE_HAVE_FORMLAYOUTS
         timepiece->setProperty("formLayouts", QVariant::fromValue<QObject *>(new FormLayouts({}, timepiece)));
 #endif
-        QVariantMap visibility, fullScreen, screens, schedule;
-        const KConfigGroup tray = traySettings();
-        for (const QString &key : tray.groupList()) {
-            const KConfigGroup app = tray.group(key);
-            if (app.hasKey("Visibility")) {
-                visibility[key] = app.readEntry("Visibility");
-            }
-            if (app.readEntry("FullScreen", false)) {
-                fullScreen[key] = true;
-            }
-            if (app.hasKey("Screens")) {
-                screens[key] = app.readEntry("Screens", QStringList());
-            }
-            if (app.hasKey("Schedule")) {
-                schedule[key] = app.readEntry("Schedule");
-            }
-        }
-        timepiece->setProperty("trayVisibility", visibility);
-        timepiece->setProperty("trayFullScreen", fullScreen);
-        timepiece->setProperty("trayScreens", screens);
-        timepiece->setProperty("traySchedule", schedule);
+        applyTraySettings(timepiece);
     }
     // A tray app with no setting of its own shows as Plasma's system tray
     // has it (the maintainer, 2026-12-12), read live from Plasma's file.
@@ -2319,10 +2343,16 @@ int main(int argc, char **argv)
     applySettings();
     {
         static KConfigWatcher::Ptr watcher = KConfigWatcher::create(timepieceSettings().sharedConfig());
-        QObject::connect(watcher.data(), &KConfigWatcher::configChanged, timepiece, [applySettings](const KConfigGroup &group) {
+        QObject::connect(watcher.data(), &KConfigWatcher::configChanged, timepiece, [applySettings, timepiece](const KConfigGroup &group) {
             const QString name = group.name();
             if ((name == u"Timepiece"_s && group.parent().name() == u"<default>"_s) || name == u"Layouts"_s || name == u"Animation"_s) {
                 applySettings();
+            }
+            // [Timepiece][TrayApps] (and one app's group in it), written by
+            // the Tray apps page of System Settings with Notify.
+            if (name == u"TrayApps"_s || group.parent().name() == u"TrayApps"_s) {
+                timepieceSettings().sharedConfig()->reparseConfiguration();
+                applyTraySettings(timepiece);
             }
         });
     }
