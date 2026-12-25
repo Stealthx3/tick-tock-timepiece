@@ -53,6 +53,17 @@ Item {
     readonly property real classicShown: weights[1]
     readonly property real detailedShown: weights[2]
     readonly property real digitalShown: weights[3]
+    /// The digital faces' time in Sora Light, Ember's clock face (artbook
+    /// 5.20 pp. 33-34, 56), where installed; else the system font as before.
+    /// By its style name: fonts-sora's files carry wrong weights
+    /// (tick-tock-themes docs/fonts.md).
+    readonly property bool sora: Qt.fontFamilies().indexOf("Sora") >= 0
+    readonly property string clockFamily: sora ? "Sora" : Qt.application.font.family
+    readonly property string clockStyle: sora ? "Light" : ""
+    /// Sora's figures reach further from their middle than the system
+    /// font's, past the round plate's margin at the plate's size: a little
+    /// smaller keeps their ink inside it (renderer_test textInsideThePlate).
+    readonly property real clockFit: sora ? 0.9 : 1
     readonly property real wideShown: weights[4]
     /// The hands belong to all three analog faces: they stay while one
     /// becomes another.
@@ -128,11 +139,14 @@ Item {
         id: fit
         property real size: 10
         property real maxWidth: Infinity
+        /// A face's own scale for the size: the clock's Sora figures are
+        /// wider and rounder than the system font's (clockFit).
+        property real fitScale: 1
         /// How wide it is at `size`.
         readonly property real natural: metrics.advanceWidth * size / metrics.font.pixelSize
         renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
-        font.pixelSize: Math.max(1, Math.floor(size * Math.min(1, maxWidth / Math.max(1, natural))))
-        TextMetrics { id: metrics; font.family: fit.font.family; font.bold: fit.font.bold; font.pixelSize: 100; text: fit.text }
+        font.pixelSize: Math.max(1, Math.floor(size * fitScale * Math.min(1, maxWidth / Math.max(1, natural * fitScale))))
+        TextMetrics { id: metrics; font.family: fit.font.family; font.styleName: fit.font.styleName; font.weight: fit.font.weight; font.pixelSize: 100; text: fit.text }
     }
 
     /// AM or PM in the region's words. Some languages' are sentences, long
@@ -287,6 +301,9 @@ Item {
         visible: opacity > 0
         anchors.centerIn: parent
         text: faceRoot.timeText
+        font.family: faceRoot.clockFamily
+        font.styleName: faceRoot.clockStyle
+        fitScale: faceRoot.clockFit
         size: faceRoot.size * faceRoot.mix(0.26, 0.3, faceRoot.fold)
         maxWidth: faceRoot.size * faceRoot.mix(0.78, 0.74, faceRoot.fold)
         color: themePalette.text
@@ -373,9 +390,12 @@ Item {
             /// The middle of its box's digits, in the capsule's units.
             property real middle: 0
             color: themePalette.text
+            font.family: faceRoot.clockFamily
+            font.styleName: faceRoot.clockStyle
+            fitScale: faceRoot.clockFit
             readonly property real digitHeight: digit.tightBoundingRect.height * font.pixelSize / 100
             y: middle * wideFace.u - baselineOffset + digitHeight / 2
-            TextMetrics { id: digit; font.pixelSize: 100; text: "0" }
+            TextMetrics { id: digit; font.family: faceRoot.clockFamily; font.styleName: faceRoot.clockStyle; font.pixelSize: 100; text: "0" }
         }
         component MinutesBar: Rectangle {
             objectName: "minutesBar"

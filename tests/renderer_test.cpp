@@ -6268,6 +6268,27 @@ private Q_SLOTS:
         m_component.reset();
     }
 
+    // TICKTOCK_TIMEPIECE_SNAPSHOT_DIR=<dir>: the faces at rest, for people
+    // (pictures of fonts and faces); skipped otherwise.
+    void keyFramesOfTheFaces()
+    {
+        const QString dir = qEnvironmentVariable("TICKTOCK_TIMEPIECE_SNAPSHOT_DIR");
+        if (dir.isEmpty())
+            QSKIP("TICKTOCK_TIMEPIECE_SNAPSHOT_DIR is not set");
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+        for (const QString face : {QStringLiteral("classic"), QStringLiteral("digital"), QStringLiteral("wide-digital")}) {
+            m_view->setProperty("face", face);
+            QTest::qWait(600);
+            const QRectF fp = m_controller->property("footprint").toRectF().adjusted(-24, -24, 24, 24);
+            const qreal dpr = w->devicePixelRatio();
+            const QImage all = w->grabWindow();
+            const QRect crop(qRound(fp.x() * dpr), qRound(fp.y() * dpr), qRound(fp.width() * dpr), qRound(fp.height() * dpr));
+            QVERIFY(all.copy(crop.intersected(all.rect())).save(dir + QStringLiteral("/timepiece-%1.png").arg(face)));
+        }
+    }
+
 private:
     /// As the host calls it: the picture 96 across, in the upper middle.
     bool prepareArrival(const QRectF &left, const QRectF &right, bool still = false)
