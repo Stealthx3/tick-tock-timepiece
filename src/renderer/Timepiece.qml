@@ -36,12 +36,13 @@ Item {
 
     required property TimepieceController controller
     /// The Timepiece's own speed: 1 is the standard look, 0 turns animation
-    /// off. The host sets it from [Timepiece] TimepieceSpeed or [Animation]
-    /// AllEffects. The pies and the controls have speeds of their own
+    /// off. The host sets it from [Timepiece] TimepieceSpeed, else Plasma's
+    /// global animation speed (kdeglobals [KDE] AnimationDurationFactor, or
+    /// the older [Animation] AllEffects until MovedToPlasma). The pies and the controls have speeds of their own
     /// (motionOverride sets all three, for tests).
     property real motionScale: 1
     /// The controls' own speed setting (tick-tock-controls' AnimationSpeed:
-    /// [Controls] ControlsSpeed, else [Animation] AllEffects in ticktockrc),
+    /// [Controls] ControlsSpeed, else the global animation speed),
     /// set by the host; 1 is standard, today's look. It scales the controls
     /// opened in a pie's place, on top of motionScale.
     property real controlsMotionScale: 1
@@ -2885,7 +2886,7 @@ Item {
         anchors.fill: parent
         controller: pie
         // motionScale is left alone: the engine's default follows the pies'
-        // own speed setting ([Pie] keys, else [Animation] AllEffects) from
+        // own speed setting ([Pie] keys, else the global animation speed) from
         // tick-tock-pie-engine#36, and is 1 before it. Only motionOverride
         // (the tests' --motion) sets it; never -1, which an engine from
         // before #36 would take as a scale.

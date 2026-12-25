@@ -241,7 +241,8 @@ show)
     check home-closed "boolean false" "$(prop PieOpen)"
     checkmatch chose-apps "home:apps:*" "$(prop LastActivated)"
     # The Timepiece's speed without --motion: [Animation] AllEffects (slower,
-    # seeded above), then its own [Timepiece] TimepieceSpeed over it.
+    # seeded above; the older key, read while Plasma's kdeglobals
+    # AnimationDurationFactor is absent and MovedToPlasma is not true), then its own [Timepiece] TimepieceSpeed over it.
     stop_app
     TT_MOTION_ARGS= start_app
     checkmatch speed-from-all-effects "* 2" "$(prop MotionScale)"

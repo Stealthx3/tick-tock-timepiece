@@ -33,6 +33,7 @@ add_executable(tick-tock-timepiece
     homelink.cpp homelink.h
     homemusic.cpp homemusic.h
     windowslink.cpp windowslink.h dbusintrospection.h
+    animationspeed.cpp animationspeed.h
     plasmatime.cpp plasmatime.h
     plasmatray.cpp plasmatray.h
     outputorder.cpp outputorder.h
