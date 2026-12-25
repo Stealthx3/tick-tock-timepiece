@@ -190,7 +190,7 @@ if [ -s "$home/stalled" ]; then
     echo "--- still running after $((LIMIT - 5)) s of $LIMIT"; sort -n "$home/stalled"
 fi
 echo "--- app"; tail -n 30 "$home/app.log" 2>/dev/null
-for log in home sycoca; do # homemusic's: tick-tock-home, kbuildsycoca6
+for log in home sycoca kded trayapp-out; do # homemusic's: tick-tock-home, kbuildsycoca6; trayrules': kded6, the tray app
     if [ -s "$home/$log.log" ]; then echo "--- $log"; tail -n 40 "$home/$log.log"; fi
 done
 echo "--- kwin"; grep -v '^dbus-daemon' "$home/kwin.log" | tail -n 15

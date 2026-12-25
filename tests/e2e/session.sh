@@ -1340,11 +1340,17 @@ trayrules)
     # Timepiece starts, which then only shows its items. Else kded6, started
     # on demand during the run, takes the watcher's name over when the first
     # Timepiece quits, and the test app's item is lost to the next one.
+    # kded6 gets startplasma's KDE_FULL_SESSION and KDE_SESSION_VERSION: before
+    # KDE Frameworks 6.26 (Ubuntu 26.04 has 6.24) it autoloads its modules,
+    # the watcher among them, only in a Plasma session. Without them it still
+    # owns the watcher's name, which it announces for the module, but nothing
+    # answers at /StatusNotifierWatcher, so no item reaches any host. The wait
+    # is for the watcher itself, not its name.
     if command -v kded6 >/dev/null; then
-        kded6 >"$h/kded.log" 2>&1 &
+        KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 kded6 >"$h/kded.log" 2>&1 &
         i=0
-        while [ "$i" -lt 50 ] && ! dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner \
-            string:org.kde.StatusNotifierWatcher 2>/dev/null | grep -q 'boolean true'; do
+        while [ "$i" -lt 50 ] && ! dbus-send --session --print-reply --dest=org.kde.StatusNotifierWatcher /StatusNotifierWatcher \
+            org.freedesktop.DBus.Properties.Get string:org.kde.StatusNotifierWatcher string:ProtocolVersion >/dev/null 2>&1; do
             sleep 0.1; i=$((i + 1))
         done
         info "kded6's watcher after $i tenths"
@@ -1357,6 +1363,9 @@ trayrules)
     while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Test tray")" ]; do sleep 0.1; i=$((i + 1)); done
     sleep 0.5
     trayid=$(ask TrayItemId "string:Test tray")
+    # Without the item every IconRect below is 0,0,0,0, and the two hidden
+    # checks would pass for nothing.
+    check item-known yes "$([ -n "$trayid" ] && echo yes || echo no)"
     check schedule-loaded "$key=never schedule[Mon-Sun 00:00-00:00]" "$(prop TraySettings)"
     check never-in-its-hours 0 "$(ask IconRect "string:$trayid" | cut -d, -f3)"
     stop_app
