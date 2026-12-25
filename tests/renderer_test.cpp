@@ -6278,6 +6278,7 @@ private Q_SLOTS:
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
         m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+        w->setColor(QColor(0x1a, 0x1f, 0x29)); // a dark desktop, not the window's white
         for (const QString face : {QStringLiteral("classic"), QStringLiteral("digital"), QStringLiteral("wide-digital")}) {
             m_view->setProperty("face", face);
             QTest::qWait(600);
