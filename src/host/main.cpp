@@ -120,6 +120,7 @@
 #include <KSharedConfig>
 #include <LayerShellQt/Window>
 
+#include "animationspeed.h"
 #include "timepiecesettings.h"
 #ifdef TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE
 #include <qpa/qplatformnativeinterface.h>
@@ -255,17 +256,6 @@ QVariantMap pieLayouts()
         }
     }
     return out;
-}
-
-/// A speed name's scale for the durations (tick-tock-themes' ticktockrc
-/// conventions): off 0, faster 0.5, fast 2/3, standard 1, slower 2, and slow
-/// 2 as well (no longer offered: an old stored one is half speed); anything
-/// else is standard.
-double speedScale(const QString &speed)
-{
-    static const QHash<QString, double> scales{{u"off"_s, 0.0},      {u"faster"_s, 0.5}, {u"fast"_s, 2.0 / 3},
-                                               {u"standard"_s, 1.0}, {u"slow"_s, 2.0},   {u"slower"_s, 2.0}};
-    return scales.value(speed, 1.0);
 }
 
 /// The file The Timepiece used before decision 18.
@@ -2267,8 +2257,10 @@ int main(int argc, char **argv)
     if (parser.isSet(rebead)) {
         controller->setProperty("rebeadDelay", parser.value(rebead).toInt());
     }
-    // The Timepiece's speed: [Timepiece] TimepieceSpeed, else [Animation]
-    // AllEffects, in ticktockrc, followed live; --motion overrides it.
+    // The Timepiece's speed: [Timepiece] TimepieceSpeed, else the all-effects
+    // factor (Plasma's kdeglobals [KDE] AnimationDurationFactor, else the
+    // older [Animation] AllEffects in ticktockrc until MovedToPlasma), both
+    // followed live; --motion overrides it.
     const bool motionGiven = parser.isSet(motion);
     if (motionGiven) {
         timepiece->setProperty("motionScale", parser.value(motion).toDouble());
@@ -2306,12 +2298,15 @@ int main(int argc, char **argv)
         const int modifier = int(key == u"alt"_s ? Qt::AltModifier : Qt::MetaModifier);
         set(timepiece, "moveModifier", modifier, timepiece->property("moveModifier").toInt() == modifier);
         if (!motionGiven) {
-            const QString speed = s.timepieceSpeed().isEmpty() ? s.allEffects() : s.timepieceSpeed();
-            const double scale = speedScale(speed);
+            const QString speed = s.timepieceSpeed();
+            const auto plasma = KSharedConfig::openConfig(u"kdeglobals"_s);
+            plasma->reparseConfiguration();
+            s.sharedConfig()->reparseConfiguration();
+            const double scale = AnimationSpeed::effectFactor(speed, *plasma, *s.sharedConfig());
             if (timepiece->property("motionScale").toDouble() != scale) {
                 timepiece->setProperty("motionScale", scale);
                 moved << u"motionScale"_s;
-                qCInfo(lcTimepiece) << "animation speed" << speed;
+                qCInfo(lcTimepiece) << "animation speed" << scale;
             }
         }
         return moved;
@@ -2322,6 +2317,15 @@ int main(int argc, char **argv)
         QObject::connect(watcher.data(), &KConfigWatcher::configChanged, timepiece, [applySettings](const KConfigGroup &group) {
             const QString name = group.name();
             if ((name == u"Timepiece"_s && group.parent().name() == u"<default>"_s) || name == u"Layouts"_s || name == u"Animation"_s) {
+                applySettings();
+            }
+        });
+    }
+    {
+        // Plasma's global animation speed, live (kdeglobals [KDE]).
+        static KConfigWatcher::Ptr plasmaWatcher = KConfigWatcher::create(KSharedConfig::openConfig(u"kdeglobals"_s));
+        QObject::connect(plasmaWatcher.data(), &KConfigWatcher::configChanged, timepiece, [applySettings](const KConfigGroup &group) {
+            if (group.name() == u"KDE"_s) {
                 applySettings();
             }
         });
