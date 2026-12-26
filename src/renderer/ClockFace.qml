@@ -145,7 +145,7 @@ Item {
         /// How wide it is at `size`.
         readonly property real natural: metrics.advanceWidth * size / metrics.font.pixelSize
         renderType: Text.QtRendering // distance-field, gray in the host: no colour fringes (TP-13)
-        font.pixelSize: Math.max(1, Math.floor(size * fitScale * Math.min(1, maxWidth / Math.max(1, natural * fitScale))))
+        font.pixelSize: Math.max(1, Math.floor(fitScale * size * Math.min(1, maxWidth / Math.max(1, natural))))
         TextMetrics { id: metrics; font.family: fit.font.family; font.styleName: fit.font.styleName; font.weight: fit.font.weight; font.pixelSize: 100; text: fit.text }
     }
 

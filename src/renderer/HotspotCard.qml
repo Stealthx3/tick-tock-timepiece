@@ -52,7 +52,9 @@ Rectangle {
             Layout.alignment: Qt.AlignHCenter
             text: card.password
             color: palette.windowText
-            font.family: "monospace"
+            // Plasma's fixed-width font (Ember: IBM Plex Mono; the
+            // maintainer, 2026-12-26), so every character reads apart.
+            font.family: SystemFonts.fixed.family
             font.pixelSize: 18
             textFormat: Text.PlainText
         }
