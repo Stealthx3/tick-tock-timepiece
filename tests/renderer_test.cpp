@@ -88,12 +88,6 @@ QPoint slicePoint(QObject *pie, const QString &label)
     }
     return {};
 }
-/// The TraySettings pane of a test window.
-QObject *settings(QObject *win)
-{
-    return win->property("settings").value<QObject *>();
-}
-
 // An item by objectName in the visual tree (delegates are not QObject children).
 QQuickItem *findItem(QQuickItem *root, const QString &name)
 {
@@ -3246,37 +3240,28 @@ private Q_SLOTS:
         m_view->setProperty("trayVisibility", QVariantMap{});
         m_view->setProperty("plasmaTray", QVariantMap{});
 
-        // Configure… lists them with what applies.
-        QQmlComponent c(&m_engine);
-        c.setData(R"(
-            import QtQuick
-            import org.ticktock.timepiece
-            Window {
-                id: win
-                width: 1040; height: 640; visible: true
-                property alias settings: s
-                required property var timepiece
-                TraySettings { id: s; anchors.fill: parent; timepiece: win.timepiece }
+        // The Tray apps page lists them (trayAppList), not the microphone
+        // (no hardware rule); the default each has is statusDefault's.
+        QStringList listed;
+        for (const QVariant &v : m_view->property("trayAppList").value<QJSValue>().toVariant().toList()) {
+            const QVariantMap a = v.toMap();
+            if (a.value(QStringLiteral("status")).toBool()) {
+                listed << a.value(QStringLiteral("key")).toString();
             }
-        )", QUrl(QStringLiteral("file:///hardwareglyphs_test.qml")));
-        std::unique_ptr<QObject> win(c.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
-        QVERIFY2(win, qPrintable(c.errorString()));
-        auto *sw = qobject_cast<QQuickWindow *>(win.get());
-        QVERIFY(QTest::qWaitForWindowExposed(sw));
-        const auto label = [&](const QString &id) {
-            QQuickItem *row = findItem(sw->contentItem(), QStringLiteral("app-status:") + id);
-            return row ? findItem(row, QStringLiteral("visibility"))->property("displayText").toString() : QStringLiteral("(no row)");
+        }
+        QCOMPARE(listed.join(u'|'), QStringLiteral("status:volume|status:network|status:bluetooth|status:battery"));
+        const auto source = [&](const QString &id) {
+            QVariant r;
+            QMetaObject::invokeMethod(m_view, "statusDefault", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id));
+            return r.value<QJSValue>().toVariant().toMap().value(QStringLiteral("source")).toString();
         };
-        QCOMPARE(label(QStringLiteral("volume")), QStringLiteral("Shown (hardware present)"));
-        QCOMPARE(label(QStringLiteral("network")), QStringLiteral("Hidden (no hardware)"));
-        QCOMPARE(label(QStringLiteral("bluetooth")), QStringLiteral("Shown (hardware present)"));
+        QCOMPARE(source(QStringLiteral("volume")), QStringLiteral("hardware"));
+        QCOMPARE(source(QStringLiteral("network")), QStringLiteral("no-hardware"));
+        QCOMPARE(source(QStringLiteral("bluetooth")), QStringLiteral("hardware"));
         m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("hidden"), QStringList{QStringLiteral("org.kde.plasma.battery")}}});
-        QTRY_COMPARE(label(QStringLiteral("battery")), QStringLiteral("Hidden (Plasma's tray)"));
-        QCOMPARE(label(QStringLiteral("microphone")), QStringLiteral("(no row)")); // no hardware rule
+        QCOMPARE(source(QStringLiteral("battery")), QStringLiteral("plasma-hidden"));
         // A choice there is kept under "status:<id>" and wins.
-        QObject *settings = win->property("settings").value<QObject *>();
-        QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("status:volume")), Q_ARG(QVariant, QStringLiteral("never")));
-        QCOMPARE(m_view->property("trayVisibility").toMap().value(QStringLiteral("status:volume")).toString(), QStringLiteral("never"));
+        m_view->setProperty("trayVisibility", QVariantMap{{QStringLiteral("status:volume"), QStringLiteral("never")}});
         QVERIFY(!glyphs().contains(QStringLiteral("volume")));
     }
 
@@ -4520,10 +4505,11 @@ private Q_SLOTS:
         QVERIFY(r.toRectF().isEmpty());
     }
 
-    // Rule 4.15: Configure… opens the tray settings, which list every tray
-    // app and set, app by app, whether it shows always, only when it needs
-    // attention or never, and whether it shows in full screen.
-    void traySettingsWindow()
+    // Rule 4.15: Configure… asks the host to open the Tray apps page of
+    // System Settings, which lists every tray app (trayAppList: the host's
+    // TrayApps) and sets, app by app, whether it shows always, only when it
+    // needs attention or never, and whether it shows in full screen.
+    void trayAppsAndConfigure()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
         QVERIFY(QTest::qWaitForWindowExposed(w));
@@ -4531,11 +4517,12 @@ private Q_SLOTS:
         tray->setProperty("items", QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral(":1.5/StatusNotifierItem")},
                                                             {QStringLiteral("appId"), QStringLiteral("chat")},
                                                             {QStringLiteral("title"), QStringLiteral("Chat")},
+                                                            {QStringLiteral("icon"), QStringLiteral("chat-icon")},
                                                             {QStringLiteral("status"), QStringLiteral("Passive")}}});
         // A setting kept for an app that is not running is listed too.
         m_view->setProperty("trayFullScreen", QVariantMap{{QStringLiteral("player"), true}});
 
-        // Configure… in the Timepiece pie asks for the window.
+        // Configure… in the Timepiece pie asks the host for the page.
         QSignalSpy configure(m_view, SIGNAL(configureRequested()));
         QObject *pie = m_view->property("pie").value<QObject *>();
         QTest::mouseClick(w, Qt::RightButton, {}, m_view->property("clockRect").toRectF().center().toPoint());
@@ -4545,125 +4532,55 @@ private Q_SLOTS:
         QCOMPARE(configure.size(), 1);
         QVERIFY(!pie->property("open").toBool());
 
-        // The window's content, in a window of its own as the host does.
-        QQmlComponent c(&m_engine);
-        c.setData(R"(
-            import QtQuick
-            import org.ticktock.timepiece
-            Window {
-                id: win
-                width: 1040; height: 640; visible: true
-                property alias settings: s
-                required property var timepiece
-                TraySettings { id: s; anchors.fill: parent; timepiece: win.timepiece }
-            }
-        )", QUrl(QStringLiteral("file:///traysettings_test.qml")));
-        std::unique_ptr<QObject> win(c.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
-        QVERIFY2(win, qPrintable(c.errorString()));
-        auto *sw = qobject_cast<QQuickWindow *>(win.get());
-        QVERIFY(QTest::qWaitForWindowExposed(sw));
-        QObject *settings = win->property("settings").value<QObject *>();
+        const auto list = [&] {
+            const QVariant v = m_view->property("trayAppList");
+            return v.value<QJSValue>().toVariant().toList();
+        };
         QStringList keys;
-        for (const QVariant &v : settings->property("apps").toList()) {
+        for (const QVariant &v : list()) {
             keys << v.toMap().value(QStringLiteral("key")).toString() + (v.toMap().value(QStringLiteral("running")).toBool() ? QString() : QStringLiteral("*"));
         }
         // The hardware status glyphs first (hardwareGlyphs), then the apps.
         QCOMPARE(keys.join(u'|'), QStringLiteral("status:volume|status:network|status:bluetooth|status:battery|chat|player*"));
-        {
-            // TP-16: every control in a row says what it sets, for which app.
-            QQuickItem *chatRow = findItem(sw->contentItem(), QStringLiteral("app-chat"));
-            QVERIFY(chatRow);
-            for (const char *object : {"visibility", "when", "fullScreen"}) {
-                QQuickItem *i = findItem(chatRow, QLatin1String(object));
-                QVERIFY2(i, object);
-                QAccessibleInterface *a = QAccessible::queryAccessibleInterface(i);
-                QVERIFY2(a && a->text(QAccessible::Name).startsWith(QStringLiteral("Chat: ")), object);
-            }
-        }
+        const QVariantMap volume = list().at(0).toMap();
+        QCOMPARE(volume.value(QStringLiteral("status")).toBool(), true);
+        QCOMPARE(volume.value(QStringLiteral("running")).toBool(), true);
+        const QVariantMap chatApp = list().at(4).toMap();
+        QCOMPARE(chatApp.value(QStringLiteral("label")).toString(), QStringLiteral("Chat"));
+        QCOMPARE(chatApp.value(QStringLiteral("icon")).toString(), QStringLiteral("chat-icon"));
+        QCOMPARE(chatApp.value(QStringLiteral("status")).toBool(), false);
+        // What an app with no setting of its own shows as, and why.
+        QCOMPARE(chatApp.value(QStringLiteral("defaultVisibility")).toString(), QStringLiteral("always"));
+        QCOMPARE(chatApp.value(QStringLiteral("defaultSource")).toString(), QStringLiteral("app-shown"));
+        QVERIFY(!volume.value(QStringLiteral("defaultVisibility")).toString().isEmpty());
+        QVERIFY(!volume.value(QStringLiteral("defaultSource")).toString().isEmpty());
+        const QVariantMap gone = list().at(5).toMap();
+        QCOMPARE(gone.value(QStringLiteral("label")).toString(), QStringLiteral("player"));
+        QCOMPARE(gone.value(QStringLiteral("icon")).toString(), QString());
 
         // Chat (an app: no Category) shows by default, "all non-system tray
-        // apps" (the maintainer, 2026-12-13); the box picks no choice and
-        // says what it inherits.
+        // apps" (the maintainer, 2026-12-13).
         QVariant r;
         const auto iconShown = [&] {
             QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral(":1.5/StatusNotifierItem")));
             return !r.toRectF().isEmpty();
         };
         QVERIFY(iconShown());
-        // The rows are rebuilt when the settings change: found afresh each time.
-        const auto row = [&] { return findItem(sw->contentItem(), QStringLiteral("app-chat")); };
-        QVERIFY(row());
-        const auto shows = [&] { return findItem(row(), QStringLiteral("visibility"))->property("currentValue").toString(); };
-        const auto label = [&] { return findItem(row(), QStringLiteral("visibility"))->property("displayText").toString(); };
-        QCOMPARE(findItem(row(), QStringLiteral("visibility"))->property("currentIndex").toInt(), -1);
-        QCOMPARE(label(), QStringLiteral("Shown (default)"));
         // A choice of its own wins: When it needs attention hides it while passive.
-        QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("attention")));
-        QTRY_COMPARE(shows(), QStringLiteral("attention"));
+        m_view->setProperty("trayVisibility", QVariantMap{{QStringLiteral("chat"), QStringLiteral("attention")}});
         QVERIFY(!iconShown());
-        QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("always")));
-        QTRY_COMPARE(shows(), QStringLiteral("always"));
+        m_view->setProperty("trayVisibility", QVariantMap{{QStringLiteral("chat"), QStringLiteral("always")}});
         QVERIFY(iconShown());
-
-        // In full screen: a click on its check box.
-        QVERIFY(QQuickTest::qWaitForPolish(sw)); // the rebuilt row laid out
-        QQuickItem *full = findItem(row(), QStringLiteral("fullScreen"));
-        QVERIFY(full);
-        const QPointF fc = full->mapToScene(QPointF(full->width() / 2, full->height() / 2));
-        QTest::mouseClick(sw, Qt::LeftButton, {}, fc.toPoint());
-        QTRY_VERIFY(m_view->property("trayFullScreen").toMap().value(QStringLiteral("chat")).toBool());
-        QVERIFY(m_view->property("trayFullScreen").toMap().value(QStringLiteral("player")).toBool());
-        // A choice is kept as made, even the default's.
-        QMetaObject::invokeMethod(settings, "setVisibility", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, QStringLiteral("attention")));
-        QCOMPARE(m_view->property("trayVisibility").toMap().value(QStringLiteral("chat")).toString(), QStringLiteral("attention"));
         m_view->setProperty("trayVisibility", QVariantMap{});
         {
             // With Plasma's tray settings, an app with none of its own shows
-            // what Plasma gives it, and the box says so.
+            // what Plasma gives it.
             auto unset = qScopeGuard([&] { m_view->setProperty("plasmaTray", QVariantMap{}); });
-            m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("shown"), QStringList{QStringLiteral("chat")}}});
-            QTRY_COMPARE(label(), QStringLiteral("Shown (Plasma's tray)"));
             m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("hidden"), QStringList{QStringLiteral("chat")}}});
-            QTRY_COMPARE(label(), QStringLiteral("Hidden (Plasma's tray)"));
             QVERIFY(!iconShown());
-            // In neither list: an app shows (the default).
             m_view->setProperty("plasmaTray", QVariantMap{{QStringLiteral("shown"), QStringList{}}});
-            QTRY_COMPARE(label(), QStringLiteral("Shown (default)"));
             QVERIFY(iconShown());
-            // A system item (SystemServices) keeps Plasma's own rule there,
-            // and the shell's default without Plasma's tray.
-            QVariantList items = tray->property("items").toList();
-            QVariantMap chat = items.first().toMap();
-            chat[QStringLiteral("category")] = QStringLiteral("SystemServices");
-            tray->setProperty("items", QVariantList{chat});
-            QTRY_COMPARE(label(), QStringLiteral("While active (Plasma's tray)"));
-            QVERIFY(!iconShown()); // passive
-            m_view->setProperty("plasmaTray", QVariantMap{});
-            QTRY_COMPARE(label(), QStringLiteral("When it needs attention (default)"));
-            chat.remove(QStringLiteral("category"));
-            tray->setProperty("items", QVariantList{chat});
-            QTRY_COMPARE(label(), QStringLiteral("Shown (default)"));
         }
-
-        // LW-37: the app's name is shown whole, and Esc closes the window.
-        QVERIFY(QQuickTest::qWaitForPolish(sw));
-        QQuickItem *chat = row();
-        QVERIFY(chat);
-        bool whole = false;
-        const std::function<void(QQuickItem *)> look = [&](QQuickItem *i) {
-            for (QQuickItem *c : i->childItems()) {
-                if (c->property("text").toString() == QLatin1String("Chat") && c->property("truncated").isValid()) {
-                    whole = !c->property("truncated").toBool();
-                }
-                look(c);
-            }
-        };
-        look(chat);
-        QVERIFY(whole);
-        sw->requestActivate();
-        QVERIFY(QTest::qWaitForWindowActive(sw));
-        QTest::keyClick(sw, Qt::Key_Escape);
-        QTRY_VERIFY(!sw->isVisible());
     }
 
     // Rules 4.6 and 4.7 (plates pp. 87, 92, 103): the core is a pill of its
@@ -5009,7 +4926,7 @@ private Q_SLOTS:
 
     // Maintainer decision 40: On a schedule (the chosen visibility applies
     // inside the ranges, the default outside) and Per screen (the screens its
-    // icon may show on), and the settings window's controls for both.
+    // icon may show on). The settings are written in System Settings.
     void trayScheduleAndScreens()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
@@ -5061,83 +4978,6 @@ private Q_SLOTS:
         m_view->setProperty("trayScreens", QVariantMap{{QStringLiteral("chat"), QStringList{}}});
         QVERIFY(!shows());
         m_view->setProperty("trayScreens", QVariantMap{});
-        QVERIFY(shows());
-
-        // The settings window: plain controls (PLACEHOLDER look).
-        QQmlComponent c(&m_engine);
-        c.setData(R"(
-            import QtQuick
-            import org.ticktock.timepiece
-            Window {
-                id: win
-                width: 1040; height: 640; visible: true
-                property alias settings: s
-                required property var timepiece
-                TraySettings { id: s; anchors.fill: parent; timepiece: win.timepiece }
-            }
-        )", QUrl(QStringLiteral("file:///traysettings2_test.qml")));
-        std::unique_ptr<QObject> win(c.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
-        QVERIFY2(win, qPrintable(c.errorString()));
-        auto *sw = qobject_cast<QQuickWindow *>(win.get());
-        QVERIFY(QTest::qWaitForWindowExposed(sw));
-        const auto click = [&](QQuickItem *item) {
-            QVERIFY(item);
-            QVERIFY(item->isVisible());
-            // A rebuilt row is laid out on the next polish: wait for it, or
-            // the click lands where the item was first put (Qt 6.8).
-            QVERIFY(QQuickTest::qWaitForPolish(sw));
-            QTest::mouseClick(sw, Qt::LeftButton, {}, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
-        };
-        const auto schedule = [&] { return m_view->property("traySchedule").toMap().value(QStringLiteral("chat")).toString(); };
-        // The rows are rebuilt when the settings change: found afresh each time.
-        const auto row = [&] { return findItem(sw->contentItem(), QStringLiteral("app-chat")); };
-        QVERIFY(row());
-
-        // When is one choice (plate p. 98): Always, Per screen, On a schedule.
-        const auto when = [&] { return findItem(row(), QStringLiteral("when"))->property("currentValue").toString(); };
-        QCOMPARE(when(), QStringLiteral("always"));
-        const auto setWhen = [&](const QString &v) {
-            QMetaObject::invokeMethod(settings(win.get()), "setWhen", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, v));
-        };
-        // On a schedule starts with weekdays, nine to five (PLACEHOLDER).
-        setWhen(QStringLiteral("schedule"));
-        QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri 09:00-17:00"));
-        QTRY_COMPARE(when(), QStringLiteral("schedule"));
-        // Saturday too: a click on its dot.
-        QTRY_VERIFY(findItem(row(), QStringLiteral("range-0")));
-        click(findItem(findItem(row(), QStringLiteral("range-0")), QStringLiteral("day-6")));
-        QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri,Sat 09:00-17:00"));
-        // A second time, then a new end time typed in.
-        click(findItem(row(), QStringLiteral("addRange")));
-        QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri,Sat 09:00-17:00; Mon,Tue,Wed,Thu,Fri 09:00-17:00"));
-        QTRY_VERIFY(findItem(findItem(row(), QStringLiteral("range-1")), QStringLiteral("to")));
-        const QVariantMap newEnd{{QStringLiteral("to"), QStringLiteral("22:30")}};
-        QMetaObject::invokeMethod(settings(win.get()), "editRange", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, 1), Q_ARG(QVariant, newEnd));
-        QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri,Sat 09:00-17:00; Mon,Tue,Wed,Thu,Fri 09:00-22:30"));
-        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
-            m_view->setProperty("trayFullScreen", QVariantMap{{QStringLiteral("gone-app"), true}}); // a "(not running)" row
-            QTest::qWait(100);
-            QVERIFY(sw->grabWindow().save(QString::fromLocal8Bit(out) + QStringLiteral("-traysettings.png")));
-            m_view->setProperty("trayFullScreen", QVariantMap{});
-        }
-        QMetaObject::invokeMethod(settings(win.get()), "removeRange", Q_ARG(QVariant, QStringLiteral("chat")), Q_ARG(QVariant, 0));
-        QTRY_COMPARE(schedule(), QStringLiteral("Mon,Tue,Wed,Thu,Fri 09:00-22:30"));
-        // Per screen replaces the schedule: one choice.
-        setWhen(QStringLiteral("screens"));
-        QTRY_VERIFY(!m_view->property("traySchedule").toMap().contains(QStringLiteral("chat")));
-
-        // Per screen starts with every connected screen; a click on this
-        // one's chip hides the icon here.
-        QTRY_VERIFY(m_view->property("trayScreens").toMap().value(QStringLiteral("chat")).toStringList().contains(here));
-        QVERIFY(shows());
-        QQuickItem *box = nullptr;
-        QTRY_VERIFY((box = findItem(row(), QStringLiteral("screen-") + here)));
-        click(box);
-        QTRY_VERIFY(!m_view->property("trayScreens").toMap().value(QStringLiteral("chat")).toStringList().contains(here));
-        QVERIFY(!shows());
-        setWhen(QStringLiteral("always"));
-        QTRY_VERIFY(!m_view->property("trayScreens").toMap().contains(QStringLiteral("chat")));
-        QVERIFY(!m_view->property("traySchedule").toMap().contains(QStringLiteral("chat")));
         QVERIFY(shows());
     }
 
@@ -5815,121 +5655,6 @@ private Q_SLOTS:
         QCOMPARE(call("toStored", QStringLiteral("21:05")), QStringLiteral("21:05"));
         for (const char *no : {"", "pm", "9", "13:00 pm", "0:10 am", "9:75 am", "24:01", "9:05 xm", "9:5 am"}) {
             QCOMPARE(call("toStored", QString::fromLatin1(no)), QString());
-        }
-    }
-
-    // The tray apps' time ranges are written and typed the same way.
-    void scheduleInTwelveHours()
-    {
-        m_view->setProperty("timeLocale", QLocale(QLocale::English, QLocale::UnitedStates));
-        m_root->property("tray").value<QObject *>()->setProperty("items", QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("chat")}, {QStringLiteral("itemId"), QStringLiteral("chat")},
-                                                              {QStringLiteral("title"), QStringLiteral("Chat")}, {QStringLiteral("status"), QStringLiteral("Active")}}});
-        m_view->setProperty("traySchedule", QVariantMap{{QStringLiteral("chat"), QStringLiteral("Mon 09:00-17:30")}});
-        QQmlComponent c(&m_engine);
-        c.setData(R"(
-            import QtQuick
-            import org.ticktock.timepiece
-            Window {
-                id: win
-                width: 1040; height: 640; visible: true
-                required property var timepiece
-                TraySettings { id: s; anchors.fill: parent; timepiece: win.timepiece }
-            }
-        )", QUrl(QStringLiteral("file:///traysettings12_test.qml")));
-        std::unique_ptr<QObject> win(c.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
-        QVERIFY2(win, qPrintable(c.errorString()));
-        auto *sw = qobject_cast<QQuickWindow *>(win.get());
-        QVERIFY(QTest::qWaitForWindowActive(sw));
-        const auto schedule = [&] { return m_view->property("traySchedule").toMap().value(QStringLiteral("chat")).toString(); };
-        const auto field = [&](const char *end) { return findItem(findItem(sw->contentItem(), QStringLiteral("range-0")), QString::fromLatin1(end)); };
-        QTRY_VERIFY(field("from") && field("to"));
-        QCOMPARE(field("from")->property("text").toString(), QStringLiteral("9:00 AM"));
-        QCOMPARE(field("to")->property("text").toString(), QStringLiteral("5:30 PM"));
-        const auto whole = [&](const char *end) { // in any style's padding
-            QQuickItem *f = field(end);
-            return f->property("contentWidth").toDouble() <= f->width() - f->property("leftPadding").toDouble() - f->property("rightPadding").toDouble();
-        };
-        QVERIFY(whole("from") && whole("to"));
-        const auto type = [&](const char *end, const char *text) {
-            QVERIFY(QQuickTest::qWaitForPolish(sw));
-            QQuickItem *f = field(end);
-            f->forceActiveFocus();
-            QMetaObject::invokeMethod(f, "selectAll");
-            for (const char *c = text; *c; ++c) {
-                QTest::keyClick(sw, *c);
-            }
-            QTest::keyClick(sw, Qt::Key_Return);
-        };
-        type("to", "10:15 pm");
-        QTRY_COMPARE(schedule(), QStringLiteral("Mon 09:00-22:15"));
-        QTRY_COMPARE(field("to")->property("text").toString(), QStringLiteral("10:15 PM"));
-        QTRY_VERIFY(whole("to"));
-        // No time: the old one stays, and shows again.
-        type("to", "later");
-        QTRY_COMPARE(field("to")->property("text").toString(), QStringLiteral("10:15 PM"));
-        QCOMPARE(schedule(), QStringLiteral("Mon 09:00-22:15"));
-        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
-            QVERIFY(sw->grabWindow().save(QString::fromLocal8Bit(out) + QStringLiteral("-traysettings12.png")));
-        }
-        // The region changes while the window is open.
-        m_view->setProperty("timeLocale", QLocale(QLocale::German));
-        QTRY_COMPARE(field("to")->property("text").toString(), QStringLiteral("22:15"));
-        // With 24 hours too, a new time is typed over the old one, with or
-        // without its colon; "24:00" is the day's end.
-        type("to", "23:00");
-        QTRY_COMPARE(schedule(), QStringLiteral("Mon 09:00-23:00"));
-        type("from", "0830");
-        QTRY_COMPARE(schedule(), QStringLiteral("Mon 08:30-23:00"));
-        type("to", "24:00");
-        QTRY_COMPARE(schedule(), QStringLiteral("Mon 08:30-00:00"));
-        type("to", "25:00");
-        QTRY_COMPARE(field("to")->property("text").toString(), QStringLiteral("00:00"));
-        QCOMPARE(schedule(), QStringLiteral("Mon 08:30-00:00"));
-    }
-
-    // The boxes of Tray settings are whole and readable in every control
-    // style (2026-12-16: "When" was an empty line in Plasma's, its text dark
-    // on dark in Breeze's). Run again in Breeze's style (CMakeLists.txt).
-    void settingsBoxesAreReadable()
-    {
-        m_root->property("tray").value<QObject *>()->setProperty("items", QVariantList{QVariantMap{{QStringLiteral("id"), QStringLiteral("chat")}, {QStringLiteral("itemId"), QStringLiteral("chat")},
-                                                              {QStringLiteral("title"), QStringLiteral("Chat")}, {QStringLiteral("status"), QStringLiteral("Active")}}});
-        m_view->setProperty("traySchedule", QVariantMap{{QStringLiteral("chat"), QStringLiteral("Mon 09:00-17:30")}});
-        m_view->setProperty("trayVisibility", QVariantMap{{QStringLiteral("chat"), QStringLiteral("attention")}});
-        QQmlComponent c(&m_engine);
-        c.setData(R"(
-            import QtQuick
-            import org.ticktock.timepiece
-            Window {
-                id: win
-                width: 1040; height: 640; visible: true
-                property alias settings: s
-                required property var timepiece
-                TraySettings { id: s; anchors.fill: parent; timepiece: win.timepiece }
-            }
-        )", QUrl(QStringLiteral("file:///traysettingsboxes_test.qml")));
-        std::unique_ptr<QObject> win(c.createWithInitialProperties({{QStringLiteral("timepiece"), QVariant::fromValue<QObject *>(m_view)}}));
-        QVERIFY2(win, qPrintable(c.errorString()));
-        auto *sw = qobject_cast<QQuickWindow *>(win.get());
-        QVERIFY(QTest::qWaitForWindowExposed(sw));
-        QVERIFY(QQuickTest::qWaitForPolish(sw));
-        QQuickItem *row = findItem(sw->contentItem(), QStringLiteral("app-chat"));
-        QVERIFY(row);
-        const QColor ink = settings(win.get())->property("ink").value<QColor>();
-        for (const auto &[name, text] : {std::pair{"visibility", "When it needs attention"}, {"when", "On a schedule"}}) {
-            QQuickItem *box = findItem(row, QString::fromLatin1(name));
-            QVERIFY(box);
-            QCOMPARE(box->height(), 32.0);
-            QQuickItem *label = findItem(box, QStringLiteral("chosen"));
-            QVERIFY(label);
-            QVERIFY(label->isVisible());
-            QCOMPARE(label->property("text").toString(), QString::fromLatin1(text));
-            QCOMPARE(label->property("color").value<QColor>(), ink);
-            QVERIFY(label->property("implicitWidth").toDouble() <= label->width());
-            QVERIFY(label->property("implicitHeight").toDouble() <= label->height());
-        }
-        if (const QByteArray out = qgetenv("TICKTOCK_TIMEPIECE_SNAPSHOT"); !out.isEmpty()) {
-            QVERIFY(sw->grabWindow().save(QString::fromLocal8Bit(out) + QStringLiteral("-trayboxes.png")));
         }
     }
 

@@ -228,9 +228,48 @@ Item {
         const list = trayScreens[key]
         return list === undefined || list.indexOf(screenName) >= 0
     }
-    /// Configure… was chosen in the Timepiece pie: the host opens the tray
-    /// settings window (rule 4.15).
+    /// Configure… was chosen in the Timepiece pie: the host opens System
+    /// Settings at the Tray apps page (rule 4.15).
     signal configureRequested()
+    /// The tray apps System Settings' Tray apps page lists (the host's
+    /// TrayApps over D-Bus): { key, label, icon, running, status } for the
+    /// status glyphs backed by hardware ("status:<id>", the maintainer,
+    /// 2026-12-13) first, then every tray app running now, then those with
+    /// settings kept from before, by their stable key (trayKey).
+    /// Each also says what an app with no setting of its own shows as:
+    /// defaultVisibility (always, attention, never) and defaultSource (why:
+    /// plasma-shown, plasma-hidden, app-shown, plasma-rule, default for a tray
+    /// app, from trayDefault; hardware, no-hardware, plasma-hidden, default
+    /// for a status glyph, from statusDefault).
+    readonly property var trayAppList: {
+        const out = []
+        const entry = (key, label, icon, running, status) => {
+            const d = status ? statusDefault(key.slice(7)) : trayDefault(key)
+            return { key: key, label: label, icon: icon, running: running, status: status,
+                     defaultVisibility: d.visibility, defaultSource: d.source }
+        }
+        const seen = {}
+        for (const s of statusItems) {
+            if (hardwareGlyphs[s.id] === undefined) continue
+            const key = "status:" + s.id
+            seen[key] = true
+            out.push(entry(key, s.label, bandIcon({ kind: "status", id: s.id }) || "", true, true))
+        }
+        for (const t of trayItems) {
+            const key = trayKey(t)
+            if (seen[key]) continue
+            seen[key] = true
+            out.push(entry(key, t.title || key, pieIcon(t), true, false))
+        }
+        const kept = Object.keys(trayVisibility).concat(Object.keys(trayFullScreen),
+                     Object.keys(trayScreens), Object.keys(traySchedule)).sort()
+        for (const key of kept) {
+            if (seen[key] || key.startsWith("status:")) continue
+            seen[key] = true
+            out.push(entry(key, key, "", false, false))
+        }
+        return out
+    }
     /// Hotspot details (missing tools 7): the host shows them in a window.
     signal hotspotDetailsRequested()
     /// "Notification settings…": the host opens System Settings there.

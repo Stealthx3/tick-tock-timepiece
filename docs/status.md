@@ -372,7 +372,7 @@ Every status pie slice now shows its live value (rule 4.13), and the status glyp
   - `TrayHost` items now carry `appId`, and `Timepiece.trayKey` picks the key.
 - **Saved** in `ticktockrc`, `[Timepiece][TrayApps][<key>]` (formerly `ticktock-timepiecerc`, `[TrayApps][<key>]`): `Visibility` (left out for the default) and `FullScreen`. They are loaded at start.
 - **In full screen is kept but not acted on yet:** the tray app peeking over full-screen apps (the exception to rule 4.20) is next.
-- **D-Bus (tests):** `TraySettingsOpen`, `TraySettings`.
+- **D-Bus (tests):** `TraySettings` (read-only). `TraySettingsOpen` went with the window (2026-12-25; `docs/dbus.md`).
 - **Tests:**
   - renderer `traySettingsKeepTheAppId`: still always shown after a restart under a new bus name, and hidden when set to Never;
   - renderer `traySettingsWindow`: Configure… asks for the window; it lists the running app and a kept one; Always makes a Passive app show; a click on In full screen keeps it; and going back to the default removes the entry;

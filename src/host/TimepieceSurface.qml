@@ -22,7 +22,6 @@ Window {
 
     property alias controller: tp
     property alias timepiece: view
-    property alias traySettings: traySettingsWindow
     property alias peekWindow: peekWindow
     property alias peek: trayPeek
     property alias arrivalWindow: arrivalWindow
@@ -45,11 +44,6 @@ Window {
             hotspotWindow.show()
             hotspotWindow.raise()
             hotspotWindow.requestActivate()
-        }
-        onConfigureRequested: {
-            traySettingsWindow.show()
-            traySettingsWindow.raise()
-            traySettingsWindow.requestActivate()
         }
     }
 
@@ -119,21 +113,6 @@ Window {
             anchors.fill: parent
             timepiece: view
             onCloseRequested: hotspotWindow.close()
-        }
-    }
-
-    Window {
-        id: traySettingsWindow
-        objectName: "traySettings"
-        title: "Tray settings"
-        transientParent: null
-        color: surfacePalette.window // the theme's surface, as TraySettings draws it (TP-24)
-        width: 1040
-        height: 640
-        visible: false
-        TraySettings {
-            anchors.fill: parent
-            timepiece: view
         }
     }
 }
