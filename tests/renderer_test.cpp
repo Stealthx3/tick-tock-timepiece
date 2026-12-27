@@ -17,6 +17,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainterPath>
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -111,6 +112,19 @@ QStringList labels(QObject *pie)
         out << v.toMap().value(QStringLiteral("label")).toString();
     }
     return out;
+}
+// The ink of a Text item's glyphs, in its own coordinates: the bounds of
+// their outlines, unhinted, as the distance-field text draws them.
+// QFontMetricsF::tightBoundingRect rounds each glyph's box out to whole
+// pixels, which at the 4 to 5 px of the smallest clock adds up to 2 px to the
+// width and height (Sora's "00:00" at 5 px: 17 x 6 against 15.2 x 3.8).
+QRectF inkOf(QQuickItem *text)
+{
+    QFont font = text->property("font").value<QFont>();
+    font.setHintingPreference(QFont::PreferNoHinting);
+    QPainterPath outline;
+    outline.addText(0, 0, font, text->property("text").toString());
+    return outline.boundingRect().translated(0, text->baselineOffset());
 }
 } // namespace
 
@@ -5447,9 +5461,9 @@ private Q_SLOTS:
     // maintainer's report of 2026-12-16: the wide face cut off on a side
     // edge): on the bottom and both side edges, placed and as the bead, at
     // the usual, the smallest and the largest zoom, for the widest times,
-    // dates and day names. Measured by the glyphs' ink, against the disc or
-    // the capsule; in the digital faces against the amber arc's inside. Also
-    // run at a ratio of 1.25 (CMakeLists.txt).
+    // dates and day names. Measured by the glyphs' ink (their outlines,
+    // inkOf), against the disc or the capsule; in the digital faces against
+    // the amber arc's inside. Also run at a ratio of 1.25 (CMakeLists.txt).
     void textInsideThePlate()
     {
         auto *w = qobject_cast<QQuickWindow *>(m_root.data());
@@ -5541,9 +5555,7 @@ private Q_SLOTS:
                             for (QQuickItem *t : std::as_const(found)) {
                                 ++seen;
                                 const QString text = t->property("text").toString();
-                                QRectF ink = QFontMetricsF(t->property("font").value<QFont>()).tightBoundingRect(text);
-                                ink.translate(0, t->baselineOffset());
-                                ink = t->mapRectToItem(face, ink);
+                                const QRectF ink = t->mapRectToItem(face, inkOf(t));
                                 for (const QPointF p : {ink.topLeft(), ink.topRight(), ink.bottomLeft(), ink.bottomRight()}) {
                                     const QPointF core(qBound(rad, p.x(), face->width() - rad), qBound(rad, p.y(), face->height() - rad));
                                     if (QLineF(p, core).length() > rad - margin) {
@@ -5725,8 +5737,7 @@ private Q_SLOTS:
             }
             if (item->inherits("QQuickText") && !item->property("text").toString().isEmpty()) {
                 const QString text = item->property("text").toString();
-                QRectF ink = QFontMetricsF(item->property("font").value<QFont>()).tightBoundingRect(text);
-                ink.translate(0, item->baselineOffset());
+                const QRectF ink = inkOf(item);
                 for (const QPointF p : {ink.topLeft(), ink.topRight(), ink.bottomLeft(), ink.bottomRight()}) {
                     if (!inside(item->mapToItem(plate, p), 0.5)) {
                         bad << QStringLiteral("\"%1\" leaves the plate").arg(text);
