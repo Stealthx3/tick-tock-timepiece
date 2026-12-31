@@ -131,9 +131,18 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_keyboardlayouts_test>)
     add_executable(timepiece_onscreenkeyboard_test host/onscreenkeyboard_test.cpp ${PROJECT_SOURCE_DIR}/src/host/onscreenkeyboard.cpp)
     target_include_directories(timepiece_onscreenkeyboard_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
-    target_link_libraries(timepiece_onscreenkeyboard_test PRIVATE Qt6::DBus Qt6::Test)
+    target_link_libraries(timepiece_onscreenkeyboard_test PRIVATE Qt6::DBus Qt6::Gui Qt6::Test)
     add_test(NAME tick-tock-timepiece.host.onscreen-keyboard
         COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_onscreenkeyboard_test>)
+    # Show waits for the pie to give the keyboard back (Qt's private Gui API
+    # stands in for the compositor's focus changes).
+    if(TARGET Qt6::GuiPrivate)
+        add_executable(timepiece_keyboardleft_test host/keyboardleft_test.cpp ${PROJECT_SOURCE_DIR}/src/host/onscreenkeyboard.cpp)
+        target_include_directories(timepiece_keyboardleft_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
+        target_link_libraries(timepiece_keyboardleft_test PRIVATE Qt6::DBus Qt6::Gui Qt6::GuiPrivate)
+        add_test(NAME tick-tock-timepiece.host.keyboard-left COMMAND timepiece_keyboardleft_test)
+        set_tests_properties(tick-tock-timepiece.host.keyboard-left PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endif()
     if(TICKTOCK_TIMEPIECE_HAVE_DISPLAY)
         # The Display list's layouts (missing tools 14).
         add_executable(timepiece_displaylayout_test host/displaylayout_test.cpp ${PROJECT_SOURCE_DIR}/src/host/displaylayout.cpp)
