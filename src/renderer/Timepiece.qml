@@ -2812,6 +2812,12 @@ Item {
         } else if (actionType === "timepiece.vpn-connect" && network) {
             network.activate(args.path)
         } else if (actionType === "timepiece.keyboard-show" && onScreenKeyboard) {
+            // The app keeps the keyboard that Show gives it back: should the
+            // pointer rest on the clock or a status band as the pie closes,
+            // they would take it again at once, and KWin drops the request
+            // when the focus moves on. They take it again once the pointer
+            // has left them and comes back, as after any focus loss.
+            clockKeyboardRevoked = true
             onScreenKeyboard.show()
         } else if (actionType === "timepiece.keyboard-hide" && onScreenKeyboard) {
             onScreenKeyboard.hide()

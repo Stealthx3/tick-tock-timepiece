@@ -2603,6 +2603,46 @@ batterypie)
     "$TT_FAKE" key 1 sleep 400 key 1 sleep 400
     kill "$fakepower" 2>/dev/null
     ;;
+keyboardshow)
+    # KWin shows the on-screen keyboard for the window with the keyboard focus
+    # as it is asked, and drops the request when the focus moves on. On the
+    # bus, in the order KWin handles it: whom KWin gives the focus (its script
+    # calls a name nobody has), and Show's forceActivate().
+    dbus-monitor --session --profile "interface='org.kde.kwin.VirtualKeyboard',member='forceActivate'" "interface='org.ticktock.test.Focus'" >"$h/focus.log" 2>/dev/null &
+    kwin_js 'workspace.windowActivated.connect(w => callDBus("org.ticktock.test", "/", "org.ticktock.test.Focus", w && w.caption === "Field" ? "App" : "Other"));'
+    said() { awk -F '\t' '$1 == "mc" { print $8 }' "$h/focus.log"; }
+    window Field
+    clear_spot Field 40
+    for motion in 1 2; do
+        TT_MOTION_ARGS="--motion $motion" start_app
+        check "glyph-$motion" "volume|keyboard" "$(prop StatusGlyphs)"
+        clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+        for pointer in away clock; do
+            win Field "workspace.activeWindow = w;"
+            g=$(ask IconRect "string:keyboard")
+            "$TT_FAKE" move "$(cx "$g")" "$(cy "$g")" sleep 300 click left
+            waitprop OpenPie ind:keyboard
+            sleep 1
+            before=$(said | wc -l)
+            if [ "$pointer" = away ]; then
+                p=$(ask SlicePoint "string:Show keyboard")
+                "$TT_FAKE" move "$(px "$p")" "$(py "$p")" sleep 300 click left
+            else # chosen with the keys, there and back to the first slice
+                "$TT_FAKE" move "$x" "$y" sleep 300 key 106 sleep 100 key 105 sleep 100 key 28
+            fi
+            i=0
+            while [ "$i" -lt 80 ] && ! said | tail -n +$((before + 1)) | grep -q forceActivate; do sleep 0.1; i=$((i + 1)); done
+            sleep 1 # for the focus to move once more, if it does
+            check "chose-$pointer-$motion" "ind:keyboard:show:timepiece.keyboard-show" "$(prop LastActivated)"
+            check "app-has-the-keyboard-$pointer-$motion" "App|forceActivate" "$(said | tail -n +$((before + 1)) | paste -sd '|')"
+            "$TT_FAKE" move 900 300 sleep 500
+        done
+        "$TT_FAKE" move "$x" "$y" sleep 500
+        check "clock-keyboard-again-$motion" "boolean true" "$(prop ClockKeyboard)"
+        "$TT_FAKE" move 900 300 sleep 300
+        stop_app
+    done
+    ;;
 statuskey)
     # TP-15: Meta+Alt+T, through the KWin script this project installs,
     # opens the status pie; with a pie open it opens nothing over it.
