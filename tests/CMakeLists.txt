@@ -317,7 +317,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND _have_engine_qml AND _fak
         message(STATUS "tick-tock-timepiece: the e2e case tray needs KF6StatusNotifierItem and Qt Widgets; left out")
     endif()
     if(TICKTOCK_TIMEPIECE_CAN_COMMIT_STATE)
-        list(APPEND _cases traypie drag modifierdrag statuskey aim motion arrival announce parts facebeads timeformat idle)
+        list(APPEND _cases traypie drag modifierdrag statuskey keyboardshow aim motion arrival announce parts facebeads timeformat idle)
         if(TICKTOCK_TIMEPIECE_HAVE_DEVICES)
             list(APPEND _cases devices) # Solid's fake backend stands in for the devices
         endif()

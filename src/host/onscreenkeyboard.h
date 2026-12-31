@@ -40,9 +40,11 @@
 
 class QTimer;
 
-/// The longest Show waits for the pie to give the keyboard back. Should the
-/// pointer rest on the clock or a status band as the pie closes, those keep
-/// it until the pointer leaves (the clock's zoom keys).
+/// The longest Show waits for the pie to give the keyboard back, should
+/// nothing ever say so. KWin takes a few ms (docs/status/
+/// 2026-12-31-keyboard-show-hover.md): the clock and the status bands, which
+/// take the keyboard while the pointer rests on them, leave it alone after
+/// Show (Timepiece.qml, runAction).
 inline constexpr int keyboardLeftTimeoutMs = 3000;
 
 /// Runs `run` once no window of this program has the keyboard focus: at once

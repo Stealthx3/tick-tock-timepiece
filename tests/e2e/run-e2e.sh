@@ -44,6 +44,11 @@
 #              (fakepower.py): Keyboard light, Keep awake naming the app that
 #              blocks sleep and holding sleep and screen locking, the other
 #              batteries and the battery's health
+#   keyboardshow  the keyboard pie's Show keyboard, at standard and half
+#              animation speed, with the pointer away from The Timepiece and
+#              resting on the clock: KWin is asked (forceActivate) once it has
+#              given the app the keyboard back, and the app keeps it; the clock
+#              takes it again only once the pointer has left and comes back
 #   statuskey  Meta+Alt+T (the KWin script) opens the status pie (TP-15)
 #   handaa     the clock's hands anti-aliased in device pixels at scale
 #              TICKTOCK_TEST_SCALE (handaa-125, handaa-150: 1.25, 1.5)
@@ -160,6 +165,14 @@ watchdog=$!
 # it, Arch's KDE portal held The Timepiece's start).
 desktop=""
 [ "$CASE" = homemusic ] && desktop="XDG_CURRENT_DESKTOP=KDE XDG_MENU_PREFIX=plasma-"
+
+# keyboardshow: KWin's own /VirtualKeyboard, with an input method set up (one
+# that shows nothing), in tablet mode, which shows the keyboard's glyph.
+if [ "$CASE" = keyboardshow ]; then
+    printf '#!/bin/sh\nexec sleep 600\n' >"$home/input-method"; chmod +x "$home/input-method"
+    printf '[Desktop Entry]\nType=Application\nName=Test input method\nExec=%s\n' "$home/input-method" >"$home/input-method.desktop"
+    printf '[Wayland]\nInputMethod=%s\n\n[Input]\nTabletMode=on\n' "$home/input-method.desktop" >"$home/config/kwinrc"
+fi
 
 # lockoverlay: the session runs under a stand-in for the lock screen's
 # greeter, which KWin starts as its child (tests/e2e/greeter.cpp).
