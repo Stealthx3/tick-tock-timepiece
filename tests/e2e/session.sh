@@ -2606,11 +2606,28 @@ batterypie)
 keyboardshow)
     # KWin shows the on-screen keyboard for the window with the keyboard focus
     # as it is asked, and drops the request when the focus moves on. On the
-    # bus, in the order KWin handles it: whom KWin gives the focus (its script
-    # calls a name nobody has), and Show's forceActivate().
+    # bus: whom KWin gives the focus and when (its script calls a name nobody
+    # has, App_<ms> or Other_<ms>), and Show's forceActivate().
     dbus-monitor --session --profile "interface='org.kde.kwin.VirtualKeyboard',member='forceActivate'" "interface='org.ticktock.test.Focus'" >"$h/focus.log" 2>/dev/null &
-    kwin_js 'workspace.windowActivated.connect(w => callDBus("org.ticktock.test", "/", "org.ticktock.test.Focus", w && w.caption === "Field" ? "App" : "Other"));'
+    kwin_js 'workspace.windowActivated.connect(w => callDBus("org.ticktock.test", "/", "org.ticktock.test.Focus", (w && w.caption === "Field" ? "App_" : "Other_") + Date.now()));'
     said() { awk -F '\t' '$1 == "mc" { print $8 }' "$h/focus.log"; }
+    # What was said after the first $1 lines, in the order it happened, not the
+    # order it reached the bus: a thread of its own writes KWin's calls, and
+    # when that ran late the request overtook the focus change that had led to
+    # it. So a move goes by KWin's own time, the request by the time the monitor
+    # read it, never before it was made; both are the wall clock.
+    # Date.now() has whole milliseconds, rounded to the nearest: a move can be
+    # stamped up to 0.5 ms late, in the same millisecond as the request that
+    # followed it or in the next. So a move counts 0.5 ms earlier, and equal
+    # milliseconds are in order. A request less than 0.5 ms too early, or read
+    # late by the monitor, can pass; the case asks four times. A move to another
+    # window fails the check wherever it is sorted.
+    in_order() {
+        awk -F '\t' -v skip="$1" '$1 == "mc" && ++n > skip {
+            what = $8; us = $2 * 1000000
+            if (split($8, stamped, "_") == 2) { what = stamped[1]; us = stamped[2] * 1000 - 500 }
+            printf "%.0f %s\n", us, what }' "$h/focus.log" | sort -s -n -k 1,1 | cut -d ' ' -f 2 | paste -sd '|'
+    }
     window Field
     clear_spot Field 40
     for motion in 1 2; do
@@ -2634,7 +2651,7 @@ keyboardshow)
             while [ "$i" -lt 80 ] && ! said | tail -n +$((before + 1)) | grep -q forceActivate; do sleep 0.1; i=$((i + 1)); done
             sleep 1 # for the focus to move once more, if it does
             check "chose-$pointer-$motion" "ind:keyboard:show:timepiece.keyboard-show" "$(prop LastActivated)"
-            check "app-has-the-keyboard-$pointer-$motion" "App|forceActivate" "$(said | tail -n +$((before + 1)) | paste -sd '|')"
+            check "app-has-the-keyboard-$pointer-$motion" "App|forceActivate" "$(in_order "$before")"
             "$TT_FAKE" move 900 300 sleep 500
         done
         "$TT_FAKE" move "$x" "$y" sleep 500
