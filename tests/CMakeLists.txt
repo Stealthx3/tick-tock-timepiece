@@ -239,7 +239,7 @@ if(TICKTOCK_BUILD_HOST AND DBUS_RUN_SESSION_EXECUTABLE)
             ${PROJECT_SOURCE_DIR}/src/host/statusbindings.cpp ${PROJECT_SOURCE_DIR}/src/host/statussources.cpp)
         target_include_directories(timepiece_audiodevices_test PRIVATE ${PROJECT_SOURCE_DIR}/src/host)
         target_compile_definitions(timepiece_audiodevices_test PRIVATE TICKTOCK_TIMEPIECE_AUDIO_FAULTS)
-        target_link_libraries(timepiece_audiodevices_test PRIVATE Qt6::DBus Qt6::Test KF6::ConfigCore PkgConfig::WIREPLUMBER TickTock::TimepieceCore)
+        target_link_libraries(timepiece_audiodevices_test PRIVATE Qt6::DBus Qt6::Test KF6::ConfigCore PkgConfig::WIREPLUMBER PkgConfig::PIPEWIRE TickTock::TimepieceCore)
         add_test(NAME tick-tock-timepiece.host.audio-devices
             COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:timepiece_audiodevices_test>)
         set_tests_properties(tick-tock-timepiece.host.audio-devices PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)

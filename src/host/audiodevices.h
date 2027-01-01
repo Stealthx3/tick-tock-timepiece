@@ -20,7 +20,9 @@ class AudioDevices : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool available READ available NOTIFY changed)
-    /// The outputs: maps of name, label, current; by label.
+    /// The outputs: maps of name, label, current; by label. Not those whose
+    /// card says nothing is plugged in (a laptop's headphones), except the
+    /// one in use.
     Q_PROPERTY(QVariantList outputs READ outputs NOTIFY changed)
     /// There is a default output, and its mute can be read.
     Q_PROPERTY(bool hasOutput READ hasOutput NOTIFY changed)
