@@ -767,11 +767,13 @@ Item {
 
     // Holding still on the Wi-Fi, Bluetooth or Night light slice opens its
     // list or pad (decision 31, rule 4.13); a click or a stroke still flips it. TEMPORARY: The Timepiece
-    // detects the hold itself (the same 600 ms as the drag). The menu format
+    // detects the hold itself (the shared list hold; a finger's through
+    // `finger`, below). The menu format
     // change "a flip slice may carry items, which open on hold" is accepted
     // in principle (integration, 2026-11-30) and on tick-tock-pie-engine's
     // follow-up list (docs/status.md, interface needs). When the engine ships
     // it, put the lists in the flip slices' items and remove listHold.
+    property int listHoldMs: GestureValues.listHoldMs
     property string listHoldSlice: ""
     property bool listHoldFired: false
     property point listHoldAt
@@ -782,16 +784,22 @@ Item {
     property bool listHoldPressed: false
     Timer {
         id: listHold
-        interval: root.holdMs
+        interval: root.listHoldMs
         onTriggered: {
             root.listHoldFired = true
-            const which = root.listHoldSlice
-            pie.dismiss()
-            const opened = which === "nightlight" ? root.openPad("nightlight")
-                : root.openFan("list:" + (which === "brightness" ? "display" : which), false, root.statusBandRect)
-            // Back from it returns to the status fan, its slice aimed (LW-15).
-            root.backToStatus = opened ? which : ""
+            root.openHeldList(root.listHoldSlice, false)
         }
+    }
+    /// The list or pad of a held status slice, in the status pie's place.
+    /// `held`: the press goes on into the list (a finger's: it slides to an
+    /// entry and lifts there, rule 2.17). The pad is a control, not a pie: it
+    /// takes the next press.
+    function openHeldList(which, held) {
+        pie.dismiss()
+        const opened = which === "nightlight" ? openPad("nightlight")
+            : openFan("list:" + (which === "brightness" ? "display" : which), held, statusBandRect)
+        // Back from it returns to the status fan, its slice aimed (LW-15).
+        backToStatus = opened ? which : ""
     }
     /// The status slice whose hold opened the list or pad now open, or "":
     /// Back (Esc, a right-click) from there returns to the status fan with
@@ -2531,7 +2539,8 @@ Item {
     /// A tray app's menu being read (open point 23): { kind, held, from }.
     property var pendingAppMenu: null
     /// A tray icon is held down: a menu that arrives before the release
-    /// opens held, so press, drag and release still chooses.
+    /// opens held, so press, drag and release still chooses. (A finger whose
+    /// hold asked for the menu is `finger.taken` instead.)
     property bool trayIconPressed: false
     Connections {
         target: root.tray
@@ -2546,7 +2555,7 @@ Item {
                 console.info("Timepiece: nothing to open for", p.kind)
                 return
             }
-            root.openFan(p.kind, p.held && root.trayIconPressed, p.from, false, json)
+            root.openFan(p.kind, p.held && (root.trayIconPressed || finger.taken), p.from, false, json)
         }
         // The app changed its menu while its pie is open (rule 2.23): each
         // slice is replaced where it is. The engine keeps the aim, and lets
@@ -2566,6 +2575,8 @@ Item {
     // home pie (rule 4.2), so a move starts after holding still for 600 ms,
     // the same for touch and pen; the pie that opened on the press closes
     // when the move starts. (Way 2, a modifier and press-drag, is next.)
+    // A finger moves it from the clock only: its hold on a band opens what a
+    // right-click there opens (rule 2.18; `finger`, below).
     // The look and timings are plate p. 92's (artbook 5.13): the clock's ring
     // fills during the 600 ms hold; while carried the ten placements show as
     // faint dashed outlines (400 × 80 px), the nearest lit amber; let go, it
@@ -2575,7 +2586,10 @@ Item {
     // the nearest edge there. A click without a drag still opens it.
     /// "", "timepiece" or "bead": what is being dragged.
     property string dragging: ""
-    property int holdMs: 600
+    property int holdMs: GestureValues.timepieceMoveHoldMs
+    /// Past this a press is a stroke, with every pointer, pen and finger (the
+    /// gesture vocabulary's press and hold).
+    readonly property real pressSlop: GestureValues.pressHoldDistance
     property bool pressing: false
     property string pressKind: ""
     property point pressAt
@@ -2601,14 +2615,15 @@ Item {
         interval: root.holdMs
         onTriggered: root.startMove()
     }
-    function pressOn(kind, p) {
+    /// `still`: holding it does not move The Timepiece.
+    function pressOn(kind, p, still) {
         pressing = true
         pressKind = kind
         trail = []
         flickMs = 0
         pressAt = p
         dragAt = p
-        if (kind === "timepiece") holdTimer.restart()
+        if (kind === "timepiece" && !still) holdTimer.restart()
     }
     /// The hold ring (plate p. 92): 0 to 1 over the hold, while it runs.
     property real holdProgress: 0
@@ -2635,7 +2650,7 @@ Item {
         if (!pressing) return false
         dragAt = p
         if (pressKind === "bead") noteTrail(p)
-        if (dragging === "" && Math.hypot(p.x - pressAt.x, p.y - pressAt.y) > Qt.styleHints.startDragDistance) {
+        if (dragging === "" && Math.hypot(p.x - pressAt.x, p.y - pressAt.y) > pressSlop) {
             holdTimer.stop() // moved before the hold: a stroke into the pie
             if (pressKind === "bead") {
                 carrying = true
@@ -2656,7 +2671,7 @@ Item {
     /// corner the fan's apex is away from it). The engine takes a release
     /// with no position as the press's end with nothing chosen.
     function releaseToPie(p) {
-        const stroke = Math.hypot(p.x - pressAt.x, p.y - pressAt.y) > Qt.styleHints.startDragDistance
+        const stroke = Math.hypot(p.x - pressAt.x, p.y - pressAt.y) > pressSlop
         if (stroke) controls.pointerReleased(p.x, p.y)
         else releaseAsClick()
     }
@@ -2691,9 +2706,9 @@ Item {
         return true
     }
     // ---- Flicking the bead (rule 4.23) ----------------------------------
-    // PLACEHOLDER numbers: the threshold and the friction (px/s, px/s²),
-    // near a Flickable's.
-    readonly property real flickThreshold: 600
+    // The threshold is the shared flick speed (px/s). PLACEHOLDER: the
+    // friction (px/s²), near a Flickable's.
+    readonly property real flickThreshold: GestureValues.flickSpeed
     readonly property real flickDeceleration: 2500
     /// The drag's recent points ({ t, x, y }), for the release velocity.
     property var trail: []
@@ -2770,6 +2785,135 @@ Item {
             dragged("bead", controller.placement)
         }
         return what !== ""
+    }
+
+    // ---- Fingers (rules 2.17, 2.18; the gesture vocabulary) --------------
+    // A finger never makes a right-click: holding it still for the shared
+    // press and hold opens what a right-click there opens, and the same
+    // finger then slides to a slice and lifts to choose it, or lifts where it
+    // is and leaves the pie open. One press gives one result: a hold is never
+    // also a tap, and a second finger ends the first one's press with none.
+    // Not on the clock: its hold moves The Timepiece (startMove).
+    property int pressHoldMs: GestureValues.pressHoldMs
+    /// What the finger is down on: "" (nothing of The Timepiece's own),
+    /// "clock", "bead", "band", "status", "tray", "core", or "over": The
+    /// Timepiece, with a pie open.
+    property string fingerOn: ""
+    /// What its hold does: { kind, from } opens a fan, { list } a status
+    /// slice's list, { recall: true } the notifications' history; { move: true }
+    /// picks The Timepiece up, as holdTimer does; or null.
+    property var fingerHold: null
+    /// The input area a pinch of two fingers goes to, or null.
+    property var pinchOn: null
+    /// The pinch's change in log scale that is not yet a whole zoom notch.
+    /// Counted here, because the input area drops its own after a pause
+    /// (touchPinch), and two fingers that rest are still in their pinch.
+    property real pinchRest: 0
+    function pinchBy(change) {
+        if (!pinchOn) return
+        const notch = Math.log1p(GestureValues.pinchNotch)
+        pinchRest += Math.log1p(change)
+        const whole = Math.trunc(pinchRest / notch)
+        if (whole === 0) return
+        pinchRest -= whole * notch
+        // A hair over, so that rounding takes none of them away.
+        pinchOn.touchPinch(Math.expm1(whole * (notch + 1e-9)))
+    }
+    /// This press is a finger's, not the mouse's or the pen's (for the
+    /// handlers of the MouseAreas, which get all three).
+    function byFinger(mouse) { return finger.byFinger && mouse.source !== Qt.MouseEventNotSynthesized }
+    function armHold(what, ms) {
+        fingerHold = what
+        finger.arm(ms)
+    }
+    /// The finger's press ends with nothing chosen, and a pie it opened goes
+    /// (the vocabulary's rule 4).
+    function cancelFinger() {
+        holdTimer.stop()
+        fingerHold = null
+        fanOnClick = null
+        pendingAppMenu = null
+        if (dragging === "timepiece") {
+            cancelCarry()
+        } else if (dragging === "bead") {
+            beadSettling = true
+            beadSettle.restart()
+            carrying = false // glides back to where it was
+            dragging = ""
+        }
+        pressing = false
+        if (fingerOn !== "") closePie()
+        fingerOn = ""
+    }
+    FingerPress {
+        id: finger
+        objectName: "finger"
+        anchors.fill: parent
+        z: 4 // over everything; it passes on what it has not taken
+        distance: root.pressSlop
+        onBegan: {
+            root.fingerOn = ""
+            root.fingerHold = null
+            root.pinchOn = null
+            root.pinchRest = 0
+        }
+        onHeld: {
+            const hold = root.fingerHold
+            root.fingerHold = null
+            if (!hold) return
+            if (hold.move) { // the clock keeps the press, and carries on with it
+                root.startMove()
+                return
+            }
+            root.pressing = false // before take(), whose cancel would end it as a click or a drop
+            root.fanOnClick = null
+            take() // whatever it pressed: no tap too
+            if (hold.recall) {
+                root.recallMenuRequested()
+            } else if (hold.list) {
+                root.openHeldList(hold.list, true)
+            } else {
+                root.closePie()
+                root.openFan(hold.kind, true, hold.from)
+            }
+        }
+        // The pie the hold opened. A control in its place (the Night light
+        // pad) takes the next press, not this one.
+        onMoved: (x, y) => { if (pie.open && !controls.controlActive) controls.pointerMoved(x, y) }
+        onLifted: (x, y) => {
+            if (!pie.open || controls.controlActive) return
+            if (strayed) controls.pointerReleased(x, y)
+            else root.releaseAsClick()
+        }
+        onSecondFinger: (first, second) => {
+            if (taken) {
+                // In the pie its hold opened: the pie stays, and is zoomed.
+                root.pendingAppMenu = null
+                if (pie.open) root.releaseAsClick()
+                root.pinchOn = input
+                return
+            }
+            if (pie.open && root.fingerOn === "") return // the input layer's own two fingers
+            // On the bare clock, with either finger or between them (the clock
+            // is smaller than two fingertips), they zoom it. Not once the
+            // first one has moved on: a stroke, or a carry.
+            const middle = Qt.point((first.x + second.x) / 2, (first.y + second.y) / 2)
+            const onClock = root.shown && !strayed && root.dragging === "" && root.fingerOn !== "over"
+                && [first, second, middle].some(p => root.onClockPlate(p.x, p.y))
+            root.cancelFinger()
+            take()
+            if (onClock) root.pinchOn = clockZoomInput
+        }
+        onPinched: (change) => root.pinchBy(change)
+        onLost: {
+            root.fingerHold = null
+            if (taken) {
+                root.pendingAppMenu = null
+                if (pie.open && !controls.controlActive) root.releaseAsClick()
+            } else if (root.fingerOn !== "") {
+                root.cancelFinger()
+            }
+        }
     }
 
     // What The Timepiece runs itself; everything is also reported (activated).
@@ -3201,7 +3345,11 @@ Item {
                             return
                         }
                         const r = mapToItem(root, 0, 0, width, height)
-                        if (mouse.button === Qt.LeftButton) root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y))
+                        // A finger's press opens what its hold would: the
+                        // status pie, which stays open past the hold.
+                        const touch = root.byFinger(mouse)
+                        if (touch) root.fingerOn = "band"
+                        if (mouse.button === Qt.LeftButton) root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y), touch)
                         if (band.holdsStatus && mouse.button === Qt.LeftButton && (mouse.modifiers & root.moveModifier)) {
                             root.fanOnClick = { kind: "status", from: r } // a move, or a click (open point 45)
                         } else if (band.holdsStatus) {
@@ -3468,7 +3616,13 @@ Item {
                             root.finishClosing() // its pie opens from where it belongs
                             const r = mapToItem(root, 0, 0, width, height)
                             const id = icon.entry.id
-                            root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y))
+                            const touch = root.byFinger(mouse)
+                            root.pressOn("timepiece", mapToItem(root, mouse.x, mouse.y), touch)
+                            if (touch) {
+                                // As a right-click, which the band below takes.
+                                root.fingerOn = "status"
+                                root.armHold({ kind: "status", from: root.statusBandRect }, root.pressHoldMs)
+                            }
                             if (mouse.modifiers & root.moveModifier) root.fanOnClick = { kind: "ind:" + id, from: r }
                             else root.openIndicator(id, true, r)
                         }
@@ -3485,28 +3639,49 @@ Item {
                         onCanceled: root.pressReleased(root.dragAt)
                     }
                     // Tray apps (rule 4.14): a click activates the app; a
-                    // right-click opens its own menu as a fan from the icon.
+                    // right-click, or a finger held on it, opens its own menu
+                    // as a fan from the icon. So a finger activates as it
+                    // lifts, where the mouse does on the press.
                     MouseArea {
                         id: iconArea
                         anchors.fill: parent
                         enabled: icon.entry.kind === "tray" && root.shown && !slot.away
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        function activate(mouse) {
+                            if (!root.tray) return
+                            const g = mapToGlobal(mouse.x, mouse.y)
+                            root.tray.activate(icon.entry.id, Math.round(g.x), Math.round(g.y))
+                            root.trayActivated(icon.entry.id)
+                        }
                         onPressed: (mouse) => {
                             root.controller.noteActivity()
                             root.finishClosing()
                             const r = mapToItem(root, 0, 0, width, height)
+                            const touch = root.byFinger(mouse)
+                            if (touch) {
+                                root.fingerOn = "tray"
+                                root.pressAt = mapToItem(root, mouse.x, mouse.y)
+                            }
                             if (mouse.button === Qt.RightButton || icon.entry.itemIsMenu) {
-                                root.openFan("app:" + icon.entry.id, mouse.button === Qt.RightButton, r)
-                            } else if (root.tray) {
-                                const g = mapToGlobal(mouse.x, mouse.y)
-                                root.tray.activate(icon.entry.id, Math.round(g.x), Math.round(g.y))
-                                root.trayActivated(icon.entry.id)
+                                root.openFan("app:" + icon.entry.id, mouse.button === Qt.RightButton || touch, r)
+                            } else if (touch) {
+                                root.armHold({ kind: "app:" + icon.entry.id, from: r }, root.pressHoldMs)
+                            } else {
+                                activate(mouse)
                             }
                         }
                         onPressedChanged: root.trayIconPressed = pressed
                         onPositionChanged: (mouse) => { if (pie.open) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerMoved(p.x, p.y) } }
-                        onReleased: (mouse) => { if (pie.open && mouse.button === Qt.RightButton) { const p = mapToItem(root, mouse.x, mouse.y); controls.pointerReleased(p.x, p.y) } }
+                        onReleased: (mouse) => {
+                            const p = mapToItem(root, mouse.x, mouse.y)
+                            if (root.byFinger(mouse)) {
+                                if (pie.open) root.releaseToPie(p)
+                                else if (!icon.entry.itemIsMenu && !finger.strayed) activate(mouse)
+                            } else if (pie.open && mouse.button === Qt.RightButton) {
+                                controls.pointerReleased(p.x, p.y)
+                            }
+                        }
                     }
                 }
             }
@@ -3612,7 +3787,12 @@ Item {
                     enabled: root.shown
                     hoverEnabled: true
                     acceptedButtons: coreButton.isRecall ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
-                    onPressed: coreHint.dismiss()
+                    onPressed: (mouse) => {
+                        coreHint.dismiss()
+                        if (!root.byFinger(mouse)) return
+                        root.fingerOn = "core"
+                        if (coreButton.isRecall) root.armHold({ recall: true }, root.pressHoldMs)
+                    }
                     onClicked: (mouse) => {
                         root.controller.noteActivity()
                         if (!coreButton.isRecall) {
@@ -3782,6 +3962,7 @@ Item {
                     root.controller.noteActivity()
                     clockTip.dismiss()
                     const at = mapToItem(root, mouse.x, mouse.y)
+                    if (root.byFinger(mouse)) root.fingerOn = root.presence === "bead" ? "bead" : "clock"
                     if (root.presence === "bead") {
                         // Click opens it, click, hold and drag moves it (rule 4.18);
                         // a right-click opens the Timepiece pie, as on the clock
@@ -3792,6 +3973,9 @@ Item {
                     }
                     if (mouse.button === Qt.LeftButton) {
                         root.pressOn("timepiece", at)
+                        // By the touch's own times too: a slide that is
+                        // handled before the timer is no stroke into home.
+                        if (root.byFinger(mouse)) root.armHold({ move: true }, root.holdMs)
                         if (mouse.modifiers & root.moveModifier) root.fanOnClick = { kind: "home" } // a move, or a click (open point 45)
                         else root.openFan("home", true) // rule 4.2: press, drag and release chooses
                     } else {
@@ -4016,7 +4200,7 @@ Item {
                 const p = root.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
                 const e = root.controller.edge
                 const inward = e === "bottom" ? start.y - p.y : e === "top" ? p.y - start.y : e === "left" ? p.x - start.x : start.x - p.x
-                if (inward > Qt.styleHints.startDragDistance) {
+                if (inward > root.pressSlop) {
                     root.controller.setSliverRevealed(true)
                     touchFold.restart()
                 }
@@ -4077,11 +4261,13 @@ Item {
             // whose pie is open closes it, like a Start button; a click on
             // the other one switches to its pie. Where the pie covers them,
             // the click is the pie's.
+            const touch = root.byFinger(mouse)
             const covered = root.pieCovers(mouse.x, mouse.y)
             const onClock = !covered && onTimepiece(mouse.x, mouse.y, root.clockRect)
             const indicator = covered ? "" : root.indicatorAt(mouse.x, mouse.y)
             if (indicator !== "") {
                 const same = root.openPie === "ind:" + indicator
+                if (touch) pressedBy(mouse)
                 pie.dismiss()
                 if (!same) root.openIndicator(indicator, true)
                 return
@@ -4090,6 +4276,7 @@ Item {
             if (onClock || onBand) {
                 const kind = onClock ? "home" : "status"
                 const same = kind === root.openPie
+                if (touch) pressedBy(mouse)
                 pie.dismiss()
                 if (!same) root.openFan(kind, true)
                 return
@@ -4098,24 +4285,47 @@ Item {
             // press goes on to the input layer, and the hold is watched on
             // the pie (listHold).
             root.listHoldFired = false
+            // A finger aims nothing before it presses, as a mouse does by
+            // pointing. Aimed where it is, its hold also opens the menu of an
+            // app in the Tray apps ring, as a right press there does (LW-13).
+            if (touch && !controls.controlActive) {
+                controls.pointerMoved(mouse.x, mouse.y)
+                const app = root.trayItemAimed()
+                if (app !== "") {
+                    const r = root.iconRect(app)
+                    root.armHold({ kind: "app:" + app, from: r.width > 0 ? r : root.statusBandRect }, root.pressHoldMs)
+                }
+            }
             const aimed = root.openPie === "status" && pie.levels.length === 1 && !controls.controlActive ? root.aimedSliceId() : ""
             if (aimed === "wifi" || aimed === "bluetooth" || aimed === "nightlight" || (aimed === "brightness" && root.displayList)) {
                 // The networks are read from the press on, so the list is
                 // often in by the time the hold opens it (open point 46).
                 if (aimed === "wifi" && root.network) root.network.scan()
-                root.listHoldSlice = aimed
-                root.listHoldAt = Qt.point(mouse.x, mouse.y)
-                root.listHoldPressed = false
-                listHold.restart()
+                if (touch) {
+                    root.armHold({ list: aimed }, root.listHoldMs)
+                } else {
+                    root.listHoldSlice = aimed
+                    root.listHoldAt = Qt.point(mouse.x, mouse.y)
+                    root.listHoldPressed = false
+                    listHold.restart()
+                }
             }
             mouse.accepted = false
         }
+        // A finger that switched to another pie chooses there in the same
+        // stroke. (The mouse's stroke ends with its press here, as before.)
+        function pressedBy(mouse) {
+            root.fingerOn = "over"
+            root.pressAt = Qt.point(mouse.x, mouse.y)
+        }
+        onPositionChanged: (mouse) => { if (root.fingerOn === "over" && root.byFinger(mouse) && pie.open) controls.pointerMoved(mouse.x, mouse.y) }
+        onReleased: (mouse) => { if (root.fingerOn === "over" && root.byFinger(mouse) && pie.open) root.releaseToPie(Qt.point(mouse.x, mouse.y)) }
     }
     // The hold ends early when the press is let go or the pointer moves away.
     Connections {
         target: pie
         function onPointerChanged() {
-            if (listHold.running && Math.hypot(pie.pointer.x - root.listHoldAt.x, pie.pointer.y - root.listHoldAt.y) > Qt.styleHints.startDragDistance)
+            if (listHold.running && Math.hypot(pie.pointer.x - root.listHoldAt.x, pie.pointer.y - root.listHoldAt.y) > root.pressSlop)
                 listHold.stop()
         }
         function onChanged() {

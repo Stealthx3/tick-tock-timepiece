@@ -19,6 +19,7 @@
 #include <QJsonObject>
 #include <QPainterPath>
 #include <QPointer>
+#include <QPointingDevice>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlListReference>
@@ -35,6 +36,8 @@
 #endif
 #include <QRegularExpression>
 #include <QTest>
+#include <QThread>
+#include <QTouchEvent>
 #include <QtMath>
 #include <QWheelEvent>
 
@@ -126,6 +129,85 @@ QRectF inkOf(QQuickItem *text)
     outline.addText(0, 0, font, text->property("text").toString());
     return outline.boundingRect().translated(0, text->baselineOffset());
 }
+/// A finger on the window, and a second one.
+class Finger
+{
+public:
+    explicit Finger(QQuickWindow *window)
+        : m_window(window)
+        , m_screen(QTest::createTouchDevice(QInputDevice::DeviceType::TouchScreen))
+    {
+    }
+    void press(QPoint p)
+    {
+        QTest::touchEvent(m_window, m_screen.get()).press(0, p);
+        m_at = p;
+        QTest::qWait(20);
+    }
+    void move(QPoint p)
+    {
+        const QPoint from = m_at;
+        for (int i = 1; i <= 6; ++i) {
+            m_at = from + (p - from) * i / 6;
+            QTest::touchEvent(m_window, m_screen.get()).move(0, m_at);
+            QTest::qWait(10);
+        }
+        QTest::qWait(30); // Qt Quick gives a finger's moves on with the next frame
+    }
+    void lift()
+    {
+        QTest::touchEvent(m_window, m_screen.get()).release(0, m_at);
+        QTest::qWait(20);
+    }
+    void tap(QPoint p)
+    {
+        press(p);
+        lift();
+    }
+    void second(QPoint p)
+    {
+        QTest::touchEvent(m_window, m_screen.get()).move(0, m_at).press(1, p);
+        m_second = p;
+        QTest::qWait(20);
+    }
+    void both(QPoint a, QPoint b)
+    {
+        QTest::touchEvent(m_window, m_screen.get()).press(0, a).press(1, b);
+        m_at = a;
+        m_second = b;
+        QTest::qWait(20);
+    }
+    void pinch(QPoint a, QPoint b)
+    {
+        const QPoint fromA = m_at, fromB = m_second;
+        for (int i = 1; i <= 10; ++i) {
+            m_at = fromA + (a - fromA) * i / 10;
+            m_second = fromB + (b - fromB) * i / 10;
+            QTest::touchEvent(m_window, m_screen.get()).move(0, m_at).move(1, m_second);
+            QTest::qWait(10);
+        }
+        QTest::qWait(30);
+    }
+    void liftBoth()
+    {
+        QTest::touchEvent(m_window, m_screen.get()).move(0, m_at).release(1, m_second);
+        QTest::qWait(20);
+        lift();
+    }
+    /// The compositor takes the touch, as KWin does for a swipe of its own.
+    void lose()
+    {
+        QTouchEvent cancel(QEvent::TouchCancel, m_screen.get());
+        QCoreApplication::sendEvent(m_window, &cancel);
+        QTest::qWait(20);
+    }
+
+private:
+    QQuickWindow *m_window;
+    std::unique_ptr<QPointingDevice> m_screen;
+    QPoint m_at;
+    QPoint m_second;
+};
 } // namespace
 
 /// A picture of the window for the maintainer, when TICKTOCK_TEST_KEEP
@@ -2925,7 +3007,7 @@ private Q_SLOTS:
         QObject *display = m_root->property("display").value<QObject *>();
         QObject *pie = m_view->property("pie").value<QObject *>();
         m_view->setProperty("display", QVariant::fromValue(display));
-        m_view->setProperty("holdMs", 150);
+        m_view->setProperty("listHoldMs", 150);
         auto reset = qScopeGuard([&] {
             if (pie->property("open").toBool()) {
                 QMetaObject::invokeMethod(pie, "dismiss");
@@ -2933,7 +3015,6 @@ private Q_SLOTS:
             display->setProperty("mode", QStringLiteral("extend"));
             display->setProperty("rotationLocked", false);
             m_view->setProperty("display", QVariant::fromValue<QObject *>(nullptr));
-            m_view->setProperty("holdMs", 600);
         });
         const auto labels = [&] {
             QStringList out;
@@ -3415,7 +3496,7 @@ private Q_SLOTS:
         QObject *bluetooth = m_root->property("bluetooth").value<QObject *>();
         m_view->setProperty("network", QVariant::fromValue(network));
         m_view->setProperty("bluetooth", QVariant::fromValue(bluetooth));
-        m_view->setProperty("holdMs", 150);
+        m_view->setProperty("listHoldMs", 150);
         QTest::qWait(700); // the band grows by the Bluetooth glyph
         QObject *pie = m_view->property("pie").value<QObject *>();
         const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
@@ -5218,6 +5299,635 @@ private Q_SLOTS:
         QMetaObject::invokeMethod(pie, "dismiss");
         QTest::mouseClick(w, Qt::LeftButton, {}, clock);
         QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
+    }
+
+    // The gesture vocabulary's shared values (tick-tock-input, matrix format
+    // 16), and what the mouse gets of them: a press is a stroke past 12 px,
+    // where Qt's own drag distance is 10.
+    void gestureValuesAreTheSharedOnes()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQmlComponent c(&m_engine);
+        c.setData("import QtQml\nimport org.ticktock.input\nQtObject { readonly property var v: GestureValues }", QUrl(QStringLiteral("file:///values.qml")));
+        std::unique_ptr<QObject> holder(c.create());
+        QVERIFY2(holder, qPrintable(c.errorString()));
+        const QObject *shared = holder->property("v").value<QObject *>();
+        QVERIFY(shared);
+        const std::pair<const char *, const char *> same[] = {{"holdMs", "timepieceMoveHoldMs"},
+                                                              {"listHoldMs", "listHoldMs"},
+                                                              {"pressHoldMs", "pressHoldMs"},
+                                                              {"pressSlop", "pressHoldDistance"},
+                                                              {"flickThreshold", "flickSpeed"}};
+        for (const auto &[mine, theirs] : same) {
+            QVERIFY2(m_view->property(mine).isValid(), mine);
+            QCOMPARE(m_view->property(mine).toDouble(), shared->property(theirs).toDouble());
+        }
+        QCOMPARE(m_view->property("holdMs").toInt(), 600);
+        QCOMPARE(m_view->property("listHoldMs").toInt(), 500);
+        QCOMPARE(m_view->property("pressSlop").toDouble(), 12.0);
+        // The mouse, with the move modifier: 11 px is a click still, 13 a move.
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        QTest::mousePress(w, Qt::LeftButton, Qt::MetaModifier, clock);
+        QTest::mouseEvent(QTest::MouseMove, w, Qt::NoButton, Qt::MetaModifier, clock + QPoint(0, -11));
+        QCOMPARE(m_view->property("dragging").toString(), QString());
+        QTest::mouseEvent(QTest::MouseMove, w, Qt::NoButton, Qt::MetaModifier, clock + QPoint(0, -13));
+        QCOMPARE(m_view->property("dragging").toString(), QStringLiteral("timepiece"));
+        QTest::mouseRelease(w, Qt::LeftButton, Qt::MetaModifier, clock);
+    }
+
+    // A finger held on Wi-Fi, Bluetooth or Night light in the status pie
+    // opens its list (the vocabulary's list hold, 500 ms), as the mouse does;
+    // it slides to an entry and lifts to choose it (rule 2.17), or lifts where
+    // it is and leaves the list open. A tap and a stroke still flip it.
+    void fingerHoldOpensTheLists()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQml
+            import org.ticktock.controls
+            QtObject {
+                property list<QtObject> all: [
+                    MemoryBinding { bindingId: "wifi"; current: 1; step: 1 },
+                    MemoryBinding { bindingId: "bluetooth"; current: 0; step: 1 },
+                    MemoryBinding { bindingId: "night-light-on"; current: 1; step: 1 },
+                    MemoryBinding { bindingId: "night-light"; kind: "pair"; current: 0.8; current2: 0.3; step: 0.05 }
+                ]
+            }
+        )", QUrl(QStringLiteral("file:///fingerflips.qml")));
+        std::unique_ptr<QObject> holder(c.create());
+        QVERIFY2(holder, qPrintable(c.errorString()));
+        QQmlListReference list(holder.get(), "all");
+        QList<QObject *> bs{list.at(0), list.at(1), list.at(2), list.at(3)};
+        m_view->setProperty("bindings", QVariant::fromValue(bs));
+        const auto clear = qScopeGuard([&] { m_view->setProperty("bindings", QVariant()); });
+        QObject *network = m_root->property("network").value<QObject *>();
+        QObject *bluetooth = m_root->property("bluetooth").value<QObject *>();
+        m_view->setProperty("network", QVariant::fromValue(network));
+        m_view->setProperty("bluetooth", QVariant::fromValue(bluetooth));
+        QTest::qWait(700); // the band grows by the Bluetooth glyph
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QObject *controls = m_view->property("controls").value<QObject *>();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
+        const auto openPie = [&] { return m_view->property("openPie").toString(); };
+        Finger finger(w);
+        const auto openStatus = [&] {
+            QMetaObject::invokeMethod(pie, "dismiss");
+            finger.tap(band);
+            QTRY_COMPARE(openPie(), QStringLiteral("status"));
+        };
+
+        // Held, and lifted where it is: the list stays, nothing is flipped.
+        openStatus();
+        finger.press(slicePoint(pie, QStringLiteral("Bluetooth")));
+        QTest::qWait(250);
+        QCOMPARE(openPie(), QStringLiteral("status")); // not before its time
+        QTRY_COMPARE(openPie(), QStringLiteral("list:bluetooth"));
+        QTest::qWait(200);
+        finger.lift();
+        QTest::qWait(100);
+        QCOMPARE(openPie(), QStringLiteral("list:bluetooth"));
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Headset|Mouse"));
+        QVERIFY(!pie->property("held").toBool());
+        QCOMPARE(bs.at(1)->property("value").toDouble(), 0.0);
+        QCOMPARE(bluetooth->property("lastToggled").toString(), QString());
+        // The list takes the next tap.
+        finger.tap(slicePoint(pie, QStringLiteral("Headset")));
+        QTRY_COMPARE(bluetooth->property("lastToggled").toString(), QStringLiteral("/org/bluez/hci0/dev_1"));
+
+        // In one stroke: held, slid to Mouse, lifted.
+        openStatus();
+        finger.press(slicePoint(pie, QStringLiteral("Bluetooth")));
+        QTRY_COMPARE(openPie(), QStringLiteral("list:bluetooth"));
+        finger.move(slicePoint(pie, QStringLiteral("Mouse")));
+        QCOMPARE(bluetooth->property("lastToggled").toString(), QStringLiteral("/org/bluez/hci0/dev_1")); // not by moving
+        finger.lift();
+        QTRY_COMPARE(bluetooth->property("lastToggled").toString(), QStringLiteral("/org/bluez/hci0/dev_2"));
+        QCOMPARE(bs.at(1)->property("value").toDouble(), 0.0);
+
+        // Wi-Fi: its scan starts with the press, and the list that fills in
+        // under the finger is still chosen from in the same stroke.
+        openStatus();
+        const int scans = network->property("scans").toInt();
+        finger.press(slicePoint(pie, QStringLiteral("Wi-Fi")));
+        QCOMPARE(network->property("scans").toInt(), scans + 1);
+        QTRY_COMPARE(openPie(), QStringLiteral("list:wifi"));
+        QMetaObject::invokeMethod(network, "answerScan");
+        QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Home|Cafe"));
+        finger.move(slicePoint(pie, QStringLiteral("Cafe")));
+        finger.lift();
+        QTRY_COMPARE(network->property("lastConnect").toString(), QStringLiteral("Cafe"));
+        QCOMPARE(bs.at(0)->property("value").toDouble(), 1.0);
+
+        // Night light: its pad, which the rest of the press does not turn.
+        openStatus();
+        const QPoint night = slicePoint(pie, QStringLiteral("Night light"));
+        finger.press(night);
+        QTRY_COMPARE(openPie(), QStringLiteral("pad:nightlight"));
+        finger.move(night + QPoint(60, -40));
+        finger.lift();
+        QTRY_COMPARE(controls->property("activeType").toString(), QStringLiteral("hub-pad"));
+        QCOMPARE(bs.at(2)->property("value").toDouble(), 1.0);
+        QCOMPARE(bs.at(3)->property("value").toDouble(), 0.8);
+        controls->metaObject()->invokeMethod(controls, "back");
+        QTRY_COMPARE(openPie(), QStringLiteral("status")); // LW-15
+
+        // A tap flips, and so does a stroke that ends on it, however long.
+        openStatus();
+        finger.tap(slicePoint(pie, QStringLiteral("Bluetooth")));
+        QTRY_COMPARE(bs.at(1)->property("value").toDouble(), 1.0);
+        QCOMPARE(openPie(), QStringLiteral("status"));
+        const QPoint blue = slicePoint(pie, QStringLiteral("Bluetooth"));
+        finger.press(blue);
+        finger.move(blue + QPoint(0, -14));
+        QTest::qWait(700);
+        QCOMPARE(openPie(), QStringLiteral("status"));
+        finger.lift();
+        QTRY_COMPARE(bs.at(1)->property("value").toDouble(), 0.0);
+        QMetaObject::invokeMethod(pie, "dismiss");
+    }
+
+    // The matrix's touch row: a pinch on the bare Timepiece zooms it. The
+    // second finger cancels the first one's press, so home does not open and
+    // the clock does not move.
+    void pinchZoomsTheClock()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const auto zoom = [&] { return m_view->property("zoomScale").toDouble(); };
+        const auto reset = qScopeGuard([&] { QMetaObject::invokeMethod(m_view, "resetZooms"); });
+        const QString placement = m_controller->property("placement").toString();
+        QSignalSpy activated(m_view, SIGNAL(activated(QString, QVariant, QString, QVariant)));
+        const double before = zoom();
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        Finger finger(w);
+
+        // One finger after the other. Apart to twice as far: six notches of 12%.
+        finger.press(clock);
+        finger.second(clock + QPoint(0, -100));
+        QVERIFY(!pie->property("open").toBool());
+        finger.pinch(clock, clock + QPoint(0, -205));
+        QCOMPARE(qRound(std::log(zoom() / before) / std::log(1.12)), 6);
+        // Held on past the move's 600 ms: nothing is carried.
+        QTest::qWait(700);
+        QCOMPARE(m_view->property("dragging").toString(), QString());
+        finger.liftBoth();
+        QVERIFY(!pie->property("open").toBool());
+        QVERIFY(!m_view->property("pressing").toBool());
+        QVERIFY(!m_controller->property("held").toBool());
+        QCOMPARE(m_controller->property("placement").toString(), placement);
+
+        // Both at once, and together again: back to where it was, and no fan
+        // opened even for a moment.
+        const int fans = m_view->property("fansOpened").toInt();
+        finger.both(clock, clock + QPoint(0, -205));
+        QVERIFY(!pie->property("open").toBool());
+        finger.pinch(clock, clock + QPoint(0, -100));
+        QVERIFY(qAbs(zoom() - before) < 0.01);
+        finger.liftBoth();
+        QCOMPARE(m_view->property("fansOpened").toInt(), fans);
+
+        // The clock is smaller than two fingertips: with it between them too.
+        const QRectF recall = m_view->property("recallRect").toRectF(), overview = m_view->property("overviewRect").toRectF();
+        QSignalSpy clicked(m_view, SIGNAL(recallClicked()));
+        finger.press(recall.center().toPoint());
+        finger.second(overview.center().toPoint());
+        finger.pinch(recall.center().toPoint() - QPoint(60, 0), overview.center().toPoint() + QPoint(60, 0));
+        QVERIFY(zoom() > before * 1.2);
+        finger.liftBoth();
+        QCOMPARE(clicked.size(), 0);
+        QCOMPARE(activated.size(), 0);
+
+        // Two fingers that rest on the way lose nothing of a notch: 1.1 twice
+        // is one (1.12), and the input layer forgets its own part in 300 ms.
+        QMetaObject::invokeMethod(m_view, "resetZooms");
+        finger.press(clock);
+        finger.second(clock + QPoint(0, -100));
+        finger.pinch(clock, clock + QPoint(0, -110));
+        QCOMPARE(zoom(), before);
+        QTest::qWait(400);
+        finger.pinch(clock, clock + QPoint(0, -121));
+        QCOMPARE(qRound(std::log(zoom() / before) / std::log(1.12)), 1);
+        finger.liftBoth();
+
+        // And the clock is the home pie's button again, tapped and stroked.
+        QMetaObject::invokeMethod(m_view, "resetZooms");
+        QCOMPARE(zoom(), before);
+        finger.tap(clock);
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
+        QMetaObject::invokeMethod(pie, "dismiss");
+        finger.press(clock);
+        const QStringList slices = labels(pie);
+        QVERIFY(!slices.isEmpty());
+        finger.move(slicePoint(pie, slices.first()));
+        finger.lift();
+        QVERIFY(activated.size() == 1 || pie->property("levels").toList().size() == 2);
+        QMetaObject::invokeMethod(pie, "dismiss");
+    }
+
+    // Rule 2.18 for the tray apps: a finger held on one opens its menu and
+    // does not activate it; it slides to an entry and lifts there, or lifts
+    // where it is. A tap activates it, once.
+    void fingerHoldOnATrayApp()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const QString id = QStringLiteral("app/StatusNotifierItem");
+        const QString menu = QStringLiteral("app:") + id;
+        QSignalSpy activated(m_view, SIGNAL(trayActivated(QString)));
+        const auto openPie = [&] { return m_view->property("openPie").toString(); };
+        const auto iconAt = [&] {
+            QVariant r;
+            QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id));
+            return r.toRectF().center().toPoint();
+        };
+        Finger finger(w);
+
+        // Held, lifted where it is.
+        finger.press(iconAt());
+        QCOMPARE(activated.size(), 0);
+        QTRY_COMPARE(openPie(), menu);
+        QTest::qWait(300);
+        finger.lift();
+        QTest::qWait(100);
+        QCOMPARE(openPie(), menu);
+        QCOMPARE(labels(pie).join(u'|'), QStringLiteral("Open|Mute"));
+        QVERIFY(!pie->property("held").toBool());
+        QCOMPARE(activated.size(), 0);
+        QCOMPARE(tray->property("lastEvent").toString(), QString());
+        QMetaObject::invokeMethod(pie, "dismiss");
+
+        // In one stroke.
+        finger.press(iconAt());
+        QTRY_COMPARE(openPie(), menu);
+        finger.move(slicePoint(pie, QStringLiteral("Open")));
+        QCOMPARE(tray->property("lastEvent").toString(), QString());
+        finger.lift();
+        QTRY_COMPARE(tray->property("lastEvent").toString(), id + QStringLiteral(":1"));
+        QVERIFY(!pie->property("open").toBool());
+        QCOMPARE(activated.size(), 0);
+
+        // A menu that comes only after the lift stays open, and the lift was no tap.
+        tray->setProperty("holdAnswer", true);
+        finger.press(iconAt());
+        QTRY_COMPARE(m_view->property("pendingAppMenu").toMap().value(QStringLiteral("kind")).toString(), menu);
+        finger.lift();
+        QMetaObject::invokeMethod(tray, "answer");
+        QTRY_COMPARE(openPie(), menu);
+        QVERIFY(!pie->property("held").toBool());
+        tray->setProperty("holdAnswer", false);
+        QMetaObject::invokeMethod(pie, "dismiss");
+        // An app with no menu: a right-click gives nothing, and so does a hold.
+        tray->setProperty("noMenuFor", id);
+        finger.press(iconAt());
+        QTest::qWait(700);
+        finger.lift();
+        QVERIFY(!pie->property("open").toBool());
+        QCOMPARE(activated.size(), 0);
+        tray->setProperty("noMenuFor", QString());
+
+        // On a busy computer the lift comes with the hold's timer still
+        // waiting: the touch's own times make it a hold.
+        finger.press(iconAt());
+        QThread::msleep(700);
+        finger.lift();
+        QTRY_COMPARE(openPie(), menu);
+        QCOMPARE(activated.size(), 0);
+        QMetaObject::invokeMethod(pie, "dismiss");
+
+        // A tap activates it once; a stroke away from it does nothing.
+        finger.tap(iconAt());
+        QCOMPARE(activated.size(), 1);
+        QCOMPARE(tray->property("lastActivated").toString(), id);
+        finger.press(iconAt());
+        finger.move(iconAt() + QPoint(0, -60));
+        QTest::qWait(700);
+        finger.lift();
+        QCOMPARE(activated.size(), 1);
+        QVERIFY(!pie->property("open").toBool());
+        // The mouse activates on its press, as before, with a finger used last.
+        QTest::mousePress(w, Qt::LeftButton, {}, iconAt());
+        QCOMPARE(activated.size(), 2);
+        QTest::mouseRelease(w, Qt::LeftButton, {}, iconAt());
+        QCOMPARE(activated.size(), 2);
+
+        // An app that is only a menu: the press opens it, and a stroke chooses.
+        QVariantList items = tray->property("items").toList();
+        QVariantMap item = items.first().toMap();
+        item.insert(QStringLiteral("itemIsMenu"), true);
+        tray->setProperty("items", QVariantList{item});
+        tray->setProperty("lastEvent", QString());
+        finger.tap(iconAt());
+        QTRY_COMPARE(openPie(), menu);
+        QTest::qWait(50);
+        QCOMPARE(openPie(), menu);
+        QMetaObject::invokeMethod(pie, "dismiss");
+        finger.press(iconAt());
+        QTRY_COMPARE(openPie(), menu);
+        finger.move(slicePoint(pie, QStringLiteral("Open")));
+        finger.lift();
+        QTRY_COMPARE(tray->property("lastEvent").toString(), id + QStringLiteral(":1"));
+        QCOMPARE(activated.size(), 2);
+    }
+
+    // The same in the Tray apps ring, where a right press opens the app's
+    // menu (LW-13).
+    void fingerHoldInTheTrayAppsRing()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const QString id = QStringLiteral("app/StatusNotifierItem");
+        const QString menu = QStringLiteral("app:") + id;
+        QSignalSpy activated(m_view, SIGNAL(trayActivated(QString)));
+        const auto openPie = [&] { return m_view->property("openPie").toString(); };
+        Finger finger(w);
+        const auto openRing = [&] {
+            finger.tap(bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
+            QTRY_COMPARE(openPie(), QStringLiteral("status"));
+            finger.tap(slicePoint(pie, QStringLiteral("Tray apps")));
+            QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("App"));
+        };
+        openRing();
+        finger.press(slicePoint(pie, QStringLiteral("App")));
+        QTRY_COMPARE(openPie(), menu);
+        QTest::qWait(200);
+        finger.lift();
+        QTest::qWait(100);
+        QCOMPARE(openPie(), menu);
+        QCOMPARE(activated.size(), 0);
+        QMetaObject::invokeMethod(pie, "dismiss");
+        openRing();
+        finger.press(slicePoint(pie, QStringLiteral("App")));
+        QTRY_COMPARE(openPie(), menu);
+        finger.move(slicePoint(pie, QStringLiteral("Open")));
+        finger.lift();
+        QTRY_COMPARE(tray->property("lastEvent").toString(), id + QStringLiteral(":1"));
+        QCOMPARE(activated.size(), 0);
+        // A tap still activates it.
+        openRing();
+        finger.tap(slicePoint(pie, QStringLiteral("App")));
+        QTRY_COMPARE(activated.size(), 1);
+        // Held on any other slice and lifted, it goes back, as before.
+        finger.tap(bandPoint(m_view->property("statusBandRect").toRectF()).toPoint());
+        QTRY_COMPARE(openPie(), QStringLiteral("status"));
+        finger.press(slicePoint(pie, QStringLiteral("Battery")));
+        QTest::qWait(700);
+        QCOMPARE(openPie(), QStringLiteral("status"));
+        finger.lift();
+        QTRY_VERIFY(!pie->property("open").toBool());
+    }
+
+    // Rule 2.18 on the status band, its icons and the recall button: what a
+    // right-click there gives. The Timepiece is moved from the clock only.
+    void fingerHoldOnTheBandAndRecall()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QSignalSpy activated(m_view, SIGNAL(activated(QString, QVariant, QString, QVariant)));
+        const auto openPie = [&] { return m_view->property("openPie").toString(); };
+        const auto iconAt = [&] {
+            QVariant r;
+            QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("volume")));
+            return r.toRectF().center().toPoint();
+        };
+        Finger finger(w);
+        // The band beside its icons: the status pie, past the 600 ms of a move.
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
+        finger.press(band);
+        QTest::qWait(800);
+        QCOMPARE(m_view->property("dragging").toString(), QString());
+        QCOMPARE(openPie(), QStringLiteral("status"));
+        finger.lift();
+        QTest::qWait(100);
+        QCOMPARE(openPie(), QStringLiteral("status"));
+        QVERIFY(!pie->property("held").toBool());
+        QMetaObject::invokeMethod(pie, "dismiss");
+        // An icon: its own pie on the press and after a tap, the status pie on a hold.
+        finger.tap(iconAt());
+        QCOMPARE(openPie(), QStringLiteral("ind:volume"));
+        QMetaObject::invokeMethod(pie, "dismiss");
+        finger.press(iconAt());
+        QCOMPARE(openPie(), QStringLiteral("ind:volume"));
+        QTRY_COMPARE(openPie(), QStringLiteral("status"));
+        QTest::qWait(300);
+        QCOMPARE(m_view->property("dragging").toString(), QString());
+        finger.lift();
+        QTest::qWait(100);
+        QCOMPARE(openPie(), QStringLiteral("status"));
+        QCOMPARE(activated.size(), 0);
+        QMetaObject::invokeMethod(pie, "dismiss");
+        // In one stroke.
+        finger.press(iconAt());
+        QTRY_COMPARE(openPie(), QStringLiteral("status"));
+        finger.move(slicePoint(pie, QStringLiteral("Battery")));
+        finger.lift();
+        QTRY_COMPARE(activated.size(), 1);
+        QCOMPARE(activated.first().at(0).toString(), QStringLiteral("status"));
+        QMetaObject::invokeMethod(pie, "dismiss");
+
+        // Recall: the notifications' history on a hold, the list on a tap.
+        QSignalSpy clicked(m_view, SIGNAL(recallClicked()));
+        QSignalSpy history(m_view, SIGNAL(recallMenuRequested()));
+        const QPoint recall = m_view->property("recallRect").toRectF().center().toPoint();
+        finger.press(recall);
+        QTRY_COMPARE(history.size(), 1);
+        finger.lift();
+        QCOMPARE(history.size(), 1);
+        QCOMPARE(clicked.size(), 0);
+        finger.tap(recall);
+        QCOMPARE(clicked.size(), 1);
+        QCOMPARE(history.size(), 1);
+        // The overview button has no right-click: held, it is pressed, as before.
+        QSignalSpy overview(m_view, SIGNAL(overviewUnavailable()));
+        finger.press(m_view->property("overviewRect").toRectF().center().toPoint());
+        QTest::qWait(700);
+        finger.lift();
+        QCOMPARE(overview.size(), 1);
+
+        // With a pie open, a finger on an icon goes over to its pie and
+        // chooses there in the same stroke.
+        finger.tap(band);
+        QTRY_COMPARE(openPie(), QStringLiteral("status"));
+        finger.press(m_view->property("clockRect").toRectF().center().toPoint());
+        QCOMPARE(openPie(), QStringLiteral("home"));
+        const int chosen = activated.size();
+        finger.move(slicePoint(pie, labels(pie).first()));
+        finger.lift();
+        QVERIFY(activated.size() == chosen + 1 || pie->property("levels").toList().size() == 2);
+        QMetaObject::invokeMethod(pie, "dismiss");
+
+        // The clock's own hold is the move, as before: lifted without moving
+        // it stays where it is, with no pie.
+        const QString placement = m_controller->property("placement").toString();
+        finger.press(m_view->property("clockRect").toRectF().center().toPoint());
+        QTRY_COMPARE(m_view->property("dragging").toString(), QStringLiteral("timepiece"));
+        finger.lift();
+        QVERIFY(!pie->property("open").toBool());
+        QCOMPARE(m_controller->property("placement").toString(), placement);
+        // And dragged, it moves.
+        finger.press(m_view->property("clockRect").toRectF().center().toPoint());
+        QTRY_COMPARE(m_view->property("dragging").toString(), QStringLiteral("timepiece"));
+        finger.move(QPoint(640, 30));
+        finger.lift();
+        QCOMPARE(m_controller->property("placement").toString(), QStringLiteral("top-center"));
+        m_controller->setProperty("defaultPlacement", QStringLiteral("bottom-center"));
+    }
+
+    // Holds are judged by the touch's own times: on a busy computer the slide
+    // after a hold is handled before the hold's timer. On the clock that was
+    // a stroke into home, which chose the slice it ended on.
+    void aSlideAfterALateHoldIsNoStroke()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QSignalSpy activated(m_view, SIGNAL(activated(QString, QVariant, QString, QVariant)));
+        const QString placement = m_controller->property("placement").toString();
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        Finger finger(w);
+        finger.press(clock);
+        QThread::msleep(700);
+        finger.move(clock + QPoint(0, -200));
+        QCOMPARE(m_view->property("dragging").toString(), QStringLiteral("timepiece"));
+        QVERIFY(!pie->property("open").toBool());
+        finger.lose(); // back where it was
+        QCOMPARE(m_view->property("dragging").toString(), QString());
+        QCOMPARE(m_controller->property("placement").toString(), placement);
+
+        QVariant r;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("app/StatusNotifierItem")));
+        const QPoint icon = r.toRectF().center().toPoint();
+        finger.press(icon);
+        QThread::msleep(600);
+        finger.move(icon + QPoint(0, -30));
+        QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("app:app/StatusNotifierItem"));
+        finger.lose();
+        QCOMPARE(activated.size(), 0);
+        QMetaObject::invokeMethod(pie, "dismiss");
+        QTRY_VERIFY(!m_view->property("carrying").toBool());
+    }
+
+    // The vocabulary's rule 4: a second finger, or a touch the compositor
+    // takes, ends the first one's press with nothing chosen.
+    void aSecondFingerOrALostTouchCancels()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *tray = m_root->property("tray").value<QObject *>();
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QSignalSpy activated(m_view, SIGNAL(activated(QString, QVariant, QString, QVariant)));
+        QSignalSpy trayActivated(m_view, SIGNAL(trayActivated(QString)));
+        QSignalSpy clicked(m_view, SIGNAL(recallClicked()));
+        QSignalSpy history(m_view, SIGNAL(recallMenuRequested()));
+        const auto iconAt = [&](const QString &id) {
+            QVariant r;
+            QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id));
+            return r.toRectF().center().toPoint();
+        };
+        const QString app = QStringLiteral("app/StatusNotifierItem");
+        const QPoint clock = m_view->property("clockRect").toRectF().center().toPoint();
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
+        const QPoint recall = m_view->property("recallRect").toRectF().center().toPoint();
+        const QString placement = m_controller->property("placement").toString();
+        const double zoom = m_view->property("zoomScale").toDouble();
+        Finger finger(w);
+        for (const bool lost : {false, true}) {
+            const auto interrupt = [&](QPoint from) {
+                if (lost) {
+                    finger.lose();
+                } else {
+                    finger.second(from + QPoint(10, -300));
+                }
+            };
+            for (const QPoint &p : {clock, band, recall, iconAt(QStringLiteral("volume")), iconAt(app)}) {
+                finger.press(p);
+                interrupt(p);
+                QTest::qWait(700); // no hold either
+                QVERIFY(!pie->property("open").toBool());
+                QVERIFY(!m_view->property("pressing").toBool());
+                QVERIFY(!m_controller->property("held").toBool());
+                if (!lost) {
+                    finger.liftBoth();
+                }
+                QVERIFY(!pie->property("open").toBool());
+            }
+            // While it is carried: back where it was.
+            finger.press(clock);
+            QTRY_COMPARE(m_view->property("dragging").toString(), QStringLiteral("timepiece"));
+            finger.move(QPoint(640, 100));
+            interrupt(QPoint(640, 400));
+            QCOMPARE(m_view->property("dragging").toString(), QString());
+            if (!lost) {
+                finger.liftBoth();
+            }
+            QCOMPARE(m_controller->property("placement").toString(), placement);
+            QTRY_COMPARE(m_view->property("dragShiftY").toDouble(), 0.0);
+            // In the menu its hold opened: nothing is chosen, and the menu stays.
+            finger.press(iconAt(app));
+            QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("app:") + app);
+            finger.move(slicePoint(pie, QStringLiteral("Open")));
+            interrupt(QPoint(640, 400));
+            QVERIFY(!pie->property("held").toBool());
+            if (!lost) {
+                finger.liftBoth();
+            }
+            QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("app:") + app);
+            QMetaObject::invokeMethod(pie, "dismiss");
+        }
+        QCOMPARE(m_view->property("zoomScale").toDouble(), zoom);
+        QCOMPARE(tray->property("lastEvent").toString(), QString());
+        QCOMPARE(activated.size() + trayActivated.size() + clicked.size() + history.size(), 0);
+        // And a finger works after both.
+        finger.tap(recall);
+        QCOMPARE(clicked.size(), 1);
+        // The bead, dragged: back where it was, and still folded.
+        QMetaObject::invokeMethod(m_controller, "setWindows",
+                                  Q_ARG(QVariantList, QVariantList{window(QStringLiteral("editor"), {0, 0, 1280, 800}, true)}));
+        QTRY_COMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+        const QPoint bead = m_view->property("clockRect").toRectF().center().toPoint();
+        finger.press(bead);
+        finger.move(QPoint(300, 400));
+        QCOMPARE(m_view->property("dragging").toString(), QStringLiteral("bead"));
+        finger.second(QPoint(600, 400));
+        finger.liftBoth();
+        QCOMPARE(m_view->property("dragging").toString(), QString());
+        QTRY_COMPARE(m_view->property("clockRect").toRectF().center().toPoint(), bead);
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("bead"));
+        finger.tap(bead);
+        QCOMPARE(m_controller->property("presence").toString(), QStringLiteral("open-bead"));
+    }
+
+    // A pinch over an open pie is still the pie's, with the first finger on
+    // its slices (rule 1.15).
+    void aPinchOverAnOpenPieStaysThePies()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const auto reset = qScopeGuard([&] { QMetaObject::invokeMethod(m_view, "resetZooms"); });
+        const double zoom = m_view->property("zoomScale").toDouble();
+        const auto radius = [&] { return pie->property("levels").toList().first().toMap().value(QStringLiteral("radius")).toDouble(); };
+        Finger finger(w);
+        finger.tap(m_view->property("clockRect").toRectF().center().toPoint());
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
+        const double before = radius();
+        const QPoint middle(640, 660);
+        finger.press(middle - QPoint(40, 0));
+        finger.second(middle + QPoint(40, 0));
+        finger.pinch(middle - QPoint(70, 0), middle + QPoint(70, 0));
+        finger.liftBoth();
+        QTRY_VERIFY(radius() > before * 1.2);
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
+        QCOMPARE(m_view->property("zoomScale").toDouble(), zoom);
+        QMetaObject::invokeMethod(pie, "dismiss");
     }
 
     // The parts follow each other along the edge with no overlap, for every

@@ -29,6 +29,11 @@
 #              the pointer, an icon, a check, an entry disabled, gone or new,
 #              many times a second; the pie follows with no slice moved, reads
 #              the menu a few times a second, and not at all once closed
+#   touch      fingers on KWin's touch screen: a pinch on the clock zooms it and
+#              opens nothing; a hold opens a tray app's menu (in the band and
+#              in the Tray apps ring), the status pie from a status icon, the
+#              notifications' history from recall and Night light's pad, and is
+#              no tap; held, slid and lifted it chooses; the clock's moves it
 #   plasmatray a passive tray item with no setting shows as Plasma's system tray
 #              has it (appletsrc, read live, in the tray applet of Plasma 6.6
 #              and in the tray's own containment); in neither list or with no
