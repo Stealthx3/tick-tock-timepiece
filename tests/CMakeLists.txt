@@ -88,6 +88,13 @@ if(TICKTOCK_BUILD_RENDERER AND _have_engine_qml)
     endif()
     set_tests_properties(tick-tock-timepiece.renderer.timepiece PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-config;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-data;XDG_STATE_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-state")
+    # The same fans with a PC handheld's rows of the input matrix (2026-12-31):
+    # a finger's submenus are child rings there.
+    add_test(NAME tick-tock-timepiece.renderer.handheld
+        COMMAND tick-tock-timepiece.renderer.timepiece fansFollowTheInput fingerRingsStayOnTheScreen fingerHoldOpensTheLists fingerHoldOnATrayApp
+            fingerHoldInTheTrayAppsRing fingerHoldOnTheBandAndRecall aSecondFingerOrALostTouchCancels)
+    set_tests_properties(tick-tock-timepiece.renderer.handheld PROPERTIES
+        ENVIRONMENT "TICKTOCK_HANDHELD=1;TICKTOCK_INPUT_DEVICE=auto;QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-config-handheld;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-data-handheld;XDG_STATE_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-state-handheld")
     # The faces' texts inside their plates, at a ratio of 1.25 too (2026-12-16).
     add_test(NAME tick-tock-timepiece.renderer.text-inside-125
         COMMAND tick-tock-timepiece.renderer.timepiece textInsideThePlate beadFollowsTheFace)

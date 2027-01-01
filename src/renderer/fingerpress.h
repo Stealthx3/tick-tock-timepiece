@@ -51,6 +51,10 @@ public:
     Q_INVOKABLE void arm(int ms);
     /// The item under the finger loses the press; the rest comes here.
     Q_INVOKABLE void take();
+    /// What comes next is no press at all (a shortcut, a screen reader, a call
+    /// over D-Bus): byFinger no longer stands for the last one. Nothing while
+    /// a finger is down.
+    Q_INVOKABLE void forget();
 
 Q_SIGNALS:
     /// A finger lands, before the item under it is told.

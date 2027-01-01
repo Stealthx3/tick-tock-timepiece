@@ -54,6 +54,13 @@ void FingerPress::take()
     }
 }
 
+void FingerPress::forget()
+{
+    if (!m_down) {
+        setByFinger(false);
+    }
+}
+
 void FingerPress::itemChange(ItemChange change, const ItemChangeData &value)
 {
     if (change == ItemSceneChange) {
