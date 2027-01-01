@@ -5507,6 +5507,80 @@ private Q_SLOTS:
         shut();
     }
 
+    // The Volume pie opens again when an output comes or goes: in the mode it
+    // was opened in, whichever input has been used in it.
+    void aPieOpenedAgainKeepsItsMode()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        const bool handheld = qgetenv("TICKTOCK_HANDHELD") == "1";
+        QQuickItem *input = findItem(m_view, QStringLiteral("pieInput"));
+        QVERIFY(input);
+        int touchRow = -1;
+        QMetaObject::invokeMethod(input, "modeFor", Q_RETURN_ARG(int, touchRow), Q_ARG(QString, QStringLiteral("touch-screen")));
+        if (handheld && touchRow != 1) {
+            QSKIP("this tick-tock-input has no rows for a handheld");
+        }
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQml
+            import org.ticktock.controls
+            QtObject {
+                property list<QtObject> all: [
+                    MemoryBinding { bindingId: "output-volume"; current: 0.5; step: 0.05 },
+                    MemoryBinding { bindingId: "output-mute"; current: 0; step: 1 }
+                ]
+                property QtObject audio: QtObject {
+                    property bool available: true
+                    property var outputs: [{ name: "a", label: "Speakers", current: true }]
+                    function setOutput(name) {}
+                }
+            }
+        )", QUrl(QStringLiteral("file:///outputs.qml")));
+        std::unique_ptr<QObject> holder(c.create());
+        QVERIFY2(holder, qPrintable(c.errorString()));
+        QQmlListReference list(holder.get(), "all");
+        m_view->setProperty("bindings", QVariant::fromValue(QList<QObject *>{list.at(0), list.at(1)}));
+        QObject *audio = holder->property("audio").value<QObject *>();
+        m_view->setProperty("audio", QVariant::fromValue(audio));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const auto outputs = [&](int count) { // and the pie opened again for them
+            QVariantList l;
+            for (int i = 0; i < count; ++i) {
+                l << QVariantMap{{u"name"_s, QString::number(i)}, {u"label"_s, u"Output %1"_s.arg(i)}, {u"current"_s, i == 0}};
+            }
+            const int opened = m_view->property("fansOpened").toInt();
+            audio->setProperty("outputs", l);
+            return QTest::qWaitFor([&] { return m_view->property("fansOpened").toInt() == opened + 1; }) && pie->property("open").toBool()
+                && m_view->property("openPie").toString() == u"ind:volume"_s;
+        };
+        QVariant r;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("volume")));
+        const QPoint icon = r.toRectF().center().toPoint();
+        Finger finger(w);
+
+        finger.tap(icon);
+        QTRY_COMPARE(m_view->property("openPie").toString(), u"ind:volume"_s);
+        QCOMPARE(pie->property("mode").toInt(), handheld ? 1 : 0);
+        QVERIFY(outputs(2));
+        QCOMPARE(pie->property("mode").toInt(), handheld ? 1 : 0);
+        QMetaObject::invokeMethod(pie, "dismiss");
+        QTest::qWait(20);
+
+        // Opened with the mouse, then a finger flips Mute in it.
+        QTest::mouseMove(w, icon);
+        QTest::mouseClick(w, Qt::LeftButton, {}, icon);
+        QTRY_COMPARE(m_view->property("openPie").toString(), u"ind:volume"_s);
+        QCOMPARE(pie->property("mode").toInt(), 0);
+        finger.tap(slicePoint(pie, QStringLiteral("Mute")));
+        QTRY_COMPARE(list.at(1)->property("current").toReal(), 1.0);
+        QVERIFY(pie->property("open").toBool());
+        QVERIFY(outputs(3));
+        QCOMPARE(pie->property("mode").toInt(), 0);
+        QMetaObject::invokeMethod(pie, "dismiss");
+        m_view->setProperty("audio", QVariant());
+    }
+
     // At every place of The Timepiece a finger's rings stay on the screen.
     void fingerRingsStayOnTheScreen()
     {

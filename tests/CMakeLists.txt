@@ -91,7 +91,7 @@ if(TICKTOCK_BUILD_RENDERER AND _have_engine_qml)
     # The same fans with a PC handheld's rows of the input matrix (2026-12-31):
     # a finger's submenus are child rings there.
     add_test(NAME tick-tock-timepiece.renderer.handheld
-        COMMAND tick-tock-timepiece.renderer.timepiece fansFollowTheInput fingerRingsStayOnTheScreen fingerHoldOpensTheLists fingerHoldOnATrayApp
+        COMMAND tick-tock-timepiece.renderer.timepiece fansFollowTheInput aPieOpenedAgainKeepsItsMode fingerRingsStayOnTheScreen fingerHoldOpensTheLists fingerHoldOnATrayApp
             fingerHoldInTheTrayAppsRing fingerHoldOnTheBandAndRecall aSecondFingerOrALostTouchCancels)
     set_tests_properties(tick-tock-timepiece.renderer.handheld PROPERTIES
         ENVIRONMENT "TICKTOCK_HANDHELD=1;TICKTOCK_INPUT_DEVICE=auto;QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${_qml_path};TICKTOCK_INPUT_MATRIX=${TICKTOCK_INPUT_MATRIX};XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-config-handheld;XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-data-handheld;XDG_STATE_HOME=${CMAKE_CURRENT_BINARY_DIR}/renderer-state-handheld")

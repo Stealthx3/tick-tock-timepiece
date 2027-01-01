@@ -1101,9 +1101,7 @@ Item {
     function followOutputs() {
         if (openPie !== "ind:volume" || !pie.open) return
         if (outputsStale) {
-            const held = pie.held
-            pie.dismiss()
-            openIndicator("volume", held)
+            reopenIndicator("volume")
         } else if (outputsShape === outputsShapeOpen && typeof pie.setDescription === "function") {
             outputList.forEach((o, i) => pie.setDescription(["o" + i], o.current ? "Current" : ""))
         }
@@ -1118,9 +1116,7 @@ Item {
     function followDevices() {
         if (openPie !== "ind:devices" || !pie.open) return
         if (devicesShape !== devicesShapeOpen) {
-            const held = pie.held
-            pie.dismiss()
-            openIndicator("devices", held)
+            reopenIndicator("devices")
             return
         }
         if (typeof pie.setDescription !== "function") return
@@ -1208,6 +1204,17 @@ Item {
         }
         return openFan("ind:" + id, held, from || iconRect(id))
     }
+
+    /// The open indicator's pie again, for what it lists now: in the mode it
+    /// was opened in, whichever input was used in it meanwhile.
+    function reopenIndicator(id) {
+        const held = pie.held
+        reopenMode = pie.mode
+        pie.dismiss()
+        openIndicator(id, held)
+        reopenMode = -1
+    }
+    property int reopenMode: -1
 
     /// The tray app whose slice is aimed in the newest level (Tray apps), by
     /// its tray id, or "".
@@ -2545,8 +2552,10 @@ Item {
     /// anything else, or with an input module that does not say, the node
     /// chain; the input layer changes it when another input goes on with it.
     function fanMode() {
-        const mode = finger.byFinger && typeof input.modeFor === "function" ? input.modeFor("touch-screen") : -1
+        const mode = typeof input.modeFor === "function" ? input.modeFor("touch-screen") : -1
         if (mode !== PieController.ChildRing) return PieController.NodeChain
+        if (reopenMode >= 0) return reopenMode
+        if (!finger.byFinger) return PieController.NodeChain
         // The press stays with what it opened the fan from, so the input
         // layer does not see the finger: the pie is told here. And a mouse
         // left alone under it says nothing until it moves.
