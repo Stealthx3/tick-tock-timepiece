@@ -958,6 +958,149 @@ tray)
     checkmatch now-active "*Test tray Active*" "$(prop TrayItems)"
     check icon-stays-in-the-band yes "$([ "$(ask IconRect "string:$id" | cut -d, -f3)" -gt 0 ] && echo yes || echo no)"
     ;;
+touch)
+    # Fingers on the nested KWin's touch screen (the gesture vocabulary; rules
+    # 1.15, 2.17, 2.18): a hold opens what a right-click opens and is no tap,
+    # hold, slide and lift chooses, and a pinch on the clock zooms it.
+    down() { echo "touch-down 0 $1 $2 touch-frame"; }
+    up="touch-up 0 touch-frame sleep 400"
+    slide() { # x y x2 y2: the finger's way there
+        awk -v x="$1" -v y="$2" -v a="$3" -v b="$4" 'BEGIN { for (i = 1; i <= 8; i++) printf " touch-move 0 %d %d touch-frame sleep 20", x + (a - x) * i / 8, y + (b - y) * i / 8 }'
+    }
+    # shellcheck disable=SC2046,SC2086
+    finger() { "$TT_FAKE" $* ; }
+    # On a busy computer The Timepiece runs behind the finger by a second or
+    # more, so what should come is waited for, and no pie is left open under
+    # the next finger: there its press is that pie's.
+    soon() { # name pattern command...: checkmatch, once it is so or after 8 s
+        name=$1 pattern=$2; shift 2
+        i=0
+        while [ "$i" -lt 80 ]; do
+            # shellcheck disable=SC2254
+            case "$("$@")" in $pattern) break ;; esac
+            sleep 0.1; i=$((i + 1))
+        done
+        checkmatch "$name" "$pattern" "$("$@")"
+    }
+    shut() { # Esc until no pie is open
+        for _ in 1 2 3 4 5 6 7 8; do # waitprop counts in i
+            "$TT_FAKE" key 1 sleep 400
+            waitprop PieOpen "boolean false" 5 && break
+        done
+        sleep 0.3
+    }
+    window Notifications --notifications 3
+    start_app
+    "$TT_TRAYAPP" "$h/trayapp.log" >"$h/trayapp-out.log" 2>&1 &
+    i=0
+    while [ "$i" -lt 50 ] && [ -z "$(ask TrayItemId "string:Test tray")" ]; do sleep 0.1; i=$((i + 1)); done
+    sleep 0.5
+    id=$(ask TrayItemId "string:Test tray")
+    clock=$(prop ClockRect); x=$(cx "$clock"); y=$(cy "$clock")
+    zoom() { prop Zoom | awk '{ print $NF }'; }
+    fans() { prop FansOpened | awk '{ print $NF }'; }
+    between() { zoom | awk -v a="$1" -v b="$2" '{ print ($1 > a && $1 < b) ? "yes" : "no: " $1 }'; }
+
+    # The clock: a tap opens home, and two fingers zoom it, landing one after
+    # the other and both at once. Home does not open, nothing moves.
+    finger $(down "$x" "$y") sleep 60 $up
+    soon tap-opens-home home prop OpenPie
+    shut
+    check zoom-at-start 1 "$(zoom)"
+    # The second finger lands on The Timepiece: beside it, KWin gives it to
+    # the window there until the surface takes the whole screen, a frame or
+    # more after the first has opened the pie.
+    apart=$(awk -v x="$x" -v y="$y" 'BEGIN { for (i = 1; i <= 10; i++) printf " touch-move 1 %d %d touch-frame sleep 20", x + 90 + 10 * i, y }')
+    finger $(down "$x" "$y") sleep 60 touch-down 1 $((x + 90)) "$y" touch-frame sleep 60 $apart sleep 700 touch-up 1 touch-frame $up
+    soon pinch-zooms-the-clock yes between 1.8 2.1
+    check pinch-opens-no-home "boolean false" "$(prop PieOpen)"
+    check pinch-moves-nothing bottom-center "$(prop Placement)"
+    # Both at once, with the clock between them.
+    call SetZoom double:1
+    sleep 0.5
+    n=$(fans)
+    aside=$(awk -v x="$x" -v y="$y" 'BEGIN { for (i = 1; i <= 10; i++) printf " touch-move 0 %d %d touch-move 1 %d %d touch-frame sleep 20", x - 40 - 5 * i, y, x + 40 + 5 * i, y }')
+    finger touch-down 0 $((x - 40)) "$y" touch-down 1 $((x + 40)) "$y" touch-frame sleep 60 $aside touch-up 1 touch-frame $up
+    soon pinch-around-the-clock yes between 2.1 2.3
+    check both-at-once-open-nothing "$n" "$(fans)"
+    check neither-is-a-tap "0 0" "$(grep -c ToggleRecall "$h/window-Notifications.log") $(grep -c '^activated' "$h/trayapp.log")"
+    call SetZoom double:1
+    sleep 0.5
+
+    # A tray app: a tap activates it, a hold opens its menu and does not.
+    icon=$(ask IconRect "string:$id"); ix=$(cx "$icon"); iy=$(cy "$icon"); info "tray icon=$icon"
+    finger $(down "$ix" "$iy") sleep 60 $up
+    soon tray-tap-activates "$id" prop LastTrayActivated
+    activations() { grep -c '^activate' "$h/trayapp.log" 2>/dev/null; }
+    soon tray-tap-is-one 1 activations
+    n=1
+    finger $(down "$ix" "$iy") sleep 900 $up
+    soon tray-hold-opens-its-menu "app:$id" prop OpenPie
+    check tray-hold-is-no-tap "$n" "$(activations)"
+    call Snapshot "string:$h/touch-tray-menu.png"
+    p=$(ask SlicePoint "string:Open")
+    shut
+    check menu-closed "boolean false" "$(prop PieOpen)"
+    finger $(down "$ix" "$iy") sleep 900 $(slide "$ix" "$iy" "$(px "$p")" "$(py "$p")") sleep 60 $up
+    soon tray-one-stroke "app:$id:*:tray.menu" prop LastActivated
+    trayapp_said() { tr '\n' ' ' <"$h/trayapp.log"; }
+    soon app-got-open "*open*" trayapp_said
+    check one-stroke-is-no-tap "$n" "$(activations)"
+
+    # The same app in the Tray apps ring.
+    band=$(prop StatusBandRect); ex=$(echo "$band" | awk -F, '{ print $1 + 3 }'); ey=$(cy "$band")
+    finger $(down "$ex" "$ey") sleep 60 $up
+    soon band-tap status prop OpenPie
+    p=$(ask SlicePoint "string:Tray apps")
+    finger $(down "$(px "$p")" "$(py "$p")") sleep 60 $up
+    soon ring-opens "*Test tray*" prop Slices
+    p=$(ask SlicePoint "string:Test tray"); info "the app in the ring: $p"
+    finger $(down "$(px "$p")" "$(py "$p")") sleep 900 $up
+    soon ring-hold-opens-its-menu "app:$id" prop OpenPie
+    check ring-hold-is-no-tap "$n" "$(activations)"
+    shut
+
+    # A status icon: its own pie on a tap, the status pie on a hold, and The
+    # Timepiece is not carried off by it.
+    icon=$(ask IconRect string:volume); ix=$(cx "$icon"); iy=$(cy "$icon")
+    finger $(down "$ix" "$iy") sleep 60 $up
+    soon icon-tap ind:volume prop OpenPie
+    shut
+    finger $(down "$ix" "$iy") sleep 900 $up
+    soon icon-hold status prop OpenPie
+    p=$(ask SlicePoint "string:Do not disturb")
+    shut
+    finger $(down "$ix" "$iy") sleep 900 $(slide "$ix" "$iy" "$(px "$p")" "$(py "$p")") sleep 60 $up
+    soon icon-one-stroke "*do-not-disturb=1.00*" prop StatusValues
+    shut
+
+    # Recall: the history on a hold, the list on a tap, one each.
+    rb=$(prop RecallRect)
+    said() { grep -c "$1" "$h/window-Notifications.log" 2>/dev/null; }
+    both() { echo "$(said OpenHistory) $(said ToggleRecall)"; }
+    finger $(down "$(cx "$rb")" "$(cy "$rb")") sleep 900 $up
+    soon recall-hold "1 0" both
+    finger $(down "$(cx "$rb")" "$(cy "$rb")") sleep 60 $up
+    soon recall-tap "1 1" both
+
+    # Night light's pad, on a hold (KWin's own; a build of the controls
+    # without their desktop bindings has none).
+    case "$(prop StatusValues)" in
+    *night-light=*)
+        finger $(down "$ex" "$ey") sleep 60 $up
+        waitprop OpenPie status
+        p=$(ask SlicePoint "string:Night light")
+        finger $(down "$(px "$p")" "$(py "$p")") sleep 900 $up
+        soon night-light-hold hub-pad prop ActiveControl
+        shut
+        ;;
+    *) info "no night-light pair binding: the hold has no pad to open" ;;
+    esac
+
+    # The clock's own hold is still the move.
+    finger $(down "$x" "$y") sleep 900 $(slide "$x" "$y" 640 30) sleep 60 $up
+    soon clock-hold-moves-it top-center prop Placement
+    ;;
 traylive)
     # A tray app changes its menu while its pie is open (rule 2.23): the pie
     # follows, and no slice moves, comes or goes.
