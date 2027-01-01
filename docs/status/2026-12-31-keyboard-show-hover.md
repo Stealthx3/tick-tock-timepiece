@@ -14,7 +14,7 @@ A follow-up to `2026-12-31-keyboard-pie-show.md`. In tick-tock-context-pies the 
   | On the clock, on the glyph, or moving onto the clock, KWin 6.6 | 4 of 18 | 18 of 18 |
   | The same, KWin 6.8 | 9 of 18 | 18 of 18 |
 
-- **Test:** the new e2e case `keyboardshow`, on KWin's own `/VirtualKeyboard`, reads from the bus whom KWin gives the focus and when it is asked: the app first, then the request, then no more moves. It covers both speeds, with the pointer away and on the clock. Without the fix it fails for the pointer on the clock, on KWin 6.6 and 6.8. It also checks that the clock takes the keyboard again on the pointer's next visit.
+- **Test:** the new e2e case `keyboardshow`, on KWin's own `/VirtualKeyboard`, reads from the bus whom KWin gives the focus and when it is asked: the app first, then the request, then no more moves. It covers both speeds, with the pointer away and on the clock. Without the fix it fails for the pointer on the clock, on KWin 6.6 and 6.8. It also checks that the clock takes the keyboard again on the pointer's next visit. (Since `2026-12-31-keyboardshow-order.md` it goes by KWin's own time for the focus, not by the order on the bus.)
 - **Runs:** the whole suite once, 78 of 78 on Ubuntu 26.04 (KWin 6.6) and 79 of 79 on Arch (KWin 6.8). `keyboardshow` 10 of 10 in a row on one processor core shared with three busy loops.
 
 Open points:
