@@ -5361,6 +5361,287 @@ private Q_SLOTS:
         QTest::mouseRelease(w, Qt::LeftButton, Qt::MetaModifier, clock);
     }
 
+    // The mode follows the input that opens a fan and goes on with it (the
+    // input matrix; docs/status/2026-12-31-handheld-rings.md): a finger on a PC
+    // handheld has child rings, everything else the node chain. Run a second
+    // time with the handheld's rows on (tests/CMakeLists.txt).
+    void fansFollowTheInput()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        const bool handheld = qgetenv("TICKTOCK_HANDHELD") == "1";
+        QQuickItem *input = findItem(m_view, QStringLiteral("pieInput"));
+        QVERIFY(input);
+        int touchRow = -1;
+        QMetaObject::invokeMethod(input, "modeFor", Q_RETURN_ARG(int, touchRow), Q_ARG(QString, QStringLiteral("touch-screen")));
+        if (handheld && touchRow != 1) {
+            QSKIP("this tick-tock-input has no rows for a handheld");
+        }
+        QCOMPARE(touchRow, handheld ? 1 : 0);
+        m_view->setProperty("homeMenu", QString::fromUtf8(R"({"format":"org.ticktock.menu","version":1,"menu":{"id":"home","label":"Home","items":[
+            {"id":"apps","label":"Apps","items":[
+                {"id":"office","label":"Office","items":[{"id":"a","label":"Letter","action":{"type":"t"}},{"id":"b","label":"Sheet","action":{"type":"t"}}]},
+                {"id":"games","label":"Games","action":{"type":"t"}},
+                {"id":"web","label":"Web","action":{"type":"t"}}]},
+            {"id":"table","label":"Table","action":{"type":"t"}},
+            {"id":"power","label":"Power","items":[{"id":"s","label":"Sleep","action":{"type":"t"}},{"id":"r","label":"Restart","action":{"type":"t"}}]},
+            {"id":"music","label":"Music","action":{"type":"t"}}]}})"));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QSignalSpy activated(m_view, SIGNAL(activated(QString, QVariant, QString, QVariant)));
+        const QPoint clock = center(m_view->property("clockRect").toRectF()).toPoint();
+        const auto level = [&](int i) { return pie->property("levels").toList().value(i).toMap(); };
+        const auto levels = [&] { return int(pie->property("levels").toList().size()); };
+        // Ring: the submenu goes round the same middle as the fan; chain: it
+        // is a pie of its own, somewhere else.
+        const auto isRing = [&](int i) {
+            return std::hypot(level(i).value(u"x"_s).toDouble() - level(0).value(u"x"_s).toDouble(), level(i).value(u"y"_s).toDouble() - level(0).value(u"y"_s).toDouble()) < 1;
+        };
+        const auto onScreen = [&] {
+            for (const QVariant &v : pie->property("levels").toList()) {
+                const QVariantMap l = v.toMap();
+                if (l.value(u"form"_s).toInt() == 3) {
+                    continue;
+                }
+                const double r = l.value(u"radius"_s).toDouble() + 21;
+                for (double a = l.value(u"spanStart"_s).toDouble(), end = a + l.value(u"span"_s).toDouble(); a <= end; a += 2) {
+                    const double x = l.value(u"x"_s).toDouble() + r * std::sin(a * M_PI / 180), y = l.value(u"y"_s).toDouble() - r * std::cos(a * M_PI / 180);
+                    if (x < -1 || y < -1 || x > w->width() + 1 || y > w->height() + 1) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        };
+        const auto shut = [&] {
+            QMetaObject::invokeMethod(pie, "dismiss");
+            QTest::qWait(20);
+        };
+        const auto click = [&](QPoint p) { QTest::mouseClick(w, Qt::LeftButton, {}, p); };
+        const QString home = QStringLiteral("home");
+        const auto openPie = [&] { return m_view->property("openPie").toString(); };
+        Finger finger(w);
+
+        // Twice over: the second time the finger is the input in use already.
+        for (int round = 0; round < 2; ++round) {
+            finger.tap(clock);
+            QTRY_COMPARE(openPie(), home);
+            QCOMPARE(pie->property("mode").toInt(), handheld ? 1 : 0);
+            finger.tap(slicePoint(pie, QStringLiteral("Apps")));
+            QTRY_COMPARE(levels(), 2);
+            QCOMPARE(isRing(1), handheld);
+            QVERIFY(onScreen() || !handheld);
+            finger.tap(slicePoint(pie, QStringLiteral("Office")));
+            QTRY_COMPARE(levels(), 3);
+            QCOMPARE(isRing(2), handheld);
+            QVERIFY(onScreen() || !handheld);
+            keepPicture(w, QStringLiteral("finger-rings"));
+            finger.tap(slicePoint(pie, QStringLiteral("Sheet")));
+            QTRY_COMPARE(activated.size(), 1);
+            QCOMPARE(activated.takeFirst().at(1).toStringList().join(u'/'), QStringLiteral("apps/office/b"));
+            QTRY_VERIFY(!pie->property("open").toBool());
+        }
+
+        // In one stroke from the clock: the lift on Apps opens its submenu.
+        finger.press(clock);
+        QTRY_COMPARE(openPie(), home);
+        finger.move(slicePoint(pie, QStringLiteral("Apps")));
+        finger.lift();
+        QTRY_COMPARE(levels(), 2);
+        QCOMPARE(isRing(1), handheld);
+        // Held on the open pie and lifted there: back a level, then out.
+        finger.press(slicePoint(pie, QStringLiteral("Web")));
+        QTest::qWait(700);
+        finger.lift();
+        QTRY_COMPARE(levels(), 1);
+        QVERIFY(pie->property("open").toBool());
+
+        // The mouse goes on with the finger's pie, and the finger with the mouse's.
+        QTest::mouseMove(w, slicePoint(pie, QStringLiteral("Power")) + QPoint(2, 2));
+        QTest::mouseMove(w, slicePoint(pie, QStringLiteral("Power")) - QPoint(2, 2));
+        click(slicePoint(pie, QStringLiteral("Power")));
+        QTRY_COMPARE(levels(), 2);
+        QVERIFY(!isRing(1));
+        shut();
+        click(clock);
+        QTRY_COMPARE(openPie(), home);
+        QCOMPARE(pie->property("mode").toInt(), 0);
+        finger.tap(slicePoint(pie, QStringLiteral("Apps")));
+        QTRY_COMPARE(levels(), 2);
+        QCOMPARE(isRing(1), handheld);
+        shut();
+        // The mouse alone, after the finger.
+        for (int round = 0; round < 2; ++round) {
+            click(clock);
+            QTRY_COMPARE(openPie(), home);
+            QTest::mouseMove(w, slicePoint(pie, QStringLiteral("Apps")) + QPoint(2, 2));
+            click(slicePoint(pie, QStringLiteral("Apps")));
+            QTRY_COMPARE(levels(), 2);
+            QVERIFY(!isRing(1));
+            shut();
+        }
+
+        // Not pressed for at all: the last finger is no reason for rings.
+        finger.tap(clock);
+        QTRY_COMPARE(openPie(), home);
+        shut();
+        QVariant opened;
+        QVERIFY(QMetaObject::invokeMethod(m_view, "openFanUnpressed", Q_RETURN_ARG(QVariant, opened), Q_ARG(QVariant, QStringLiteral("status"))));
+        QVERIFY(opened.toBool());
+        QCOMPARE(pie->property("mode").toInt(), 0);
+        shut();
+
+        // The Tray apps ring of the status pie, and the hub, which leads home.
+        const QPoint band = bandPoint(m_view->property("statusBandRect").toRectF()).toPoint();
+        finger.tap(band);
+        QTRY_COMPARE(openPie(), QStringLiteral("status"));
+        finger.tap(slicePoint(pie, QStringLiteral("Tray apps")));
+        QTRY_COMPARE(levels(), 2);
+        QCOMPARE(isRing(1), handheld);
+        QVERIFY(onScreen() || !handheld);
+        keepPicture(w, QStringLiteral("finger-tray-apps"));
+        if (handheld) {
+            finger.tap(QPointF(level(0).value(u"x"_s).toDouble(), level(0).value(u"y"_s).toDouble()).toPoint());
+            QTRY_COMPARE(openPie(), home);
+            QCOMPARE(pie->property("mode").toInt(), 1);
+        }
+        shut();
+    }
+
+    // The Volume pie opens again when an output comes or goes: in the mode it
+    // was opened in, whichever input has been used in it.
+    void aPieOpenedAgainKeepsItsMode()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        const bool handheld = qgetenv("TICKTOCK_HANDHELD") == "1";
+        QQuickItem *input = findItem(m_view, QStringLiteral("pieInput"));
+        QVERIFY(input);
+        int touchRow = -1;
+        QMetaObject::invokeMethod(input, "modeFor", Q_RETURN_ARG(int, touchRow), Q_ARG(QString, QStringLiteral("touch-screen")));
+        if (handheld && touchRow != 1) {
+            QSKIP("this tick-tock-input has no rows for a handheld");
+        }
+        QQmlComponent c(&m_engine);
+        c.setData(R"(
+            import QtQml
+            import org.ticktock.controls
+            QtObject {
+                property list<QtObject> all: [
+                    MemoryBinding { bindingId: "output-volume"; current: 0.5; step: 0.05 },
+                    MemoryBinding { bindingId: "output-mute"; current: 0; step: 1 }
+                ]
+                property QtObject audio: QtObject {
+                    property bool available: true
+                    property var outputs: [{ name: "a", label: "Speakers", current: true }]
+                    function setOutput(name) {}
+                }
+            }
+        )", QUrl(QStringLiteral("file:///outputs.qml")));
+        std::unique_ptr<QObject> holder(c.create());
+        QVERIFY2(holder, qPrintable(c.errorString()));
+        QQmlListReference list(holder.get(), "all");
+        m_view->setProperty("bindings", QVariant::fromValue(QList<QObject *>{list.at(0), list.at(1)}));
+        QObject *audio = holder->property("audio").value<QObject *>();
+        m_view->setProperty("audio", QVariant::fromValue(audio));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        const auto outputs = [&](int count) { // and the pie opened again for them
+            QVariantList l;
+            for (int i = 0; i < count; ++i) {
+                l << QVariantMap{{u"name"_s, QString::number(i)}, {u"label"_s, u"Output %1"_s.arg(i)}, {u"current"_s, i == 0}};
+            }
+            const int opened = m_view->property("fansOpened").toInt();
+            audio->setProperty("outputs", l);
+            return QTest::qWaitFor([&] { return m_view->property("fansOpened").toInt() == opened + 1; }) && pie->property("open").toBool()
+                && m_view->property("openPie").toString() == u"ind:volume"_s;
+        };
+        QVariant r;
+        QMetaObject::invokeMethod(m_view, "iconRect", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QStringLiteral("volume")));
+        const QPoint icon = r.toRectF().center().toPoint();
+        Finger finger(w);
+
+        finger.tap(icon);
+        QTRY_COMPARE(m_view->property("openPie").toString(), u"ind:volume"_s);
+        QCOMPARE(pie->property("mode").toInt(), handheld ? 1 : 0);
+        QVERIFY(outputs(2));
+        QCOMPARE(pie->property("mode").toInt(), handheld ? 1 : 0);
+        QMetaObject::invokeMethod(pie, "dismiss");
+        QTest::qWait(20);
+
+        // Opened with the mouse, then a finger flips Mute in it.
+        QTest::mouseMove(w, icon);
+        QTest::mouseClick(w, Qt::LeftButton, {}, icon);
+        QTRY_COMPARE(m_view->property("openPie").toString(), u"ind:volume"_s);
+        QCOMPARE(pie->property("mode").toInt(), 0);
+        finger.tap(slicePoint(pie, QStringLiteral("Mute")));
+        QTRY_COMPARE(list.at(1)->property("current").toReal(), 1.0);
+        QVERIFY(pie->property("open").toBool());
+        QVERIFY(outputs(3));
+        QCOMPARE(pie->property("mode").toInt(), 0);
+        QMetaObject::invokeMethod(pie, "dismiss");
+        m_view->setProperty("audio", QVariant());
+    }
+
+    // At every place of The Timepiece a finger's rings stay on the screen.
+    void fingerRingsStayOnTheScreen()
+    {
+        auto *w = qobject_cast<QQuickWindow *>(m_root.data());
+        QVERIFY(QTest::qWaitForWindowExposed(w));
+        QObject *pie = m_view->property("pie").value<QObject *>();
+        QJsonArray inner, third;
+        for (int i = 0; i < 6; ++i) {
+            third.append(QJsonObject{{u"id"_s, u"c%1"_s.arg(i)}, {u"label"_s, u"Inner %1"_s.arg(i)}, {u"action"_s, QJsonObject{{u"type"_s, u"t"_s}}}});
+        }
+        for (int i = 0; i < 6; ++i) {
+            inner.append(QJsonObject{{u"id"_s, u"b%1"_s.arg(i)}, {u"label"_s, u"Group %1"_s.arg(i)}, {u"items"_s, third}});
+        }
+        QJsonArray outer;
+        for (int i = 0; i < 6; ++i) {
+            outer.append(QJsonObject{{u"id"_s, u"a%1"_s.arg(i)}, {u"label"_s, u"Ring %1"_s.arg(i)}, {u"items"_s, inner}});
+        }
+        m_view->setProperty("homeMenu", QString::fromUtf8(QJsonDocument(QJsonObject{{u"format"_s, u"org.ticktock.menu"_s}, {u"version"_s, 1},
+            {u"menu"_s, QJsonObject{{u"id"_s, u"home"_s}, {u"label"_s, u"Home"_s}, {u"items"_s, outer}}}}).toJson()));
+        Finger finger(w);
+        QStringList places;
+        QVERIFY(QMetaObject::invokeMethod(m_controller, "placements", Q_RETURN_ARG(QStringList, places)));
+        QVERIFY(places.size() > 3);
+        int rings = 0;
+        for (const QString &place : places) {
+            QVERIFY(m_controller->setProperty("defaultPlacement", place));
+            QTest::qWait(900);
+            const QPoint clock = center(m_view->property("clockRect").toRectF()).toPoint();
+            for (int first = 0; first < 6; ++first) {
+                finger.tap(clock);
+                QTRY_COMPARE(m_view->property("openPie").toString(), QStringLiteral("home"));
+                if (pie->property("mode").toInt() != 1) {
+                    QMetaObject::invokeMethod(pie, "dismiss");
+                    QSKIP("the touch screen has no child rings here");
+                }
+                finger.tap(slicePoint(pie, u"Ring %1"_s.arg(first)));
+                QTRY_COMPARE(pie->property("levels").toList().size(), 2);
+                finger.tap(slicePoint(pie, u"Group %1"_s.arg(5 - first)));
+                QTRY_COMPARE(pie->property("levels").toList().size(), 3);
+                for (const QVariant &v : pie->property("levels").toList()) {
+                    const QVariantMap l = v.toMap();
+                    if (l.value(u"form"_s).toInt() == 3) {
+                        const QRectF box(l.value(u"x"_s).toDouble(), l.value(u"y"_s).toDouble(), 1, l.value(u"rowHeight"_s).toDouble() * 6);
+                        QVERIFY2(QRectF(0, 0, w->width(), w->height()).contains(box), qPrintable(place));
+                        continue;
+                    }
+                    ++rings;
+                    const double r = l.value(u"radius"_s).toDouble() + 21;
+                    for (double a = l.value(u"spanStart"_s).toDouble(), end = a + l.value(u"span"_s).toDouble(); a <= end; a += 2) {
+                        const double x = l.value(u"x"_s).toDouble() + r * std::sin(a * M_PI / 180), y = l.value(u"y"_s).toDouble() - r * std::cos(a * M_PI / 180);
+                        QVERIFY2(x > -1 && y > -1 && x < w->width() + 1 && y < w->height() + 1,
+                                 qPrintable(u"%1, slice %2: (%3, %4)"_s.arg(place).arg(first).arg(x).arg(y)));
+                    }
+                }
+                QMetaObject::invokeMethod(pie, "dismiss");
+                QTest::qWait(20);
+            }
+        }
+        QVERIFY(rings > places.size() * 6);
+    }
+
     // A finger held on Wi-Fi, Bluetooth or Night light in the status pie
     // opens its list (the vocabulary's list hold, 500 ms), as the mouse does;
     // it slides to an entry and lifts to choose it (rule 2.17), or lifts where

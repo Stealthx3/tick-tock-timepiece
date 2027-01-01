@@ -1101,9 +1101,7 @@ Item {
     function followOutputs() {
         if (openPie !== "ind:volume" || !pie.open) return
         if (outputsStale) {
-            const held = pie.held
-            pie.dismiss()
-            openIndicator("volume", held)
+            reopenIndicator("volume")
         } else if (outputsShape === outputsShapeOpen && typeof pie.setDescription === "function") {
             outputList.forEach((o, i) => pie.setDescription(["o" + i], o.current ? "Current" : ""))
         }
@@ -1118,9 +1116,7 @@ Item {
     function followDevices() {
         if (openPie !== "ind:devices" || !pie.open) return
         if (devicesShape !== devicesShapeOpen) {
-            const held = pie.held
-            pie.dismiss()
-            openIndicator("devices", held)
+            reopenIndicator("devices")
             return
         }
         if (typeof pie.setDescription !== "function") return
@@ -1170,6 +1166,7 @@ Item {
     // screen reader's press action (maintainer decision, TP-15).
     function pressClock() {
         controller.noteActivity()
+        finger.forget()
         if (presence === "bead") controller.openBead()
         else openFan("home", false)
     }
@@ -1183,6 +1180,7 @@ Item {
     }
     function pressIcon(icon) {
         controller.noteActivity()
+        finger.forget()
         if (icon.kind === "status") {
             openIndicator(icon.id, false)
         } else if (icon.itemIsMenu) {
@@ -1206,6 +1204,17 @@ Item {
         }
         return openFan("ind:" + id, held, from || iconRect(id))
     }
+
+    /// The open indicator's pie again, for what it lists now: in the mode it
+    /// was opened in, whichever input was used in it meanwhile.
+    function reopenIndicator(id) {
+        const held = pie.held
+        reopenMode = pie.mode
+        pie.dismiss()
+        openIndicator(id, held)
+        reopenMode = -1
+    }
+    property int reopenMode: -1
 
     /// The tray app whose slice is aimed in the newest level (Tray apps), by
     /// its tray id, or "".
@@ -2410,6 +2419,8 @@ Item {
     // app's own menu, from its icon). `from` is the rectangle it radiates from;
     // `here` opens the home pie here even when tick-tock-home offers it.
     // `given`: a tray app's menu already read (requestMenu), for "app:<id>".
+    //
+    // By a finger it opens in the touch screen's mode (fanMode()).
     function openFan(kind, held, from, here, given) {
         // A fan radiates from where the clock and bands are drawn: a move
         // still on its way ends first, so the fan never opens at the
@@ -2504,10 +2515,11 @@ Item {
             pie.pieId = editable
             pie.recordDims = !(kind === "home" && !homeJson)
         }
+        const mode = fanMode()
         let ok
         if (typeof pie.summonFanJson === "function") {
             ok = pie.summonFanJson(json, f.x, f.y, f.corner ? PieController.CornerFan : PieController.EdgeFan,
-                                   f.spanStart, hubless, dead, PieController.NodeChain, kind === "home", held, fanZoomKey(kind),
+                                   f.spanStart, hubless, dead, mode, kind === "home", held, fanZoomKey(kind),
                                    // A fan from the clock (rule 4.2): its slices reach in
                                    // under the clock at any pie zoom (pie-engine#64; an
                                    // older engine ignores this and uses `dead`). The
@@ -2524,7 +2536,7 @@ Item {
         } else {
             // FALLBACK for an engine without the anchored fan: an edge fan
             // with a hub, placed by the engine's edge rule.
-            ok = pie.summonJson(json, f.x, f.y, PieController.NodeChain, kind === "home", held)
+            ok = pie.summonJson(json, f.x, f.y, mode, kind === "home", held)
         }
         if (ok) fansOpened++
         if (ok && isApp && tray && typeof tray.followMenu === "function" && typeof pie.setItem === "function") tray.followMenu(kind.slice(4))
@@ -2534,6 +2546,27 @@ Item {
             controller.held = false
         }
         return ok
+    }
+    /// The mode a fan opens in. By a finger, the touch screen's in the input
+    /// matrix: child rings on a PC handheld, a node chain elsewhere. By
+    /// anything else, or with an input module that does not say, the node
+    /// chain; the input layer changes it when another input goes on with it.
+    function fanMode() {
+        const mode = typeof input.modeFor === "function" ? input.modeFor("touch-screen") : -1
+        if (mode !== PieController.ChildRing) return PieController.NodeChain
+        if (reopenMode >= 0) return reopenMode
+        if (!finger.byFinger) return PieController.NodeChain
+        // The press stays with what it opened the fan from, so the input
+        // layer does not see the finger: the pie is told here. And a mouse
+        // left alone under it says nothing until it moves.
+        if ("input" in pie) pie.input = "touch"
+        if (typeof input.openedByKey === "function") input.openedByKey()
+        return mode
+    }
+    /// A fan nobody pressed for: a shortcut, a call over D-Bus, a screen reader.
+    function openFanUnpressed(kind) {
+        finger.forget()
+        return openFan(kind, false)
     }
     function closePie() { if (pie.open) pie.dismiss() }
     /// The open tray app's pie is gone: the host stops reading its menu.
@@ -3970,7 +4003,7 @@ Item {
                 // Meta+Alt+T while the clock holds the keyboard (matrix format
                 // 12, summon-status; TP-15): the status pie, as the KWin
                 // script's shortcut opens it elsewhere.
-                onSummonRequested: (kind, x, y, held, mode) => { if (kind === "status") root.openFan("status", false) }
+                onSummonRequested: (kind, x, y, held, mode) => { if (kind === "status") root.openFanUnpressed("status") }
             }
             MouseArea {
                 id: clockArea
