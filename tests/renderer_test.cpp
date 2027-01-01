@@ -5800,6 +5800,8 @@ private Q_SLOTS:
         // least `least` ms). `shape`: the outline must be seen on its way.
         const auto watch = [&](const QString &what, bool shape, int least, const std::function<void()> &change) {
             const QSizeF from = m_view->property("drawnClockRect").toRectF().size();
+            QElapsedTimer look;
+            look.start();
             change();
             QElapsedTimer timer;
             timer.start();
@@ -5807,6 +5809,7 @@ private Q_SLOTS:
             qreal jump = 0;
             QSizeF last = from;
             QTest::qWait(1);
+            qint64 unseen = look.restart();
             const QSizeF to = m_view->property("clockRect").toRectF().size();
             while ((!settled() || timer.elapsed() < least) && timer.elapsed() < 5000) {
                 const QSizeF now = m_view->property("drawnClockRect").toRectF().size();
@@ -5822,6 +5825,7 @@ private Q_SLOTS:
                 }
                 ++frames;
                 QTest::qWait(6);
+                unseen = std::max(unseen, look.restart());
             }
             if (!settled()) {
                 bad << what + QStringLiteral(": never settled");
@@ -5829,7 +5833,12 @@ private Q_SLOTS:
             for (const QString &p : frameProblems(clock, face, plate)) {
                 bad << what + QStringLiteral(", settled: ") + p;
             }
-            if (shape && (between < 4 || jump > 0.6)) {
+            // On a busy machine this process can stand still for longer than a
+            // whole fold (160 ms here), and the outline is then not seen on
+            // its way. 40 ms is less than a fold needs for a step of 0.6.
+            if (shape && unseen > 40) {
+                qInfo().noquote() << what + QStringLiteral(": not looked at for %1 ms, the outline's steps are not judged").arg(unseen);
+            } else if (shape && (between < 4 || jump > 0.6)) {
                 bad << what + QStringLiteral(": the outline jumps (%1 frames between, the largest step %2)").arg(between).arg(jump);
             }
         };
