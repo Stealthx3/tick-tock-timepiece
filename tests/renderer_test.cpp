@@ -3440,6 +3440,31 @@ private Q_SLOTS:
             return labels(pie).join(u'|');
         };
         QCOMPARE(open(QStringLiteral("volume")), QStringLiteral("Volume|Mute|Speakers|Headphones|Sound settings…"));
+        // Open, it follows the outputs: unplugged and plugged in again, and
+        // which one is in use.
+        QObject *audio = holder->property("audio").value<QObject *>();
+        const auto output = [](const char *name, const char *label, bool current) {
+            return QVariantMap{{QStringLiteral("name"), QLatin1String(name)}, {QStringLiteral("label"), QLatin1String(label)}, {QStringLiteral("current"), current}};
+        };
+        const auto inUse = [&] {
+            QStringList out;
+            for (const QVariant &v : pie->property("levels").toList().last().toMap().value(QStringLiteral("slices")).toList()) {
+                if (v.toMap().value(QStringLiteral("description")).toString() == QStringLiteral("Current")) {
+                    out << v.toMap().value(QStringLiteral("label")).toString();
+                }
+            }
+            return out.join(u'|');
+        };
+        audio->setProperty("outputs", QVariantList{output("a", "Speakers", true)});
+        QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Volume|Mute|Speakers|Sound settings…"));
+        QCOMPARE(m_view->property("openPie").toString(), QStringLiteral("ind:volume"));
+        audio->setProperty("outputs", QVariantList{output("a", "Speakers", true), output("b", "Headphones", false)});
+        QTRY_COMPARE(labels(pie).join(u'|'), QStringLiteral("Volume|Mute|Speakers|Headphones|Sound settings…"));
+        QCOMPARE(inUse(), QStringLiteral("Speakers"));
+        const int opened = m_view->property("fansOpened").toInt();
+        audio->setProperty("outputs", QVariantList{output("a", "Speakers", false), output("b", "Headphones", true)});
+        QTRY_COMPARE(inUse(), QStringLiteral("Headphones"));
+        QCOMPARE(m_view->property("fansOpened").toInt(), opened); // in place
         QPoint p = slicePoint(pie, QStringLiteral("Headphones"));
         QTest::mouseMove(w, p);
         QTest::mouseClick(w, Qt::LeftButton, {}, p);

@@ -935,7 +935,7 @@ Item {
             return [flipItem("bluetooth", "Bluetooth", "tt-bluetooth", "bluetooth")].concat(devices, [settingsItem("Bluetooth settings…", "kcm_bluetooth")])
         }
         if (id === "volume") {
-            const outputs = !audio || !audio.available ? [] : audio.outputs.slice(0, 5).map((o, i) =>
+            const outputs = outputList.map((o, i) =>
                 menuItem("o" + i, o.label, o.headphones ? "tt-headphones" : "tt-audio", "timepiece.output", { name: o.name }, { description: o.current ? "Current" : "" }))
             return [dialItem("volume", "Volume", "tt-volume", "output-volume"), flipItem("mute", "Mute", "tt-mute", "output-mute")]
                 .concat(outputs, [settingsItem("Sound settings…", "kcm_pulseaudio")])
@@ -1089,6 +1089,25 @@ Item {
                                                  items: deviceItems(d) }))
             .concat([settings])
     }
+    /// The Volume pie follows the outputs while it is open, as the devices'
+    /// pie does: one plugged in or unplugged opens it again (not under the
+    /// hand on its dial: after it), the current one changes in place.
+    readonly property var outputList: !audio || !audio.available ? [] : (audio.outputs || []).slice(0, 5)
+    readonly property string outputsShape: outputList.map(o => o.name).join("\n")
+    property string outputsShapeOpen: ""
+    readonly property bool outputsStale: openPie === "ind:volume" && pie.open && !controls.controlActive && outputsShape !== outputsShapeOpen
+    onOutputsStaleChanged: Qt.callLater(followOutputs)
+    onOutputListChanged: Qt.callLater(followOutputs)
+    function followOutputs() {
+        if (openPie !== "ind:volume" || !pie.open) return
+        if (outputsStale) {
+            const held = pie.held
+            pie.dismiss()
+            openIndicator("volume", held)
+        } else if (outputsShape === outputsShapeOpen && typeof pie.setDescription === "function") {
+            outputList.forEach((o, i) => pie.setDescription(["o" + i], o.current ? "Current" : ""))
+        }
+    }
     /// The devices' pie follows them while it is open: a device or a
     /// partition coming or going opens it again; a state (Removing…, an
     /// error, how full) changes in place.
@@ -1182,6 +1201,7 @@ Item {
         if (id === "network" && network && network.wifiEnabled) network.scan()
         if (id === "network" && network && typeof network.readVpns === "function") network.readVpns()
         if (id === "battery" && power && typeof power.refresh === "function") power.refresh()
+        if (id === "volume") outputsShapeOpen = outputsShape
         if (id === "devices") {
             if (devices && typeof devices.refresh === "function") devices.refresh()
             devicesShapeOpen = devicesShape

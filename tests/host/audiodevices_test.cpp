@@ -5,15 +5,18 @@
 // (MuteBinding "output-mute") against a real PipeWire: its own PipeWire and
 // WirePlumber in a private runtime folder, with a two-channel null sink as the
 // default output. Above all, that they recover when the default output cannot
-// be read for a while (the fault of 2026-12-20). Skips when PipeWire,
-// WirePlumber or pw-cli are not installed.
+// be read for a while (the fault of 2026-12-20); and that an output with
+// nothing plugged in is not offered (standincard.h). Skips when PipeWire,
+// WirePlumber or their tools are not installed.
 
 #include "audiodevices.h"
+#include "standincard.h"
 #include "statusbindings.h"
 
 #include <QDeadlineTimer>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -105,6 +108,24 @@ QString current(const AudioDevices &audio)
     }
     return {};
 }
+
+/// The outputs offered, by label, joined.
+QString offered(const AudioDevices &audio)
+{
+    QStringList labels;
+    for (const QVariant &o : audio.outputs()) {
+        labels << o.toMap().value(u"label"_s).toString();
+    }
+    return labels.join(u'|');
+}
+
+/// A card's sink: what its profile device `device` plays through.
+QStringList cardSink(const QString &label, StandInCard &card, int device)
+{
+    return {u"create-node"_s, u"adapter"_s,
+            u"{ factory.name=support.null-audio-sink node.name=\"tt-%1\" node.description=\"%1\" media.class=Audio/Sink audio.position=[ FL FR ] "
+            u"object.linger=true priority.session=900 device.id=%2 card.profile.device=%3 }"_s.arg(label).arg(card.id()).arg(device)};
+}
 } // namespace
 
 class AudioDevicesTest : public QObject
@@ -118,7 +139,7 @@ class AudioDevicesTest : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        for (const char *tool : {"pipewire", "wireplumber", "pw-cli", "wpctl"}) {
+        for (const char *tool : {"pipewire", "wireplumber", "pw-cli", "pw-metadata", "wpctl"}) {
             if (QStandardPaths::findExecutable(QString::fromLatin1(tool)).isEmpty()) {
                 QSKIP(qPrintable(u"%1 is not installed"_s.arg(QString::fromLatin1(tool))));
             }
@@ -200,6 +221,65 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(audio.outputMuted(), 5000);
         audio.setOutputMuted(false);
         QTRY_VERIFY_WITH_TIMEOUT(!audio.outputMuted(), 5000);
+    }
+
+    void unpluggedOutputsAreNotOffered_data()
+    {
+        QTest::addColumn<StandInCard::Routes>("routes");
+        QTest::newRow("its active route says so") << StandInCard::Routes::Active;
+        QTest::newRow("its listed routes say so") << StandInCard::Routes::Listed;
+    }
+    void unpluggedOutputsAreNotOffered()
+    {
+        // A card with a speaker and headphones at once: the headphones are
+        // offered only while something is plugged in, or the card cannot tell.
+        // Picking them else does nothing (WirePlumber passes them over).
+        QFETCH(StandInCard::Routes, routes);
+        StandInCard card("tt-card", routes);
+        StandInCard plain("tt-plain-card", StandInCard::Routes::None); // as a Bluetooth or a Pro Audio one can be
+        QTRY_VERIFY_WITH_TIMEOUT(card.id() != SPA_ID_INVALID && plain.id() != SPA_ID_INVALID, 5000);
+        Churn churn;
+        churn.send(cardSink(u"Speaker"_s, card, 0));
+        churn.send(cardSink(u"Headphones"_s, card, 1));
+        churn.send(cardSink(u"No routes"_s, plain, 1));
+        QVERIFY(churn.settle(10000));
+        QCOMPARE(churn.done(), 3);
+        const auto remove = qScopeGuard([&churn] {
+            for (const char *sink : {"tt-Speaker", "tt-Headphones", "tt-No routes"}) {
+                churn.send({u"destroy"_s, QString::fromLatin1(sink)});
+            }
+        });
+        const QString without = u"No routes|Speaker|Test speakers"_s;
+        const QString with = u"Headphones|No routes|Speaker|Test speakers"_s;
+        AudioDevices audio;
+        QTRY_COMPARE_WITH_TIMEOUT(offered(audio), without, 10000);
+        // WirePlumber passes them over when picked, so they are not offered.
+        audio.setOutput(u"tt-Headphones"_s);
+        QTest::qWait(500);
+        QCOMPARE(current(audio), u"Test speakers"_s);
+        QCOMPARE(offered(audio), without);
+        audio.setOutput(u"tt-test-sink"_s);
+        // Plugged in and out, while it is open.
+        card.setHeadphones(SPA_PARAM_AVAILABILITY_yes);
+        QTRY_COMPARE_WITH_TIMEOUT(offered(audio), with, 5000);
+        card.setHeadphones(SPA_PARAM_AVAILABILITY_no);
+        QTRY_COMPARE_WITH_TIMEOUT(offered(audio), without, 5000);
+        card.setHeadphones(SPA_PARAM_AVAILABILITY_unknown);
+        QTRY_COMPARE_WITH_TIMEOUT(offered(audio), with, 5000);
+        // Picked while plugged in: in use. Unplugged, WirePlumber moves on,
+        // and they go.
+        audio.setOutput(u"tt-Headphones"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(current(audio), u"Headphones"_s, 5000);
+        card.setHeadphones(SPA_PARAM_AVAILABILITY_no);
+        QTRY_COMPARE_WITH_TIMEOUT(offered(audio), without, 5000);
+        QCOMPARE(current(audio), u"Test speakers"_s);
+        // Whatever is in use is listed, also when its route says no.
+        QCOMPARE(QProcess::execute(u"pw-metadata"_s, {u"-n"_s, u"default"_s, u"0"_s, u"default.audio.sink"_s, u"{\"name\":\"tt-Headphones\"}"_s, u"Spa:String:JSON"_s}), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(current(audio), u"Headphones"_s, 5000);
+        QCOMPARE(offered(audio), with);
+        audio.setOutput(u"tt-test-sink"_s);
+        QTRY_COMPARE_WITH_TIMEOUT(current(audio), u"Test speakers"_s, 5000);
+        QCOMPARE(offered(audio), without);
     }
 
     void survivesDeviceChurn_data()

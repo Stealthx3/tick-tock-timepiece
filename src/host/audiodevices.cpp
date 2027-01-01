@@ -9,6 +9,9 @@
 #include <QTimerEvent>
 
 #include <gio/gio.h>
+#include <spa/param/route.h>
+#include <spa/pod/iter.h>
+#include <spa/pod/parser.h>
 #include <wp/wp.h>
 
 #include <algorithm>
@@ -71,6 +74,21 @@ struct AudioDevices::Private {
         static_cast<Private *>(data)->q->refresh();
     }
     static void onMixerChanged(WpPlugin *, guint, gpointer data)
+    {
+        static_cast<Private *>(data)->q->refresh();
+    }
+    static void onObjectAdded(WpObjectManager *, gpointer object, gpointer data)
+    {
+        // A card says through its routes what is plugged in.
+        if (WP_IS_DEVICE(object)) {
+            g_signal_connect(object, "params-changed", G_CALLBACK(onParamsChanged), data);
+        }
+    }
+    static void onObjectRemoved(WpObjectManager *, gpointer object, gpointer data)
+    {
+        g_signal_handlers_disconnect_by_data(object, data);
+    }
+    static void onParamsChanged(WpPipewireObject *, const gchar *, gpointer data)
     {
         static_cast<Private *>(data)->q->refresh();
     }
@@ -145,6 +163,63 @@ struct AudioDevices::Private {
         g_object_unref(metadata);
         return named;
     }
+    /// Something is plugged into this output, or nobody can tell: WirePlumber's
+    /// own rule (lutils.haveAvailableRoutes), which passes over an output
+    /// without it, also one picked as the default. Its card's active route for
+    /// the output decides, else any route that leads to it; without a card or
+    /// a route (Bluetooth, network and virtual outputs, Pro Audio) it is.
+    /// (Plasma's own list hides an output whose only port is unavailable.)
+    bool pluggedIn(WpPipewireObject *node) const
+    {
+        const gchar *deviceId = wp_pipewire_object_get_property(node, "device.id");
+        const gchar *profileDevice = wp_pipewire_object_get_property(node, "card.profile.device");
+        if (!deviceId || !profileDevice) {
+            return true;
+        }
+        g_autoptr(WpPipewireObject) card = static_cast<WpPipewireObject *>(wp_object_manager_lookup(
+            om, WP_TYPE_DEVICE, WP_CONSTRAINT_TYPE_G_PROPERTY, "bound-id", "=u", guint32(g_ascii_strtoull(deviceId, nullptr, 10)), nullptr));
+        if (!card) {
+            return true;
+        }
+        const int32_t wanted = int32_t(g_ascii_strtoll(profileDevice, nullptr, 10));
+        bool found = false;
+        for (const char *param : {"Route", "EnumRoute"}) {
+            g_autoptr(WpIterator) it = wp_pipewire_object_enum_params_sync(card, param, nullptr);
+            if (!it) {
+                continue;
+            }
+            const bool active = param[0] == 'R';
+            g_auto(GValue) item = G_VALUE_INIT;
+            for (; wp_iterator_next(it, &item); g_value_unset(&item)) {
+                const spa_pod *route = wp_spa_pod_get_spa_pod(static_cast<WpSpaPod *>(g_value_get_boxed(&item)));
+                uint32_t available = SPA_PARAM_AVAILABILITY_unknown;
+                int32_t device = -1;
+                const spa_pod *devices = nullptr;
+                if (spa_pod_parse_object(route, SPA_TYPE_OBJECT_ParamRoute, nullptr, SPA_PARAM_ROUTE_available, SPA_POD_OPT_Id(&available),
+                                         SPA_PARAM_ROUTE_device, SPA_POD_OPT_Int(&device), SPA_PARAM_ROUTE_devices, SPA_POD_OPT_Pod(&devices))
+                    < 0) {
+                    continue;
+                }
+                if (active) {
+                    if (device == wanted) {
+                        return available != SPA_PARAM_AVAILABILITY_no;
+                    }
+                    continue;
+                }
+                if (!devices || !spa_pod_is_array(devices) || SPA_POD_ARRAY_VALUE_TYPE(devices) != SPA_TYPE_Int) {
+                    continue;
+                }
+                const auto *ids = static_cast<const int32_t *>(SPA_POD_ARRAY_VALUES(devices));
+                if (std::find(ids, ids + SPA_POD_ARRAY_N_VALUES(devices), wanted) != ids + SPA_POD_ARRAY_N_VALUES(devices)) {
+                    if (available != SPA_PARAM_AVAILABILITY_no) {
+                        return true;
+                    }
+                    found = true;
+                }
+            }
+        }
+        return !found;
+    }
     bool muted(guint32 id, bool *ok) const
     {
         GVariant *v = nullptr;
@@ -194,6 +269,9 @@ void AudioDevices::connectToPipeWire()
         wp_object_manager_add_interest(d->om, WP_TYPE_NODE, WP_CONSTRAINT_TYPE_PW_PROPERTY, "media.class", "=s", mediaClass, nullptr);
     }
     wp_object_manager_request_object_features(d->om, WP_TYPE_GLOBAL_PROXY, WP_PIPEWIRE_OBJECT_FEATURES_MINIMAL);
+    // And the cards, for what is plugged in (pluggedIn()).
+    wp_object_manager_add_interest(d->om, WP_TYPE_DEVICE, WP_CONSTRAINT_TYPE_PW_PROPERTY, "media.class", "=s", "Audio/Device", nullptr);
+    wp_object_manager_request_object_features(d->om, WP_TYPE_DEVICE, WP_PIPEWIRE_OBJECT_FEATURES_MINIMAL | WP_PIPEWIRE_OBJECT_FEATURE_PARAM_ROUTE);
     // And WirePlumber's "default" metadata: whether it names a default
     // device, for telling "none" from "not readable yet" (refresh()).
     wp_object_manager_add_interest(d->om, WP_TYPE_METADATA, WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s", "default", nullptr);
@@ -205,6 +283,8 @@ void AudioDevices::connectToPipeWire()
     }
 #endif
     g_signal_connect(d->om, "installed", G_CALLBACK(Private::onInstalled), d.get());
+    g_signal_connect(d->om, "object-added", G_CALLBACK(Private::onObjectAdded), d.get());
+    g_signal_connect(d->om, "object-removed", G_CALLBACK(Private::onObjectRemoved), d.get());
     g_signal_connect(d->om, "objects-changed", G_CALLBACK(Private::onChanged), d.get());
     g_signal_connect(d->core, "disconnected", G_CALLBACK(Private::onDisconnected), d.get());
     d->cancellable = g_cancellable_new();
@@ -226,6 +306,13 @@ void AudioDevices::disconnectFromPipeWire()
     if (d->cancellable) {
         g_cancellable_cancel(d->cancellable);
         g_clear_object(&d->cancellable);
+    }
+    if (d->om) {
+        g_autoptr(WpIterator) it = wp_object_manager_new_filtered_iterator(d->om, WP_TYPE_DEVICE, nullptr);
+        g_auto(GValue) item = G_VALUE_INIT;
+        for (; wp_iterator_next(it, &item); g_value_unset(&item)) {
+            g_signal_handlers_disconnect_by_data(g_value_get_object(&item), d.get());
+        }
     }
     for (gpointer object : {gpointer(d->mixer), gpointer(d->defaults), gpointer(d->om), gpointer(d->core)}) {
         if (object) {
@@ -336,7 +423,9 @@ void AudioDevices::refresh()
             const auto property = [obj](const char *key) {
                 return QString::fromUtf8(wp_pipewire_object_get_property(obj, key));
             };
-            if (property("media.class") == QLatin1String("Audio/Sink")) {
+            // The one in use is listed whatever its card says.
+            const bool inUse = wp_proxy_get_bound_id(WP_PROXY(obj)) == sink;
+            if (property("media.class") == QLatin1String("Audio/Sink") && (inUse || d->pluggedIn(obj))) {
                 QString label = property("node.description");
                 const QString name = property("node.name");
                 if (label.isEmpty()) {
@@ -347,7 +436,7 @@ void AudioDevices::refresh()
                                        {QStringLiteral("headphones"),
                                         ticktock::timepiece::isHeadphones(property("device.form-factor").toStdString(),
                                                                           property("device.icon-name").toStdString(), name.toStdString())},
-                                       {QStringLiteral("current"), wp_proxy_get_bound_id(WP_PROXY(obj)) == sink}};
+                                       {QStringLiteral("current"), inUse}};
             }
             g_value_unset(&item);
         }
